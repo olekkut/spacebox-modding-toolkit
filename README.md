@@ -1,38 +1,57 @@
-# Modding Toolkit for Spacebox (Epoch 0 - Early Alpha)
+<div align="center">
 
-An experimental browser-based **Mod & GameSet IDE**, **3D Block Designer & Texture Painter**, and **Ship Blueprint Builder (`.sbs`)** for **Spacebox (`v0.1.5.1`, updating for `v0.1.6`)**.
+# Modding Toolkit for Spacebox
 
-Unofficial community tool, not affiliated with Spacebox or its developer. Everything runs locally in your browser; no game assets are hosted and no files are ever uploaded.
+**Browser-based Mod & GameSet IDE, 3D Block Designer & Pixel Painter, and `.sbs` Ship Builder for Spacebox**
 
-**Status: Epoch 0 (Early Alpha).** Expect bugs and rough edges as the toolkit evolves toward **Epoch 1 (Spacebox `0.1.6` parity and stability)**. Bug reports and feedback are welcome!
+[![Open Live App](https://img.shields.io/badge/Launch_Web_App-olekkut.github.io-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://olekkut.github.io/spacebox-modding-toolkit/)
+[![Release](https://img.shields.io/badge/Release-Epoch_0_(Early_Alpha)-d9822b?style=for-the-badge)](https://github.com/olekkut/spacebox-modding-toolkit)
+[![Spacebox](https://img.shields.io/badge/Spacebox-0.1.5.1_(0.1.6_WIP)-34d399?style=for-the-badge)](https://github.com/olekkut/spacebox-modding-toolkit)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0--only-a78bfa?style=for-the-badge)](LICENSE)
 
-**Open the app: https://olekkut.github.io/spacebox-modding-toolkit/** (Chrome, Edge, or Firefox).
-Click **Try Demo Ship (Starter Corvette Mk1)** or open `?demo` to preview an original procedural `.sbs` ship right away, or open any built-in sample Extension from the Start screen.
+*100% local in your browser (Chrome, Edge, or Firefox). Zero installs, zero server uploads, zero hosted game assets.*
 
----
+<br/>
 
-## Workspaces
+[![Modding Toolkit for Spacebox - Epoch 0 Showcase](docs/assets/showcase.png)](https://olekkut.github.io/spacebox-modding-toolkit/)
 
-### 1. Mod IDE (`Mod Pack & Atlas Hub`)
-Full browser editor for Spacebox GameSets, Mod Extensions, and Texture Packs:
-- **15 specialized editors:** Overview, Player, Blocks, Items, Projectiles, Recipes, Disassembly, Loot, Mobs, Generation (biomes & asteroids), Tutorials, Sounds, Atlases, All Files, and Texture Pack overrides.
-- **Built-in procedural sample Extensions:** *ChromaHull* (34 colored composite hull blocks), *AeroShapes* (21 3D slopes/wedges/stairs/catwalks), *Blast Doors* (14 sliding airlocks & hangar gates), and *MechWorks* (26 volumetric 3D industrial blocks), all generated purely from TypeScript code with no external game assets.
-- **Multi-document sessions & packaging:** Open multiple mods/GameSets in tabs, validate schemas, rebuild atlases (up to `4096px`), save directly to a local folder, export `.zip` packages, or sync custom blocks live into the Ship Builder.
+</div>
 
-### 2. 3D Design Studio (`3D Block Modeler & Painter`)
-Clean-room volumetric block modeler and 3-layer texture studio:
-- **Volumetric modeling:** Boxes, cylinders (6–64 segments), and custom `.obj` meshes; `.bbmodel` / `.obj` / `.png` import and export; dockable/floating tool windows and clickable undo/redo history.
-- **1-Face (`All`) & 6-Face Unfolded Cross mapping:** Clean native Spacebox cube export (automatic identical-face PNG deduplication, no redundant `.obj`), plus universal interactive UV editing for boxes, cylinders, and meshes.
-- **2D / Split / 3D Pixel Painter:** 11 drawing tools (Brush, Glow, Eraser, Fill, Line, Rect, Circle, Shade, Noise, Eyedropper, Shift), `Active` / `Inactive` / `Emissions` texture layers, HSV color picker, symmetry (`Off` / `H` / `V` / `Quad`), `Lock α`, live 3D surface painting, and resolutions from `16×16` up to `1024×1024`.
-
-### 3. Ship Builder (`.sbs` Converter, Generator & Editor)
-- **Minecraft structure import:** Convert `.schem`, `.litematic`, `.schematic`, `.nbt`, and `.mcstructure` files to Spacebox `.sbs` structures with explicit rules, shape rules, and CIELAB color matching.
-- **Generate 3D:** Build structures from WorldEdit-style math formulas or presets (gyroid, Schwarz P, orbital ring, torus knot, Menger sponge, Mandelbulb, Dyson shell) with multi-layer material bands.
-- **3D editor:** Click-to-remap, per-state filtering, manual Place/Erase with orientation & roll (`R` / `Shift+R`), cross-section crop, hollowing, and direct `.sbs` export.
+> **Status: Epoch 0 (Early Alpha / Experimental).**
+> Built for **Spacebox `v0.1.5.1`** and actively updating for **`v0.1.6`**. Expect bugs and rough edges as the toolkit moves toward **Epoch 1 (0.1.6 parity and stability)**. Unofficial community tool, not affiliated with Spacebox or its developer.
 
 ---
 
-## Command-Line Converter
+## Try It Right Away
+
+- **Launch the app:** https://olekkut.github.io/spacebox-modding-toolkit/
+- **Instant Demo Ship (`?demo`):** Click **Starter Corvette Mk1** on the Start screen (or open `https://olekkut.github.io/spacebox-modding-toolkit/?demo`) to preview an original 989-block procedural `.sbs` ship immediately.
+- **Built-in Sample Mods:** Open **MechWorks** (26 volumetric 3D machines), **Blast Doors** (14 sliding airlocks & hangar gates), **AeroShapes** (21 slopes, wedges, slabs, stairs & catwalks), or **ChromaHull** (34 colored composite hull blocks) straight from the Start screen.
+- **Load Your Own GameSet:** Click **Default GameSet (Local Folder)** or **Open GameSet / Mod Folder...** to edit your own local `Mods/GameSets/Default` or Extension folder directly from disk.
+
+---
+
+## Workspaces at a Glance
+
+| Workspace | What It Does | Key Highlights |
+|---|---|---|
+| **Mod IDE** | Full GameSet, Extension & Texture Pack editor | 15 structured editors (Overview, Player, Blocks, Items, Projectiles, Recipes, Disassembly, Loot, Mobs with 3D sensing spheres, World Generation with 3D voxel asteroids & biome maps, Tutorials, Sounds, Atlases up to `4096px`, All Files, Texture Pack) |
+| **3D Design Studio** | Clean-room volumetric 3D block modeler & texture painter | Boxes, cylinders (`6-64` segments), `.obj` & `.bbmodel` import/export, 1-Face & 6-Face unfolded cross mapping, native cube export, universal UV editing, `2D / Split / 3D` painter (`16px-1024px`) with `Active`, `Inactive`, and `Emissions` layers |
+| **Ship Builder** | `.sbs` blueprint editor, converter & 3D math generator | Convert Minecraft `.schem`, `.litematic`, `.schematic`, `.nbt`, and `.mcstructure` files to `.sbs`; WorldEdit-style math formula generator; click-to-remap, manual Place/Erase with orientation & roll (`R` / `Shift+R`), cross-section crop, hollowing, and direct `.sbs` export |
+
+---
+
+## Epoch Roadmap
+
+- **Epoch 0 (Current - Early Alpha):** Browser Mod IDE, 3D Block Designer & 2D/3D Pixel Painter, `.sbs` Ship Builder, and 4 procedural sample Extensions targeting Spacebox `0.1.5.1`.
+- **Epoch 1 (Next):** Full Spacebox `0.1.6` schema parity, stability improvements, and community-reported fixes.
+- **Epoch 2 (Future):** Deeper visual tooling, advanced multi-block/animation workflows, and expanded template libraries.
+
+---
+
+## Command-Line Structure Converter
+
+Convert Minecraft structures to Spacebox `.sbs` directly from the terminal:
 
 ```bash
 npm install
@@ -68,6 +87,7 @@ src/ui/       Application shell, Mod IDE panels, 3D Design Studio UI, previews, 
 src/node/     Node-only filesystem helpers for CLI & tests
 data/         Minecraft block metadata generated from Nucleation's block database (MIT)
 public/demo/  Original procedural demo ship (starter_corvette.sbs, generated by scripts/generate-demo-ship.ts)
+docs/assets/  Clean-room showcase visual (only original procedural sample assets)
 ```
 
 No Spacebox textures, models, sounds, or other game files are included in this repository. The built-in fallback block list in `src/core/fallback.ts` holds only default block IDs, categories, sizes, and approximate colors so `.sbs` files can be previewed before you select your own GameSet folder.
