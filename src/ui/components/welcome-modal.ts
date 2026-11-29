@@ -85,13 +85,44 @@ export class WelcomeModal {
     const checked = readJson<boolean>(SHOW_KEY, true) !== false;
     wrap.innerHTML = `
       <div class="welcome-card" role="dialog" aria-label="Welcome" style="width:560px;max-width:96vw;background:#1e1e22;border:1px solid #383842;color:var(--text,#dcdce0);font-size:12px;">
-        <div style="height:88px;position:relative;border-bottom:1px solid #111113;background:
-          linear-gradient(#383842 1px,transparent 1px) 0 0/16px 16px,linear-gradient(90deg,#383842 1px,transparent 1px) 0 0/16px 16px,#141416;overflow:hidden;">
-          <svg viewBox="0 0 560 88" width="560" height="88" style="position:absolute;inset:0;max-width:100%;" aria-hidden="true">
-            <g fill="none" stroke="#d9822b" stroke-width="1.5"><path d="M380 62 456 24l76 38-76 38z" transform="translate(0,-14)"/><path d="M380 48v28l76 38V62M532 48v28l-76 38" transform="translate(0,-14)"/></g>
+        <div style="height:96px;position:relative;border-bottom:1px solid #2c2f3a;background:#0b0c10;overflow:hidden;">
+          <svg viewBox="0 0 560 96" width="560" height="96" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%;display:block;" aria-hidden="true">
+            <defs>
+              <radialGradient id="wm-flare-amber" cx="12%" cy="10%" r="58%">
+                <stop offset="0%" stop-color="#d9822b" stop-opacity="0.38"/>
+                <stop offset="60%" stop-color="#d9822b" stop-opacity="0.10"/>
+                <stop offset="100%" stop-color="#d9822b" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="wm-flare-cyan" cx="88%" cy="15%" r="55%">
+                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.36"/>
+                <stop offset="58%" stop-color="#38bdf8" stop-opacity="0.10"/>
+                <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="wm-flare-emerald" cx="54%" cy="110%" r="48%">
+                <stop offset="0%" stop-color="#34d399" stop-opacity="0.24"/>
+                <stop offset="65%" stop-color="#34d399" stop-opacity="0.05"/>
+                <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="wm-cube-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#f2a84c"/>
+                <stop offset="100%" stop-color="#38bdf8"/>
+              </linearGradient>
+              <pattern id="wm-showcase-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(255,255,255,0.075)" stroke-width="1"/>
+              </pattern>
+            </defs>
+            <rect width="560" height="96" fill="#0b0c10"/>
+            <rect width="560" height="96" fill="url(#wm-flare-amber)"/>
+            <rect width="560" height="96" fill="url(#wm-flare-cyan)"/>
+            <rect width="560" height="96" fill="url(#wm-flare-emerald)"/>
+            <rect width="560" height="96" fill="url(#wm-showcase-grid)"/>
+            <g fill="none" stroke="url(#wm-cube-stroke)" stroke-width="1.5" opacity="0.9">
+              <path d="M392 64 464 28l72 36-72 36z" transform="translate(0,-14)"/>
+              <path d="M392 50v28l72 36V64M536 50v28l-72 36" transform="translate(0,-14)"/>
+            </g>
           </svg>
-          <div style="position:absolute;left:16px;bottom:12px;font-size:22px;font-weight:700;letter-spacing:.02em;">${APP_BRAND.name}</div>
-          <span style="position:absolute;left:16px;top:10px;font-size:10px;padding:1px 6px;border:1px solid #d9822b;color:#d9822b;">v0.1.5.1</span>
+          <div style="position:absolute;left:16px;bottom:14px;font-size:21px;font-weight:700;letter-spacing:.02em;color:#f6f7fa;">${APP_BRAND.name}</div>
+          <span style="position:absolute;left:16px;top:12px;font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px;background:rgba(36,28,20,0.88);border:1px solid #af6c2a;color:#f2a84c;">${esc(APP_BRAND.version)}</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 16px;">
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">New / Start</div>${LEFT.map(([a, l]) => btn(a, l)).join('')}</div>
