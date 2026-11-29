@@ -1,7 +1,7 @@
 {
   "name": "spacebox-modding-toolkit",
-  "version": "0.2.0",
-  "description": "Modding Toolkit for Spacebox: browser-based Mod & GameSet IDE, 3D block designer & texture painter, and ship blueprint builder (.sbs) — unofficial community tool",
+  "version": "0.2.0-alpha.1",
+  "description": "Modding Toolkit for Spacebox: browser-based Mod & GameSet IDE, 3D block designer & texture painter, and ship blueprint builder (.sbs) - unofficial community tool",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",

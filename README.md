@@ -1,8 +1,10 @@
-# Modding Toolkit for Spacebox
+# Modding Toolkit for Spacebox (Epoch 0 - Early Alpha)
 
-An all-in-one browser-based **Mod & GameSet IDE**, **3D Block Designer & Texture Painter**, and **Ship Blueprint Builder (`.sbs`)** for **Spacebox (`v0.1.5.1`)**.
+An experimental browser-based **Mod & GameSet IDE**, **3D Block Designer & Texture Painter**, and **Ship Blueprint Builder (`.sbs`)** for **Spacebox (`v0.1.5.1`, updating for `v0.1.6`)**.
 
-Unofficial community tool — not affiliated with Spacebox or its developer. Everything runs locally in your browser; no files are ever uploaded.
+Unofficial community tool, not affiliated with Spacebox or its developer. Everything runs locally in your browser; no game assets are hosted and no files are ever uploaded.
+
+**Status: Epoch 0 (Early Alpha).** Expect bugs and rough edges as the toolkit evolves toward **Epoch 1 (Spacebox `0.1.6` parity and stability)**. Bug reports and feedback are welcome!
 
 **Open the app: https://olekkut.github.io/spacebox-modding-toolkit/** (Chrome, Edge, or Firefox).
 Click **Try Demo Ship (Starter Corvette Mk1)** or open `?demo` to preview an original procedural `.sbs` ship right away, or open any built-in sample Extension from the Start screen.
@@ -14,7 +16,7 @@ Click **Try Demo Ship (Starter Corvette Mk1)** or open `?demo` to preview an ori
 ### 1. Mod IDE (`Mod Pack & Atlas Hub`)
 Full browser editor for Spacebox GameSets, Mod Extensions, and Texture Packs:
 - **15 specialized editors:** Overview, Player, Blocks, Items, Projectiles, Recipes, Disassembly, Loot, Mobs, Generation (biomes & asteroids), Tutorials, Sounds, Atlases, All Files, and Texture Pack overrides.
-- **Built-in procedural sample Extensions:** *ChromaHull* (34 colored composite hull blocks), *AeroShapes* (21 3D slopes/wedges/stairs/catwalks), *Blast Doors* (14 sliding airlocks & hangar gates), and *MechWorks* (26 volumetric 3D industrial blocks) — all generated purely from TypeScript code with no external game assets.
+- **Built-in procedural sample Extensions:** *ChromaHull* (34 colored composite hull blocks), *AeroShapes* (21 3D slopes/wedges/stairs/catwalks), *Blast Doors* (14 sliding airlocks & hangar gates), and *MechWorks* (26 volumetric 3D industrial blocks), all generated purely from TypeScript code with no external game assets.
 - **Multi-document sessions & packaging:** Open multiple mods/GameSets in tabs, validate schemas, rebuild atlases (up to `4096px`), save directly to a local folder, export `.zip` packages, or sync custom blocks live into the Ship Builder.
 
 ### 2. 3D Design Studio (`3D Block Modeler & Painter`)
@@ -54,10 +56,10 @@ npm run build     # production static build in dist/ (emits nucleation.wasm alon
 ```
 
 Optional environment variables for local-file integration tests (see `tests/local-paths.ts`):
-- `SPACEBOX_GAMESET` — path to a local Spacebox `Mods/GameSets/Default` folder
-- `SPACEBOX_STRUCTURES` — path to a local Spacebox `Structures` folder
-- `SMT_TEST_LITEMATIC` / `SMT_TEST_SCHEM` — optional local Minecraft schematics for converter tests
-- `SPACEBOX_MECHWORKS` — optional exported MechWorks extension folder
+- `SPACEBOX_GAMESET`: path to a local Spacebox `Mods/GameSets/Default` folder
+- `SPACEBOX_STRUCTURES`: path to a local Spacebox `Structures` folder
+- `SMT_TEST_LITEMATIC` / `SMT_TEST_SCHEM`: optional local Minecraft schematics for converter tests
+- `SPACEBOX_MECHWORKS`: optional exported MechWorks extension folder
 
 ```text
 src/core/     Pure TypeScript schemas, parsers, converters, 3D geometry & pixel engine (zero DOM / Three.js imports)
@@ -77,7 +79,7 @@ No Spacebox textures, models, sounds, or other game files are included in this r
 ### Code License (`AGPL-3.0-only`)
 Copyright © 2026 olekkut.
 
-The source code of **Modding Toolkit for Spacebox** is licensed exclusively under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — see [LICENSE](LICENSE).
+The source code of **Modding Toolkit for Spacebox** is licensed exclusively under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** (see [LICENSE](LICENSE)).
 If you modify this software and make it available over a network (including hosting a modified web deployment), you must make the corresponding source code of your modified version available under `AGPL-3.0-only`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) regarding bug reports, feature suggestions, and the repository's copyright/CLA policy for external pull requests.
@@ -89,8 +91,8 @@ Spacebox is the property of its respective developer; this project is an indepen
 
 ### Third-Party Runtime Dependencies (MIT)
 This project bundles the following open-source libraries, each licensed under the **MIT License**:
-- **[Three.js](https://threejs.org/)** — 3D WebGL rendering engine (MIT)
-- **[fflate](https://github.com/101arrowz/fflate)** — GZIP / ZIP compression and decompression (MIT)
-- **[fast-png](https://github.com/image-js/fast-png)** — PNG encoding and decoding (MIT)
-- **[Nucleation](https://github.com/Schem-at/Nucleation)** — Minecraft schematic parser (WebAssembly) and block metadata in `data/` (MIT)
-- **[FastNoiseLite](https://github.com/Auburn/FastNoiseLite)** — TypeScript noise ports used in procedural world generation previews (MIT)
+- **[Three.js](https://threejs.org/)**: 3D WebGL rendering engine (MIT)
+- **[fflate](https://github.com/101arrowz/fflate)**: GZIP / ZIP compression and decompression (MIT)
+- **[fast-png](https://github.com/image-js/fast-png)**: PNG encoding and decoding (MIT)
+- **[Nucleation](https://github.com/Schem-at/Nucleation)**: Minecraft schematic parser (WebAssembly) and block metadata in `data/` (MIT)
+- **[FastNoiseLite](https://github.com/Auburn/FastNoiseLite)**: TypeScript noise ports used in procedural world generation previews (MIT)

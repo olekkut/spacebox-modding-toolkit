@@ -78,7 +78,7 @@ const SAMPLES: Array<{ key: BackstageSample; title: string; desc: string }> = [
   { key: 'doors', title: "olekkut's Blast Doors", desc: '14 functional sliding airlocks, reactor doors, and capital hangar gates' },
   { key: 'aero', title: "olekkut's AeroShapes", desc: '21 procedural 3D slopes, corner wedges, slabs, stairs, and catwalks' },
   { key: 'chroma', title: "olekkut's ChromaHull", desc: '34 colored composite hull blocks, hazard trim, and survival paint recipes' },
-  { key: 'default', title: 'Default GameSet (v0.1.5.1)', desc: 'Load the base Spacebox Default GameSet (85 blocks, 113 items, asteroids)' },
+  { key: 'default', title: 'Default GameSet (Local Folder)', desc: 'Open your local Mods/GameSets/Default folder directly from disk' },
   { key: 'corvette', title: 'Starter Corvette Mk1', desc: '989-block original procedural corvette in Ship Builder' },
 ];
 

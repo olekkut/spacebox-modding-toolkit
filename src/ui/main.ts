@@ -1902,7 +1902,7 @@ let shipsRightSplitter: Splitter | null = null;
   }
 
   // Title bar: brand, version, left panel toggle, Preferences.
-  document.title = `${APP_BRAND.name} — Mod IDE, 3D Block Designer & Ship Builder`;
+  document.title = `${APP_BRAND.name} - Mod IDE, 3D Block Designer & Ship Builder`;
   const ver = document.getElementById('hdr-version');
   if (ver) ver.textContent = APP_BRAND.version;
   document.getElementById('hdr-toggle-browser')?.addEventListener('click', () => triggerMenuAction('window:toggle-left'));

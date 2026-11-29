@@ -4,6 +4,6 @@ export const APP_BRAND = {
   name: 'Modding Toolkit for Spacebox',
   shortName: 'Modding Toolkit',
   subtitle: 'for Spacebox',
-  version: 'v0.2.0',
+  version: 'Epoch 0 (Alpha)',
   repoUrl: 'https://github.com/olekkut/spacebox-modding-toolkit',
 } as const;

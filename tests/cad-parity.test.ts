@@ -346,7 +346,7 @@ describe('graphics preferences', () => {
   });
 
   it('brand constant names the toolkit', () => {
-    expect(APP_BRAND).toMatchObject({ name: 'Modding Toolkit for Spacebox', shortName: 'Modding Toolkit', subtitle: 'for Spacebox', version: 'v0.2.0' });
+    expect(APP_BRAND).toMatchObject({ name: 'Modding Toolkit for Spacebox', shortName: 'Modding Toolkit', subtitle: 'for Spacebox', version: 'Epoch 0 (Alpha)' });
     expect(APP_BRAND.repoUrl).toMatch(/^https:\/\/github\.com\//);
   });
 });
