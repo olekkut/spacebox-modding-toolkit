@@ -1,0 +1,606 @@
+import type { ProjectileJSON } from '../../core/projectiles';
+import type { RGBColor } from '../../core/items';
+import { StudioStore } from '../studio-store';
+import type { ModHubCallbacks } from '../mod-hub-panel';
+import { DynamicParamsEditor } from '../components/dynamic-params';
+import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { ProjectilePreview } from '../preview/projectile-preview';
+import { attachFieldMenu } from '../components/field-menu';
+
+export class ProjectilesPanel {
+  private container: HTMLElement;
+  private store: StudioStore;
+  private cb: ModHubCallbacks;
+
+  private selectedId: string | null = null;
+  private filterText = '';
+  private preview: ProjectilePreview | null = null;
+  private previewId: string | null = null;
+  private dynamicParams: DynamicParamsEditor | null = null;
+  private unsub: (() => void) | null = null;
+  private mounted = false;
+
+  constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
+    this.container = container;
+    this.store = store;
+    this.cb = cb;
+  }
+
+  mount(container?: HTMLElement): void {
+    if (container) {
+      this.container = container;
+    }
+    this.ensureInitialData();
+
+    if (!this.mounted) {
+      this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'projectile' || kind === 'workspace') {
+          if (detail?.entityId) {
+            this.selectedId = detail.entityId;
+          }
+          this.render();
+        }
+      });
+      this.mounted = true;
+    }
+
+    if (!this.selectedId && this.store.entities.projectiles.size > 0) {
+      this.selectedId = Array.from(this.store.entities.projectiles.keys())[0]!;
+    }
+    this.render();
+  }
+
+  unmount(): void {
+    if (this.unsub) {
+      this.unsub();
+      this.unsub = null;
+    }
+    if (this.preview) {
+      this.preview.dispose();
+      this.preview = null;
+      this.previewId = null;
+    }
+    this.container.innerHTML = '';
+    this.mounted = false;
+  }
+
+  destroy(): void {
+    this.unmount();
+  }
+
+  private ensureInitialData(): void {
+    if (this.store.entities.projectiles.size === 0) {
+      const defaultProj: ProjectileJSON = {
+        Speed: 25.0,
+        MaxTravelDistance: 150,
+        Length: 1.5,
+        Thickness: 0.3,
+        Color: { r: 0, g: 200, b: 255 },
+        Damage: 45,
+        DamageBlocks: 80,
+        Penetration: 50,
+        MaximumBlocksCanDestroy: 2,
+        DropBlock: false,
+        RicochetAngle: 15,
+        PossibleRicochets: 1,
+        ImpactSphere: true,
+        ImpactExplosionRadius: 1.5,
+      };
+      this.store.entities.projectiles.set('plasma_bolt', defaultProj);
+    }
+  }
+
+  render(): void {
+    this.ensureInitialData();
+    const projKeys = Array.from(this.store.entities.projectiles.keys());
+    if (!this.selectedId || !this.store.entities.projectiles.has(this.selectedId)) {
+      this.selectedId = projKeys[0] ?? null;
+    }
+
+    this.container.innerHTML = `
+      <div class="projectiles-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--panel);color:var(--text);">
+        <!-- Subbar -->
+        <div class="projectiles-topbar dcc-subbar" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Projectiles &amp; Ballistics</span>
+            <span class="mono" style="font-size:11px;color:var(--dim);">(${this.store.entities.projectiles.size} projectiles)</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="pr-raw-json-btn">[ ] Raw JSON</button>
+          </div>
+        </div>
+
+        <!-- 3-Column DCC Layout: Outliner (Left) | 3D Viewport (Center) | 2-Column Property Inspector (Right) -->
+        <div style="flex:1;display:grid;grid-template-columns:230px minmax(260px, 1fr) 420px;overflow:hidden;min-height:0;">
+          <!-- Column 1: Projectiles Outliner -->
+          <div class="dcc-pane" style="border-right:1px solid var(--line);">
+            <div style="padding:6px;border-bottom:1px solid var(--line);display:flex;gap:4px;background:var(--panel2);">
+              <input type="text" id="pr-search-in" class="dcc-input" value="${this.esc(this.filterText)}" placeholder="Search projectiles..." style="flex:1;" />
+              <button type="button" id="pr-new-btn" style="padding:2px 8px;">+ New</button>
+            </div>
+            <div id="pr-list-container" class="dcc-outliner">
+              ${this.renderListItemsHtml()}
+            </div>
+            <div style="padding:6px;border-top:1px solid var(--line);display:flex;gap:4px;background:var(--panel2);">
+              <button type="button" id="pr-dup-btn" style="flex:1;padding:2px 6px;">Duplicate</button>
+              <button type="button" id="pr-del-btn" class="btn-danger" style="padding:2px 8px;">Delete</button>
+            </div>
+          </div>
+
+          <!-- Column 2: 3D Visual Viewport (Center) -->
+          <div class="dcc-pane" style="background:var(--bg);border-right:1px solid var(--line);">
+            <div class="dcc-pane-hdr">
+              <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
+                <select id="pr-mode-sel" class="dcc-input" style="width:auto;height:20px;">
+                  <option value="flight">Flight Mode</option>
+                  <option value="static">Static Mode</option>
+                </select>
+                <button type="button" id="pr-fire-btn" style="padding:1px 8px;font-size:10px;">Fire</button>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
+                <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
+                  <input type="checkbox" id="pr-grid-chk" checked /> Grid
+                </label>
+                <button type="button" id="pr-reset-cam-btn" style="padding:1px 6px;font-size:10px;">Reset</button>
+              </div>
+            </div>
+            <div id="pr-preview-mount" style="flex:1;position:relative;overflow:hidden;min-height:240px;"></div>
+          </div>
+
+          <!-- Column 3: Docked 2-Column Ballistics & Damage Inspector (Right) -->
+          <div class="dcc-pane" style="overflow-y:auto;">
+            ${this.renderInspectorHtml()}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindEvents();
+    this.mountPreview();
+    this.mountDynamicParams();
+  }
+
+  private renderListItemsHtml(): string {
+    const projMap = this.store.entities.projectiles;
+    const keys = Array.from(projMap.keys()).filter((k) => {
+      if (this.filterText) {
+        return k.toLowerCase().includes(this.filterText.toLowerCase());
+      }
+      return true;
+    });
+
+    if (keys.length === 0) {
+      return `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No projectiles found.</div>`;
+    }
+
+    return keys
+      .map((k) => {
+        const isSelected = k === this.selectedId;
+        const p = projMap.get(k)!;
+        const c = p.Color ?? { r: 0, g: 0, b: 255 };
+        const dotColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
+        return `
+          <div class="pr-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(k)}" style="height:auto;padding:5px 8px;">
+            <span style="width:8px;height:8px;border:1px solid var(--line2);background:${dotColor};flex:none;"></span>
+            <div style="flex:1;overflow:hidden;">
+              <div class="label" style="font-weight:600;font-size:11px;">${this.esc(k)}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${p.Speed}, Dmg: ${p.Damage}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  private renderInspectorHtml(): string {
+    const p = this.selectedId ? this.store.entities.projectiles.get(this.selectedId) : null;
+    if (!p) {
+      return `<div style="color:var(--dim);text-align:center;padding:32px;font-size:12px;">Select or create a projectile to inspect.</div>`;
+    }
+
+    const c = p.Color ?? { r: 0, g: 0, b: 255 };
+    const hex = `#${[c.r, c.g, c.b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
+
+    return `
+      <!-- Identification -->
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Projectile Identification</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Projectile ID</div>
+          <div class="dcc-prop-val"><input type="text" id="pr-id-in" class="dcc-input mono" value="${this.esc(this.selectedId!)}" /></div>
+        </div>
+      </div>
+
+      <!-- Ballistics & Dimensions -->
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ballistics &amp; Visual Beam Dimensions</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Speed (&gt; 0)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-speed-in" class="dcc-input" step="0.5" min="0.1" value="${p.Speed}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">MaxTravelDistance</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-maxdist-in" class="dcc-input" min="1" value="${p.MaxTravelDistance}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Length (&gt;= 0.05)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-length-in" class="dcc-input" step="0.1" min="0.05" value="${p.Length ?? 1.0}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Thickness (&gt;= 0.01)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-thickness-in" class="dcc-input" step="0.05" min="0.01" value="${p.Thickness ?? 0.2}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Color (RGB)</div>
+          <div class="dcc-prop-val">
+            <input type="color" id="pr-color-picker" value="${hex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
+            <div class="dcc-vec3" style="flex:1;">
+              <div class="st-axis x"><span>R</span><input type="number" id="pr-color-r" min="0" max="255" value="${c.r}" placeholder="R" /></div>
+              <div class="st-axis y"><span>G</span><input type="number" id="pr-color-g" min="0" max="255" value="${c.g}" placeholder="G" /></div>
+              <div class="st-axis z"><span>B</span><input type="number" id="pr-color-b" min="0" max="255" value="${c.b}" placeholder="B" /></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Damage & Penetration -->
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Damage &amp; Block Penetration</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Entity Damage</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-damage-in" class="dcc-input" min="0" max="255" value="${p.Damage}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">DamageBlocks</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-dmgb-in" class="dcc-input" min="0" max="255" value="${p.DamageBlocks ?? 0}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Penetration</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-penetration-in" class="dcc-input" min="0" max="255" value="${p.Penetration ?? 255}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Max Blocks Destroy</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-maxblocks-in" class="dcc-input" min="1" max="64" value="${p.MaximumBlocksCanDestroy ?? 1}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">DropBlock</div>
+          <div class="dcc-prop-val">
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="pr-dropblock-chk" ${p.DropBlock ? 'checked' : ''} /> Destroyed blocks drop items
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ricochet & Explosions -->
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ricochet &amp; Explosion Mechanics</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">RicochetAngle (deg)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-ric-angle-in" class="dcc-input" min="0" max="90" value="${p.RicochetAngle ?? 0}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">PossibleRicochets</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-ric-count-in" class="dcc-input" min="0" max="5" value="${p.PossibleRicochets ?? 0}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">ImpactSphere</div>
+          <div class="dcc-prop-val">
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="pr-impact-sphere-chk" ${p.ImpactSphere ? 'checked' : ''} /> Detonation flash visual
+            </label>
+          </div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">ImpactRadius (blk)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-impact-radius-in" class="dcc-input" step="0.5" min="0" value="${p.ImpactExplosionRadius ?? 0}" /></div>
+        </div>
+      </div>
+
+      <!-- Dynamic Custom Parameters -->
+      <div id="pr-dyn-mount"></div>
+    `;
+  }
+
+  private mountPreview(): void {
+    const mountEl = this.container.querySelector('#pr-preview-mount') as HTMLElement | null;
+    if (!mountEl) return;
+    // One persistent preview: re-rendering the inspector must not create another WebGL context.
+    if (this.preview?.isDisposed) { this.preview = null; this.previewId = null; } // released while hidden
+    if (this.preview) this.preview.attachTo(mountEl);
+    else this.preview = new ProjectilePreview(mountEl);
+    this.updatePreviewProjectile();
+  }
+
+  private updatePreviewProjectile(): void {
+    if (!this.preview || !this.selectedId) return;
+    const p = this.store.entities.projectiles.get(this.selectedId);
+    if (!p) return;
+    if (this.previewId === this.selectedId) this.preview.update(p);
+    else {
+      this.preview.setProjectile(p);
+      this.previewId = this.selectedId;
+    }
+  }
+
+  private mountDynamicParams(): void {
+    const mountEl = this.container.querySelector('#pr-dyn-mount') as HTMLElement | null;
+    if (!mountEl || !this.selectedId) return;
+    const p = this.store.entities.projectiles.get(this.selectedId);
+    if (!p) return;
+
+    const baseKeys = [
+      'Speed', 'MaxTravelDistance', 'Length', 'Thickness', 'Color',
+      'Damage', 'DamageBlocks', 'Penetration', 'MaximumBlocksCanDestroy', 'DropBlock',
+      'RicochetAngle', 'PossibleRicochets', 'ImpactSphere', 'ImpactExplosionRadius'
+    ];
+
+    this.dynamicParams = new DynamicParamsEditor({
+      schema: { registry: this.store.fieldSchema, type: 'ProjectileJSON' },
+      container: mountEl,
+      target: p as Record<string, unknown>,
+      excludeKeys: baseKeys,
+      title: 'Projectile Custom Parameters',
+      onChange: () => {
+        this.saveProjectileChanges('Update custom parameters');
+      },
+    });
+    this.dynamicParams.mount();
+  }
+
+  private bindEvents(): void {
+    // Search
+    const searchIn = this.container.querySelector('#pr-search-in') as HTMLInputElement | null;
+    searchIn?.addEventListener('input', () => {
+      this.filterText = searchIn.value.trim();
+      const listEl = this.container.querySelector('#pr-list-container');
+      if (listEl) listEl.innerHTML = this.renderListItemsHtml();
+      this.bindListClicks();
+    });
+
+    this.bindListClicks();
+
+    // New Projectile
+    const newBtn = this.container.querySelector('#pr-new-btn') as HTMLElement | null;
+    newBtn?.addEventListener('click', () => {
+      let baseId = 'new_projectile';
+      let id = baseId;
+      let counter = 2;
+      while (this.store.entities.projectiles.has(id)) {
+        id = `${baseId}_${counter++}`;
+      }
+      const newProj: ProjectileJSON = {
+        Speed: 20.0,
+        MaxTravelDistance: 120,
+        Length: 1.0,
+        Thickness: 0.2,
+        Color: { r: 0, g: 180, b: 255 },
+        Damage: 30,
+        DamageBlocks: 50,
+      };
+      this.store.entities.projectiles.set(id, newProj);
+      this.selectedId = id;
+      this.saveProjectileChanges(`Create projectile ${id}`);
+      this.render();
+    });
+
+    // Duplicate
+    const dupBtn = this.container.querySelector('#pr-dup-btn') as HTMLElement | null;
+    dupBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const original = this.store.entities.projectiles.get(this.selectedId);
+      if (!original) return;
+      const cloned: ProjectileJSON = JSON.parse(JSON.stringify(original));
+      let id = `${this.selectedId}_copy`;
+      let counter = 2;
+      while (this.store.entities.projectiles.has(id)) {
+        id = `${this.selectedId}_copy_${counter++}`;
+      }
+      this.store.entities.projectiles.set(id, cloned);
+      this.selectedId = id;
+      this.saveProjectileChanges(`Duplicate projectile to ${id}`);
+      this.render();
+    });
+
+    // Delete
+    const delBtn = this.container.querySelector('#pr-del-btn') as HTMLElement | null;
+    delBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const id = this.selectedId;
+      this.store.entities.projectiles.delete(id);
+      this.selectedId = Array.from(this.store.entities.projectiles.keys())[0] ?? null;
+      this.saveProjectileChanges(`Delete projectile ${id}`);
+      this.render();
+    });
+
+    // Raw JSON Modal
+    const rawBtn = this.container.querySelector('#pr-raw-json-btn') as HTMLElement | null;
+    rawBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const p = this.store.entities.projectiles.get(this.selectedId);
+      if (!p) return;
+      const filePath = `Projectiles/${this.selectedId}.json`;
+      const modal = new RawJsonEditorComponent({
+        title: filePath,
+        filePath,
+        initialValue: p,
+        onApply: (parsed) => {
+          if (parsed && typeof parsed === 'object') {
+            this.store.entities.projectiles.set(this.selectedId!, parsed as ProjectileJSON);
+            this.saveProjectileChanges(`Raw JSON edit ${filePath}`);
+            this.render();
+          }
+        },
+      });
+      modal.open();
+    });
+
+    // Viewport Controls
+    const modeSel = this.container.querySelector('#pr-mode-sel') as HTMLSelectElement | null;
+    modeSel?.addEventListener('change', () => {
+      this.preview?.setMode(modeSel.value as 'flight' | 'static');
+    });
+
+    const fireBtn = this.container.querySelector('#pr-fire-btn') as HTMLElement | null;
+    fireBtn?.addEventListener('click', () => {
+      this.preview?.triggerFireAnimation();
+    });
+
+    const gridChk = this.container.querySelector('#pr-grid-chk') as HTMLInputElement | null;
+    gridChk?.addEventListener('change', () => {
+      this.preview?.setGridVisible(gridChk.checked);
+    });
+
+    const resetCamBtn = this.container.querySelector('#pr-reset-cam-btn') as HTMLElement | null;
+    resetCamBtn?.addEventListener('click', () => {
+      this.preview?.resetCamera();
+    });
+
+    // Form inputs
+    this.bindFormInputs();
+  }
+
+  private bindListClicks(): void {
+    this.container.querySelectorAll('.pr-list-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.selectedId = (card as HTMLElement).dataset.id ?? null;
+        this.render();
+      });
+    });
+  }
+
+  private bindFormInputs(): void {
+    if (!this.selectedId) return;
+    const p = this.store.entities.projectiles.get(this.selectedId);
+    if (!p) return;
+
+    // ID Rename
+    const idIn = this.container.querySelector('#pr-id-in') as HTMLInputElement | null;
+    idIn?.addEventListener('change', () => {
+      const newId = idIn.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      if (newId && newId !== this.selectedId) {
+        if (this.store.entities.projectiles.has(newId)) {
+          alert(`Projectile ID '${newId}' already exists.`);
+          idIn.value = this.selectedId ?? '';
+          return;
+        }
+        const oldId = this.selectedId!;
+        this.store.entities.projectiles.delete(oldId);
+        this.store.entities.projectiles.set(newId, p);
+        this.selectedId = newId;
+        this.saveProjectileChanges(`Rename projectile ${oldId} to ${newId}`);
+        this.render();
+      }
+    });
+
+    const bindNum = (id: string, apply: (val: number) => void) => {
+      const el = this.container.querySelector(id) as HTMLInputElement | null;
+      el?.addEventListener('change', () => {
+        apply(Number(el.value));
+        this.saveProjectileChanges(`Update ${id}`);
+        this.updatePreviewProjectile();
+      });
+    };
+
+    bindNum('#pr-speed-in', (v) => { p.Speed = Math.max(0.1, v); });
+    bindNum('#pr-maxdist-in', (v) => { p.MaxTravelDistance = Math.max(1, Math.round(v)); });
+    bindNum('#pr-length-in', (v) => { p.Length = Math.max(0.05, v); });
+    bindNum('#pr-thickness-in', (v) => { p.Thickness = Math.max(0.01, v); });
+
+    const menus: Array<[string, string, boolean]> = [
+      ['#pr-speed-in', 'Speed', false], ['#pr-maxdist-in', 'MaxTravelDistance', false], ['#pr-length-in', 'Length', true],
+      ['#pr-thickness-in', 'Thickness', true], ['#pr-damage-in', 'Damage', true], ['#pr-dmgb-in', 'DamageBlocks', true],
+      ['#pr-penetration-in', 'Penetration', true], ['#pr-maxblocks-in', 'MaximumBlocksCanDestroy', true],
+      ['#pr-ric-angle-in', 'RicochetAngle', true], ['#pr-ric-count-in', 'PossibleRicochets', true],
+    ];
+    for (const [sel, field, optional] of menus) {
+      const el = this.container.querySelector(sel) as HTMLInputElement | null;
+      if (!el) continue;
+      attachFieldMenu({
+        schemaType: 'ProjectileJSON', field, schema: this.store.fieldSchema, input: el,
+        get: () => (p as Record<string, unknown>)[field],
+        ...(optional ? { remove: () => { delete (p as Record<string, unknown>)[field]; this.saveProjectileChanges(`Remove ${field}`); this.updatePreviewProjectile(); } } : {}),
+      });
+    }
+
+    // Color sync
+    const colorPicker = this.container.querySelector('#pr-color-picker') as HTMLInputElement | null;
+    const cr = this.container.querySelector('#pr-color-r') as HTMLInputElement | null;
+    const cg = this.container.querySelector('#pr-color-g') as HTMLInputElement | null;
+    const cb = this.container.querySelector('#pr-color-b') as HTMLInputElement | null;
+
+    const syncColor = (r: number, g: number, b: number) => {
+      p.Color = {
+        r: Math.min(255, Math.max(0, Math.round(r))),
+        g: Math.min(255, Math.max(0, Math.round(g))),
+        b: Math.min(255, Math.max(0, Math.round(b))),
+      };
+      const hex = `#${[p.Color.r, p.Color.g, p.Color.b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+      if (colorPicker) colorPicker.value = hex;
+      if (cr) cr.value = String(p.Color.r);
+      if (cg) cg.value = String(p.Color.g);
+      if (cb) cb.value = String(p.Color.b);
+      this.saveProjectileChanges('Update Color');
+      this.updatePreviewProjectile();
+    };
+
+    colorPicker?.addEventListener('input', () => {
+      const hex = colorPicker.value;
+      syncColor(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16));
+    });
+
+    [cr, cg, cb].forEach((el) => {
+      el?.addEventListener('change', () => {
+        syncColor(Number(cr?.value || 0), Number(cg?.value || 0), Number(cb?.value || 0));
+      });
+    });
+
+    bindNum('#pr-damage-in', (v) => { p.Damage = Math.min(255, Math.max(0, Math.round(v))); });
+    bindNum('#pr-dmgb-in', (v) => { p.DamageBlocks = Math.min(255, Math.max(0, Math.round(v))); });
+    bindNum('#pr-penetration-in', (v) => { p.Penetration = Math.min(255, Math.max(0, Math.round(v))); });
+    bindNum('#pr-maxblocks-in', (v) => { p.MaximumBlocksCanDestroy = Math.min(64, Math.max(1, Math.round(v))); });
+
+    const dropChk = this.container.querySelector('#pr-dropblock-chk') as HTMLInputElement | null;
+    dropChk?.addEventListener('change', () => {
+      p.DropBlock = dropChk.checked;
+      this.saveProjectileChanges('Toggle DropBlock');
+    });
+
+    bindNum('#pr-ric-angle-in', (v) => { p.RicochetAngle = Math.min(90, Math.max(0, v)); });
+    bindNum('#pr-ric-count-in', (v) => { p.PossibleRicochets = Math.min(5, Math.max(0, Math.round(v))); });
+
+    const impactChk = this.container.querySelector('#pr-impact-sphere-chk') as HTMLInputElement | null;
+    impactChk?.addEventListener('change', () => {
+      p.ImpactSphere = impactChk.checked;
+      this.saveProjectileChanges('Toggle ImpactSphere');
+      this.updatePreviewProjectile();
+    });
+
+    bindNum('#pr-impact-radius-in', (v) => {
+      p.ImpactExplosionRadius = Math.max(0, v);
+      this.updatePreviewProjectile();
+    });
+  }
+
+  private saveProjectileChanges(description: string): void {
+    if (!this.selectedId) return;
+    const p = this.store.entities.projectiles.get(this.selectedId);
+    if (!p) return;
+
+    const filePath = `Projectiles/${this.selectedId}.json`;
+    this.store.pushEntityChange({
+      kind: 'projectile',
+      entityId: this.selectedId,
+      filePath,
+      description,
+      before: JSON.parse(JSON.stringify(p)),
+      after: JSON.parse(JSON.stringify(p)),
+    });
+    this.store.markDirty(filePath, 'projectile');
+    this.store.notify('projectile', { entityId: this.selectedId, filePath, action: 'update' });
+  }
+
+  private esc(s: string): string {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  }
+}

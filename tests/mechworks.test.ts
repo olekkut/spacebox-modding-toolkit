@@ -1,0 +1,360 @@
+import { describe, expect, it } from 'vitest';
+import { decode } from 'fast-png';
+import {
+  MECHWORKS_FOLDER_NAME,
+  MECHWORKS_MOD_ID,
+  MECH_SPECS,
+  buildMechWorksFiles,
+} from '../src/core/mechworks';
+import { MeshBuilder, type Vec3 } from '../src/core/mechworks-mesh';
+import { TILES } from '../src/core/mechworks-tex';
+
+const dec = new TextDecoder();
+const files = buildMechWorksFiles();
+const readJson = (p: string) => JSON.parse(dec.decode(files[p]!));
+
+const FACE_KEYS = ['All', 'Up', 'Down', 'Left', 'Right', 'Forward', 'Back'] as const;
+
+interface ParsedObj {
+  verts: Vec3[];
+  uvs: [number, number][];
+  norms: Vec3[];
+  tris: Array<{
+    a: Vec3;
+    b: Vec3;
+    c: Vec3;
+    ua: [number, number];
+    ub: [number, number];
+    uc: [number, number];
+    n: Vec3;
+  }>;
+}
+
+function parseObj(text: string): ParsedObj {
+  const verts: Vec3[] = [];
+  const uvs: [number, number][] = [];
+  const norms: Vec3[] = [];
+  const tris: ParsedObj['tris'] = [];
+
+  for (const l of text.trim().split('\n')) {
+    if (l.startsWith('v ')) {
+      const p = l.slice(2).split(' ').map(Number);
+      verts.push([p[0]!, p[1]!, p[2]!]);
+    } else if (l.startsWith('vt ')) {
+      const t = l.slice(3).split(' ').map(Number);
+      uvs.push([t[0]!, t[1]!]);
+    } else if (l.startsWith('vn ')) {
+      const n = l.slice(3).split(' ').map(Number);
+      norms.push([n[0]!, n[1]!, n[2]!]);
+    } else if (l.startsWith('f ')) {
+      const corners = l.slice(2).split(' ').map((c) => c.split('/').map(Number) as [number, number, number]);
+      const [c0, c1, c2] = corners as [[number, number, number], [number, number, number], [number, number, number]];
+      tris.push({
+        a: verts[c0[0] - 1]!,
+        b: verts[c1[0] - 1]!,
+        c: verts[c2[0] - 1]!,
+        ua: uvs[c0[1] - 1]!,
+        ub: uvs[c1[1] - 1]!,
+        uc: uvs[c2[1] - 1]!,
+        n: norms[c0[2] - 1]!,
+      });
+    }
+  }
+  return { verts, uvs, norms, tris };
+}
+
+function clipTriPoly(poly: [number, number][], p0: [number, number], p1: [number, number]): [number, number][] {
+  const ex = p1[0] - p0[0], ey = p1[1] - p0[1];
+  const inside = (p: [number, number]) => ex * (p[1] - p0[1]) - ey * (p[0] - p0[0]) >= -1e-6;
+  const out: [number, number][] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!, b = poly[(i + 1) % poly.length]!;
+    const ia = inside(a), ib = inside(b);
+    const inter = (): [number, number] => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const d = ex * dy - ey * dx;
+      if (Math.abs(d) < 1e-9) return a;
+      const t = (ex * (a[1] - p0[1]) - ey * (a[0] - p0[0])) / -d;
+      return [a[0] + t * dx, a[1] + t * dy];
+    };
+    if (ia && ib) out.push(b);
+    else if (ia && !ib) out.push(inter());
+    else if (!ia && ib) {
+      out.push(inter(), b);
+    }
+  }
+  return out;
+}
+
+function countCoplanarOverlaps(tris: ParsedObj['tris']): number {
+  let hits = 0;
+  for (let i = 0; i < tris.length; i++) {
+    const t1 = tris[i]!;
+    const n1 = t1.n;
+    const ax = Math.abs(n1[0]), ay = Math.abs(n1[1]), az = Math.abs(n1[2]);
+    const proj = (p: Vec3): [number, number] =>
+      ax > ay && ax > az ? [p[1], p[2]] : ay > az ? [p[0], p[2]] : [p[0], p[1]];
+    const p1 = [proj(t1.a), proj(t1.b), proj(t1.c)] as [number, number][];
+    if ((p1[1]![0] - p1[0]![0]) * (p1[2]![1] - p1[0]![1]) - (p1[1]![1] - p1[0]![1]) * (p1[2]![0] - p1[0]![0]) < 0) {
+      p1.reverse();
+    }
+    for (let j = i + 1; j < tris.length; j++) {
+      const t2 = tris[j]!;
+      const dotN = n1[0] * t2.n[0] + n1[1] * t2.n[1] + n1[2] * t2.n[2];
+      if (dotN < 0.995) continue;
+      const c2x = (t2.a[0] + t2.b[0] + t2.c[0]) / 3;
+      const c2y = (t2.a[1] + t2.b[1] + t2.c[1]) / 3;
+      const c2z = (t2.a[2] + t2.b[2] + t2.c[2]) / 3;
+      const planeDist = Math.abs((c2x - t1.a[0]) * n1[0] + (c2y - t1.a[1]) * n1[1] + (c2z - t1.a[2]) * n1[2]);
+      if (planeDist > 0.0025) continue;
+      let poly = [proj(t2.a), proj(t2.b), proj(t2.c)] as [number, number][];
+      if ((poly[1]![0] - poly[0]![0]) * (poly[2]![1] - poly[0]![1]) - (poly[1]![1] - poly[0]![1]) * (poly[2]![0] - poly[0]![0]) < 0) {
+        poly.reverse();
+      }
+      for (let k = 0; k < 3 && poly.length >= 3; k++) poly = clipTriPoly(poly, p1[k]!, p1[(k + 1) % 3]!);
+      if (poly.length >= 3) {
+        let area = 0;
+        for (let k = 0; k < poly.length; k++) {
+          const p = poly[k]!, q = poly[(k + 1) % poly.length]!;
+          area += p[0] * q[1] - q[0] * p[1];
+        }
+        if (Math.abs(area) * 0.5 > 1e-5) hits++;
+      }
+    }
+  }
+  return hits;
+}
+
+describe("olekkut's MechWorks", () => {
+  it('writes valid extension config and strict 7-bit ASCII JSON everywhere', () => {
+    expect(readJson('config.json')).toMatchObject({
+      ModId: MECHWORKS_MOD_ID,
+      ModName: MECHWORKS_FOLDER_NAME,
+      Author: 'olekkut',
+      Extends: 'default',
+      Version: '0.1.0',
+    });
+    expect(readJson('config.json').ModName.length).toBeLessThanOrEqual(24);
+    expect(readJson('config.json').Description).not.toMatch(/\d/);
+    expect(decode(files['icon.png']!).width).toBe(128);
+    expect(decode(files['icon.png']!).height).toBe(128);
+
+    const strings: string[] = [];
+    const walk = (v: unknown) => {
+      if (typeof v === 'string') strings.push(v);
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+    };
+    for (const [p, bytes] of Object.entries(files)) {
+      if (p.endsWith('.json')) walk(JSON.parse(dec.decode(bytes)));
+    }
+    expect(strings.length).toBeGreaterThan(100);
+    for (const s of strings) expect(s).toMatch(/^[\x20-\x7E]*$/);
+  });
+
+  it('patches 26 static 1x1x1 functional Default blocks and overrides all 7 face keys', () => {
+    expect(MECH_SPECS).toHaveLength(26);
+    expect(MECH_SPECS.some((s) => s.id === 'cannon_antipersonnel')).toBe(false);
+
+    const ids = new Set(MECH_SPECS.map((s) => s.id));
+    const models = new Set(MECH_SPECS.map((s) => s.modelName));
+    const texNames = new Set(MECH_SPECS.map((s) => s.texName));
+    expect(ids.size).toBe(26);
+    expect(models.size).toBe(26);
+    expect(texNames.size).toBe(26);
+
+    for (const s of MECH_SPECS) {
+      const p = `Blocks/Patches/${s.id}/${s.id}.json`;
+      const j = readJson(p);
+      expect(j.ID).toBe(s.id);
+      expect(j.Model).toBe(s.modelName);
+      expect(j.IsTransparent).toBe(true);
+      for (const fk of FACE_KEYS) {
+        expect(j.Textures.Active[fk], `${s.id} Active.${fk}`).toBe(s.texName);
+        if (s.theme.hasInactive) {
+          expect(j.Textures.Inactive[fk], `${s.id} Inactive.${fk}`).toBe(`${s.texName}_off`);
+        }
+      }
+      if (!s.theme.hasInactive) expect(j.Textures.Inactive).toBeUndefined();
+    }
+  });
+
+  it('generates 26 volumetric .obj meshes with valid indices, outward normals, and cell bounds', () => {
+    for (const s of MECH_SPECS) {
+      const objPath = `Models/Blocks/${s.modelName}.obj`;
+      const text = dec.decode(files[objPath]!);
+      const { verts, uvs, norms, tris } = parseObj(text);
+
+      for (const v of verts) {
+        expect(v.every(Number.isFinite), `${s.id} v finite`).toBe(true);
+        expect(v[0] >= -0.5 && v[0] <= 0.5, `${s.id} x=${v[0]}`).toBe(true);
+        expect(v[1] >= 0 && v[1] <= 1, `${s.id} y=${v[1]}`).toBe(true);
+        expect(v[2] >= -0.5 && v[2] <= 0.5, `${s.id} z=${v[2]}`).toBe(true);
+      }
+      for (const [u, v] of uvs) {
+        expect(u >= 0 && u <= 1 && v >= 0 && v <= 1, `${s.id} uv=[${u},${v}]`).toBe(true);
+      }
+      for (const n of norms) {
+        expect(Math.abs(Math.hypot(n[0], n[1], n[2]) - 1)).toBeLessThan(0.01);
+      }
+
+      expect(tris.length, `${s.id} triangles`).toBeGreaterThanOrEqual(80);
+      expect(tris.length, `${s.id} triangles`).toBeLessThanOrEqual(3500);
+      expect(verts.length, `${s.id} unique verts`).toBeGreaterThanOrEqual(30);
+
+      for (const t of tris) {
+        const ab = [t.b[0] - t.a[0], t.b[1] - t.a[1], t.b[2] - t.a[2]];
+        const ac = [t.c[0] - t.a[0], t.c[1] - t.a[1], t.c[2] - t.a[2]];
+        const cx = ab[1]! * ac[2]! - ab[2]! * ac[1]!;
+        const cy = ab[2]! * ac[0]! - ab[0]! * ac[2]!;
+        const cz = ab[0]! * ac[1]! - ab[1]! * ac[0]!;
+        expect(Math.hypot(cx, cy, cz), `${s.id} non-degenerate area`).toBeGreaterThan(1e-7);
+      }
+    }
+  });
+
+  it('produces unique 128x128 active, inactive, translucent glass, and emission PNGs', () => {
+    const texSignatures = new Set<string>();
+    const [gx0, gy0, gx1, gy1] = TILES.GLASS;
+
+    for (const s of MECH_SPECS) {
+      const dir = `Blocks/Patches/${s.id}`;
+      const activeBytes = files[`${dir}/${s.texName}.png`]!;
+      const activeImg = decode(activeBytes);
+      expect([activeImg.width, activeImg.height], `${s.id} active`).toEqual([128, 128]);
+      texSignatures.add(Buffer.from(activeBytes).toString('base64'));
+
+      // Verify GLASS center region is genuinely translucent (0 < alpha < 255).
+      const midAlpha = activeImg.data[((Math.floor((gy0 + gy1) / 2)) * 128 + Math.floor((gx0 + gx1) / 2)) * 4 + 3]!;
+      expect(midAlpha, `${s.id} GLASS alpha=${midAlpha}`).toBeGreaterThan(0);
+      expect(midAlpha, `${s.id} GLASS alpha=${midAlpha}`).toBeLessThan(255);
+
+      if (s.theme.hasInactive) {
+        const offBytes = files[`${dir}/${s.texName}_off.png`]!;
+        const offImg = decode(offBytes);
+        expect([offImg.width, offImg.height], `${s.id} inactive`).toEqual([128, 128]);
+        expect(Buffer.compare(Buffer.from(activeBytes), Buffer.from(offBytes))).not.toBe(0);
+      }
+
+      if (s.theme.hasEmission) {
+        const emBytes = files[`${dir}/Emissions/${s.texName}.png`]!;
+        const emImg = decode(emBytes);
+        expect([emImg.width, emImg.height], `${s.id} emission`).toEqual([128, 128]);
+        let lit = 0;
+        for (let i = 3; i < emImg.data.length; i += 4) if (emImg.data[i]! > 0) lit++;
+        expect(lit, `${s.id} emissive pixels`).toBeGreaterThan(0);
+        expect(lit, `${s.id} emissive ratio`).toBeLessThan(128 * 128 * 0.25);
+      }
+    }
+    expect(texSignatures.size).toBe(26);
+  });
+
+  it('guarantees outward winding on cylinder & hollowRing across all 3 axes, connected struts, and glass-last draw order', () => {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const cylMesh = new MeshBuilder();
+      cylMesh.cylinder(0, 0.5, 0, 0.2, 0.2, 0.4, 8, TILES.PIPE, undefined, axis);
+      const { tris: cylTris } = parseObj(cylMesh.toObj(`cyl_${axis}`));
+      expect(cylTris.length).toBe(16);
+      for (const t of cylTris) {
+        const mx = (t.a[0] + t.b[0] + t.c[0]) / 3;
+        const my = (t.a[1] + t.b[1] + t.c[1]) / 3 - 0.5;
+        const mz = (t.a[2] + t.b[2] + t.c[2]) / 3;
+        const radial = axis === 'x' ? [0, my, mz] : axis === 'y' ? [mx, 0, mz] : [mx, my, 0];
+        const rDist = Math.hypot(radial[0]!, radial[1]!, radial[2]!);
+        const d = (radial[0]! * t.n[0] + radial[1]! * t.n[1] + radial[2]! * t.n[2]) / (rDist || 1);
+        expect(d, `cylinder(${axis}) outward normal`).toBeGreaterThan(0.5);
+      }
+
+      const ringMesh = new MeshBuilder();
+      ringMesh.hollowRing(0, 0.5, 0, 0.25, 0.15, 0.2, 8, TILES.FRAME, TILES.DARK, TILES.ACCENT, axis);
+      const { tris: ringTris } = parseObj(ringMesh.toObj(`ring_${axis}`));
+      let outerOk = 0, innerOk = 0;
+      for (const t of ringTris) {
+        const mx = (t.a[0] + t.b[0] + t.c[0]) / 3;
+        const my = (t.a[1] + t.b[1] + t.c[1]) / 3 - 0.5;
+        const mz = (t.a[2] + t.b[2] + t.c[2]) / 3;
+        const radial = axis === 'x' ? [0, my, mz] : axis === 'y' ? [mx, 0, mz] : [mx, my, 0];
+        const rDist = Math.hypot(radial[0]!, radial[1]!, radial[2]!);
+        const d = (radial[0]! * t.n[0] + radial[1]! * t.n[1] + radial[2]! * t.n[2]) / (rDist || 1);
+        if (rDist > 0.21) {
+          expect(d, `hollowRing(${axis}) outer normal`).toBeGreaterThan(0.5);
+          outerOk++;
+        } else if (rDist < 0.16 && Math.abs(d) > 0.5) {
+          expect(d, `hollowRing(${axis}) inner normal`).toBeLessThan(-0.5);
+          innerOk++;
+        }
+      }
+      expect(outerOk).toBe(16);
+      expect(innerOk).toBe(16);
+    }
+
+    // Strut exact endpoint connectivity
+    const sm = new MeshBuilder();
+    const a: Vec3 = [-0.3, 0.2, -0.3];
+    const b: Vec3 = [0.2, 0.8, 0.25];
+    sm.strut(a, b, 0.04, 0.04, TILES.FRAME);
+    const { verts } = parseObj(sm.toObj('strut_test'));
+    const nearA = verts.some((v) => Math.hypot(v[0] - a[0], v[1] - a[1], v[2] - a[2]) < 0.035);
+    const nearB = verts.some((v) => Math.hypot(v[0] - b[0], v[1] - b[1], v[2] - b[2]) < 0.035);
+    expect(nearA && nearB).toBe(true);
+
+    // Glass draw-order: opaque box emitted before translucent glass box even if glass was added first
+    const gm = new MeshBuilder();
+    gm.setGlassTile(TILES.GLASS);
+    gm.box(0, 0.5, 0, 0.3, 0.3, 0.3, TILES.GLASS);
+    gm.box(0, 0.5, 0, 0.1, 0.1, 0.1, TILES.DISPLAY);
+    const { tris: gTris } = parseObj(gm.toObj('glass_order'));
+    expect(gTris).toHaveLength(24);
+    const glassU0 = TILES.GLASS[0] / 128;
+    const glassU1 = TILES.GLASS[2] / 128;
+    for (let i = 0; i < 12; i++) {
+      expect(gTris[i]!.ua[0] < glassU0 || gTris[i]!.ua[0] > glassU1).toBe(true);
+    }
+    for (let i = 12; i < 24; i++) {
+      expect(gTris[i]!.ua[0]).toBeGreaterThanOrEqual(glassU0);
+      expect(gTris[i]!.ua[0]).toBeLessThanOrEqual(glassU1);
+    }
+  });
+
+  it('eliminates coplanar z-fighting across all 26 blocks and aims ship_console screens & radar dish cleanly', () => {
+    for (const spec of MECH_SPECS) {
+      const obj = dec.decode(files[`Models/Blocks/${spec.modelName}.obj`]!);
+      const { tris } = parseObj(obj);
+      expect(tris.length, `${spec.id} triangle count`).toBeGreaterThan(20);
+      expect(countCoplanarOverlaps(tris), `${spec.id} coplanar z-fight`).toBe(0);
+    }
+
+    // ship_console: all three cockpit displays must face toward the pilot seat (-Z)
+    const { tris: consoleTris } = parseObj(dec.decode(files['Models/Blocks/mw_ship_console.obj']!));
+    const du0 = TILES.DISPLAY[0] / 128, du1 = TILES.DISPLAY[2] / 128;
+    const dv0 = 1 - TILES.DISPLAY[3] / 128, dv1 = 1 - TILES.DISPLAY[1] / 128;
+    const screens = consoleTris.filter((t) => {
+      const cy = (t.a[1] + t.b[1] + t.c[1]) / 3;
+      return cy > 0.62 && t.ua[0] >= du0 && t.ua[0] <= du1 && t.ua[1] >= dv0 && t.ua[1] <= dv1;
+    });
+    const leftScreen = screens.filter((t) => (t.a[0] + t.b[0] + t.c[0]) / 3 < -0.18);
+    const rightScreen = screens.filter((t) => (t.a[0] + t.b[0] + t.c[0]) / 3 > 0.18);
+    expect(leftScreen.length).toBeGreaterThan(0);
+    expect(rightScreen.length).toBeGreaterThan(0);
+    for (const t of leftScreen) {
+      expect(t.n[0], 'left monitor inward +X').toBeGreaterThan(0.25);
+      expect(t.n[2], 'left monitor toward seat -Z').toBeLessThan(-0.5);
+    }
+    for (const t of rightScreen) {
+      expect(t.n[0], 'right monitor inward -X').toBeLessThan(-0.25);
+      expect(t.n[2], 'right monitor toward seat -Z').toBeLessThan(-0.5);
+    }
+
+    // radar: parabolic dish sits cleanly forward (+Z) with zero elevation yoke columns piercing it
+    const { tris: radarTris } = parseObj(dec.decode(files['Models/Blocks/mw_radar.obj']!));
+    const pu0 = TILES.PANEL[0] / 128, pu1 = TILES.PANEL[2] / 128;
+    const pv0 = 1 - TILES.PANEL[3] / 128, pv1 = 1 - TILES.PANEL[1] / 128;
+    const dishFrontTris = radarTris.filter(
+      (t) => t.ua[0] >= pu0 && t.ua[0] <= pu1 && t.ua[1] >= pv0 && t.ua[1] <= pv1,
+    );
+    expect(dishFrontTris.length).toBeGreaterThan(20);
+    for (const t of dishFrontTris) {
+      const minZ = Math.min(t.a[2], t.b[2], t.c[2]);
+      expect(minZ, 'radar dish front stays ahead of rear gimbal').toBeGreaterThan(0.0);
+    }
+  });
+});

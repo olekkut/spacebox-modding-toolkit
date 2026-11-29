@@ -1,0 +1,27 @@
+# Build & dependencies
+node_modules/
+dist/
+coverage/
+.vite/
+*.log
+*.tmp
+
+# Secrets & local overrides
+.env
+.env.*
+*.local.*
+
+# Local reference caches & third-party models/game files
+.cache/
+*.sbs
+!public/demo/starter_*.sbs
+*.litematic
+*.schem
+*.schematic
+*.mcstructure
+*.nbt
+*.bbmodel
+*.jar
+*.exe
+*.dll
+*.psd

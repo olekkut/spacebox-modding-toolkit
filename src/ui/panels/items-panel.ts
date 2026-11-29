@@ -1,0 +1,1212 @@
+import type {
+  ItemJSON,
+  ItemType,
+  EquipmentSlot,
+  RGBColor,
+  WeaponItemJSON,
+  DrillItemJSON,
+  ConsumableItemJSON,
+  EquipmentItemJSON,
+  RepairToolItemJSON,
+  MobSpawnerItemJSON,
+  PictureItemJSON,
+} from '../../core/items';
+import { iconSvg } from '../components/icons';
+import { attachFieldMenu } from '../components/field-menu';
+import { StudioStore } from '../studio-store';
+import type { ModHubCallbacks } from '../mod-hub-panel';
+import { DynamicParamsEditor } from '../components/dynamic-params';
+import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { ItemPickerModal } from '../components/item-picker-modal';
+import { TexturePainterModal } from '../components/texture-painter-modal';
+import { decodeTileBytesToRgba } from './atlases-panel';
+import { ItemPreview } from '../preview/item-preview';
+
+export class ItemsPanel {
+  private container: HTMLElement;
+  private store: StudioStore;
+  private cb: ModHubCallbacks;
+
+  private selectedId: string | null = null;
+  private filterText = '';
+  private filterType: string = 'all';
+
+  private preview: ItemPreview | null = null;
+  private dynamicParams: DynamicParamsEditor | null = null;
+  private unsub: (() => void) | null = null;
+  private mounted = false;
+
+  constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
+    this.container = container;
+    this.store = store;
+    this.cb = cb;
+  }
+
+  mount(container?: HTMLElement): void {
+    if (container) {
+      this.container = container;
+    }
+    this.ensureInitialData();
+
+    if (!this.mounted) {
+      this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'item' || kind === 'workspace') {
+          if (detail?.entityId && detail.entityId !== 'order') {
+            this.selectedId = detail.entityId;
+          }
+          this.render();
+        }
+      });
+      this.mounted = true;
+    }
+
+    if (!this.selectedId && this.store.entities.itemOrder.length > 0) {
+      this.selectedId = this.store.entities.itemOrder[0]!;
+    }
+    this.render();
+  }
+
+  unmount(): void {
+    if (this.unsub) {
+      this.unsub();
+      this.unsub = null;
+    }
+    if (this.preview) {
+      this.preview.dispose();
+      this.preview = null;
+    }
+    this.container.innerHTML = '';
+    this.mounted = false;
+  }
+
+  destroy(): void {
+    this.unmount();
+  }
+
+  private ensureInitialData(): void {
+    if (this.store.entities.items.size === 0) {
+      const defaultItem: ItemJSON = {
+        ID: 'iron_plate',
+        Name: 'Iron Plate',
+        Description: 'Sturdy structural metal plate',
+        Type: 'item',
+        Category: 'Materials',
+        MaxStack: 64,
+        ModelDepth: 0.5,
+      };
+      this.store.entities.items.set('iron_plate', defaultItem);
+      this.store.entities.itemOrder = ['iron_plate'];
+    }
+    if (this.store.entities.itemOrder.length === 0) {
+      this.store.entities.itemOrder = Array.from(this.store.entities.items.keys());
+    }
+  }
+
+  render(): void {
+    this.ensureInitialData();
+    if (!this.selectedId || !this.store.entities.items.has(this.selectedId)) {
+      this.selectedId = this.store.entities.itemOrder[0] ?? Array.from(this.store.entities.items.keys())[0] ?? null;
+    }
+
+    this.container.innerHTML = `
+      <div class="items-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--panel);color:var(--text);">
+        <!-- Subbar -->
+        <div class="items-topbar dcc-subbar" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Items Catalog</span>
+            <span class="mono" style="font-size:11px;color:var(--dim);">(${this.store.entities.items.size} items)</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="it-raw-json-btn">[ ] Raw JSON</button>
+          </div>
+        </div>
+
+        <!-- 3-Column DCC Layout: Catalog Outliner (Left) | 3D Viewport (Center) | 2-Column Property Inspector (Right) -->
+        <div class="items-grid-body" style="flex:1;display:grid;grid-template-columns:var(--mod-items-cat-w, 240px) minmax(260px, 1fr) var(--mod-items-insp-w, 420px);overflow:hidden;min-height:0;">
+          <!-- Column 1: Items Outliner -->
+          <div class="dcc-pane" style="border-right:1px solid var(--line);">
+            <div style="padding:6px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px;background:var(--panel2);">
+              <input type="text" id="it-search-in" class="dcc-input" value="${this.esc(this.filterText)}" placeholder="Search items..." />
+              <div style="display:flex;gap:4px;">
+                <select id="it-type-filter-sel" class="dcc-input" style="flex:1;">
+                  <option value="all">All Types</option>
+                  <option value="item">item</option>
+                  <option value="weapon">weapon</option>
+                  <option value="drill">drill</option>
+                  <option value="consumable">consumable</option>
+                  <option value="mob_spawner">mob_spawner</option>
+                  <option value="equipment">equipment</option>
+                  <option value="repair_tool">repair_tool</option>
+                  <option value="picture">picture</option>
+                </select>
+                <button type="button" id="it-new-item-btn" style="padding:2px 8px;">+ New</button>
+              </div>
+            </div>
+            <div id="it-list-container" class="dcc-outliner">
+              ${this.renderListItemsHtml()}
+            </div>
+            <div style="padding:6px;border-top:1px solid var(--line);display:flex;gap:4px;background:var(--panel2);">
+              <button type="button" id="it-move-up-btn" style="padding:2px 6px;" title="Move Up in order.json">▲</button>
+              <button type="button" id="it-move-down-btn" style="padding:2px 6px;" title="Move Down in order.json">▼</button>
+              <button type="button" id="it-dup-item-btn" style="flex:1;padding:2px 6px;">Duplicate</button>
+              <button type="button" id="it-del-item-btn" class="btn-danger" style="padding:2px 8px;">Delete</button>
+            </div>
+          </div>
+
+          <!-- Column 2: 3D Preview Viewport (Center) -->
+          <div class="dcc-pane" style="background:var(--bg);border-right:1px solid var(--line);">
+            <div class="dcc-pane-hdr">
+              <span>3D Item Depth &amp; Model</span>
+              <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
+                <button type="button" id="it-paint-sprite-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Paint 2D Item Sprite &amp; Glow Mask">${iconSvg('brush', 11)} Paint Sprite</button>
+                <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
+                  <input type="checkbox" id="it-prev-spin" checked /> Spin
+                </label>
+                <button type="button" id="it-prev-reset" style="padding:1px 6px;font-size:10px;">Reset</button>
+              </div>
+            </div>
+            <div id="it-preview-mount" style="flex:1;position:relative;overflow:hidden;min-height:240px;"></div>
+          </div>
+
+          <!-- Column 3: Docked 2-Column Property Inspector (Right) -->
+          <div class="dcc-pane" style="overflow-y:auto;">
+            ${this.renderInspectorHtml()}
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.bindEvents();
+    this.mountPreview();
+    this.mountDynamicParams();
+  }
+
+  private renderListItemsHtml(): string {
+    const order = this.store.entities.itemOrder;
+    const itemsMap = this.store.entities.items;
+
+    const filtered = order.filter((id) => {
+      const item = itemsMap.get(id);
+      if (!item) return false;
+      if (this.filterType !== 'all' && (item.Type || 'item') !== this.filterType) return false;
+      if (this.filterText) {
+        const query = this.filterText.toLowerCase();
+        return id.toLowerCase().includes(query) || (item.Name || '').toLowerCase().includes(query);
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      return `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No items match filter.</div>`;
+    }
+
+    return filtered
+      .map((id) => {
+        const item = itemsMap.get(id)!;
+        const isSelected = id === this.selectedId;
+        const typeStr = item.Type || 'item';
+        return `
+          <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(id)}" style="height:auto;padding:5px 8px;">
+            <div style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
+              ${
+                this.store.getItemSpriteUrl(id)
+                  ? `<img src="${this.store.getItemSpriteUrl(id)}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
+                  : iconSvg('items', 12)
+              }
+            </div>
+            <div style="flex:1;overflow:hidden;">
+              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(item.Name || id)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${this.esc(id)})</span></div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  private renderInspectorHtml(): string {
+    const item = this.selectedId ? this.store.entities.items.get(this.selectedId) : null;
+    if (!item) {
+      return `<div style="color:var(--dim);text-align:center;padding:32px;font-size:12px;">Select or create an item to inspect.</div>`;
+    }
+
+    const typeStr = item.Type || 'item';
+    const glow = item.GlowColor ?? { r: 0, g: 0, b: 0 };
+    const glowHex = `#${[glow.r, glow.g, glow.b].map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`;
+
+    return `
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Common Item Properties</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">ID (Identifier)</div>
+          <div class="dcc-prop-val"><input type="text" id="it-id-in" class="dcc-input mono" value="${this.esc(item.ID)}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Name (Display)</div>
+          <div class="dcc-prop-val"><input type="text" id="it-name-in" class="dcc-input" value="${this.esc(item.Name)}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Category</div>
+          <div class="dcc-prop-val"><input type="text" id="it-cat-in" class="dcc-input" value="${this.esc(item.Category ?? 'Materials')}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Item Type</div>
+          <div class="dcc-prop-val">
+            <select id="it-type-sel" class="dcc-input">
+              <option value="item" ${typeStr === 'item' ? 'selected' : ''}>item</option>
+              <option value="weapon" ${typeStr === 'weapon' ? 'selected' : ''}>weapon</option>
+              <option value="drill" ${typeStr === 'drill' ? 'selected' : ''}>drill</option>
+              <option value="consumable" ${typeStr === 'consumable' ? 'selected' : ''}>consumable</option>
+              <option value="mob_spawner" ${typeStr === 'mob_spawner' ? 'selected' : ''}>mob_spawner</option>
+              <option value="equipment" ${typeStr === 'equipment' ? 'selected' : ''}>equipment</option>
+              <option value="repair_tool" ${typeStr === 'repair_tool' ? 'selected' : ''}>repair_tool</option>
+              <option value="picture" ${typeStr === 'picture' ? 'selected' : ''}>picture</option>
+            </select>
+          </div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">MaxStack</div>
+          <div class="dcc-prop-val"><input type="number" id="it-maxstack-in" class="dcc-input" min="1" max="255" value="${item.MaxStack ?? 64}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">ModelDepth</div>
+          <div class="dcc-prop-val"><input type="number" id="it-depth-in" class="dcc-input" step="0.05" min="0.05" max="5" value="${item.ModelDepth ?? 1.0}" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">GlowColor</div>
+          <div class="dcc-prop-val">
+            <input type="color" id="it-glow-picker" value="${glowHex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
+            <div class="dcc-vec3" style="flex:1;">
+              <div class="st-axis x"><span>R</span><input type="number" id="it-glow-r" min="0" max="255" value="${glow.r}" placeholder="R" /></div>
+              <div class="st-axis y"><span>G</span><input type="number" id="it-glow-g" min="0" max="255" value="${glow.g}" placeholder="G" /></div>
+              <div class="st-axis z"><span>B</span><input type="number" id="it-glow-b" min="0" max="255" value="${glow.b}" placeholder="B" /></div>
+            </div>
+          </div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Sprite Key / Path</div>
+          <div class="dcc-prop-val"><input type="text" id="it-sprite-in" class="dcc-input mono" value="${this.esc(item.Sprite ?? '')}" placeholder="e.g. iron_plate_sprite" /></div>
+        </div>
+        <div class="dcc-prop-row">
+          <div class="dcc-prop-label">Description</div>
+          <div class="dcc-prop-val"><input type="text" id="it-desc-in" class="dcc-input" value="${this.esc(item.Description ?? '')}" placeholder="Item flavor text or utility..." /></div>
+        </div>
+      </div>
+
+      <!-- Type-Specific Parameters Section -->
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>${typeStr.toUpperCase()} Specific Parameters</span></div>
+      <div class="dcc-sec-body dcc-prop-grid">
+        ${this.renderTypeSpecificFormHtml(item)}
+      </div>
+
+      <!-- Dynamic Custom Parameters -->
+      <div id="it-dyn-mount"></div>
+    `;
+  }
+
+  private rgbToHex(c: { r?: number; g?: number; b?: number } | undefined): string {
+    const h = (v: number | undefined) => Math.min(255, Math.max(0, Math.round(v ?? 255))).toString(16).padStart(2, '0');
+    return `#${h(c?.r)}${h(c?.g)}${h(c?.b)}`;
+  }
+
+  private jsonText(v: unknown): string {
+    return v === undefined || v === null ? '' : JSON.stringify(v, null, 2);
+  }
+
+  /** Binds an RGB picker + three numbers to item[key]: the model updates while dragging, undo/save on release. */
+  private bindRgb(item: ItemJSON, key: string, ids: [string, string, string, string]): void {
+    const [pid, rid, gid, bid] = ids;
+    const picker = this.container.querySelector(`#${pid}`) as HTMLInputElement | null;
+    const els = [rid, gid, bid].map((i) => this.container.querySelector(`#${i}`) as HTMLInputElement | null);
+    if (!picker) return;
+    const rec = item as Record<string, unknown>;
+    const apply = (r: number, g: number, b: number) => {
+      const c = (v: number) => Math.min(255, Math.max(0, Math.round(v)));
+      const col = { r: c(r), g: c(g), b: c(b) };
+      rec[key] = col;
+      picker.value = this.rgbToHex(col);
+      if (els[0]) els[0].value = String(col.r);
+      if (els[1]) els[1].value = String(col.g);
+      if (els[2]) els[2].value = String(col.b);
+    };
+    picker.addEventListener('input', () => {
+      const h = picker.value;
+      apply(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
+      this.updatePreviewItem();
+    });
+    picker.addEventListener('change', () => this.saveItemChanges(`Update ${key}`));
+    els.forEach((el) => el?.addEventListener('change', () => {
+      apply(Number(els[0]?.value || 0), Number(els[1]?.value || 0), Number(els[2]?.value || 0));
+      this.saveItemChanges(`Update ${key}`);
+      this.updatePreviewItem();
+    }));
+  }
+
+  /** Bindings for fields that exist only on some item types (the rows are absent otherwise). */
+  private bindExtraFields(item: ItemJSON): void {
+    const rec = item as Record<string, unknown>;
+    this.bindRgb(item, 'DrillColor', ['it-dc-picker', 'it-dc-r', 'it-dc-g', 'it-dc-b']);
+    const num = (id: string, key: string, label: string, min = 0, max = Infinity) => {
+      const el = this.container.querySelector(id) as HTMLInputElement | null;
+      el?.addEventListener('change', () => {
+        rec[key] = Math.min(max, Math.max(min, Number(el.value) || 0));
+        this.saveItemChanges(label);
+      });
+    };
+    num('#it-w-push-in', 'AnimationPushback', 'Update AnimationPushback', 0, 255);
+    num('#it-w-aspeed-in', 'AnimationSpeed', 'Update AnimationSpeed', 0);
+    const eqSound = this.container.querySelector('#it-eq-sound-in') as HTMLInputElement | null;
+    eqSound?.addEventListener('change', () => {
+      if (eqSound.value.trim()) rec.EquipSound = eqSound.value.trim();
+      else delete rec.EquipSound;
+      this.saveItemChanges('Update EquipSound');
+    });
+    for (const [id, key] of [['#it-eq-flash-in', 'Flashlight'], ['#it-eq-radar-in', 'Radar']] as const) {
+      const ta = this.container.querySelector(id) as HTMLTextAreaElement | null;
+      ta?.addEventListener('change', () => {
+        const t = ta.value.trim();
+        if (!t) { delete rec[key]; this.saveItemChanges(`Remove ${key}`); return; }
+        try {
+          rec[key] = JSON.parse(t);
+          ta.style.outline = '';
+          this.saveItemChanges(`Update ${key}`);
+        } catch {
+          ta.style.outline = '1px solid var(--bad)';
+        }
+      });
+    }
+  }
+
+  private renderTypeSpecificFormHtml(item: ItemJSON): string {
+    const type = item.Type || 'item';
+
+    switch (type) {
+      case 'weapon': {
+        const w = item as WeaponItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Projectile ID</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-w-proj-in" class="dcc-input mono" value="${this.esc(w.Projectile ?? '')}" style="flex:1;" />
+              <button type="button" id="it-w-proj-pick" style="padding:1px 6px;">Browse...</button>
+            </div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">ReloadTime (s)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-reload-in" class="dcc-input" step="0.05" min="0.05" value="${w.ReloadTime ?? 0.35}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">PowerUsage</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-power-in" class="dcc-input" min="0" max="255" value="${w.PowerUsage ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Ammo Item</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-w-ammo-in" class="dcc-input mono" value="${this.esc(w.Ammo ?? '')}" style="flex:1;" />
+              <button type="button" id="it-w-ammo-pick" style="padding:1px 6px;">Pick...</button>
+            </div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Spread (0-255)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-spread-in" class="dcc-input" min="0" max="255" value="${w.Spread ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Recoil (0-255)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-recoil-in" class="dcc-input" min="0" max="255" value="${w.Recoil ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">AnimationPushback</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-push-in" class="dcc-input" step="0.05" min="0" max="255" value="${w.AnimationPushback ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">AnimationSpeed</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-aspeed-in" class="dcc-input" step="0.05" min="0" value="${w.AnimationSpeed ?? 1}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">ShotSound</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-w-sound-in" class="dcc-input mono" value="${this.esc(w.ShotSound ?? '')}" style="flex:1;" />
+              <button type="button" id="it-w-sound-pick" style="padding:1px 6px;">Sound...</button>
+            </div>
+          </div>
+        `;
+      }
+      case 'drill': {
+        const d = item as DrillItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Tier (0-255)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-tier-in" class="dcc-input" min="0" max="255" value="${d.Tier ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">PowerUsage</div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-power-in" class="dcc-input" min="0" max="255" value="${d.PowerUsage ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Range</div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-range-in" class="dcc-input" step="0.5" value="${d.Range ?? 6.0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Damage</div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-damage-in" class="dcc-input" step="0.5" value="${d.Damage ?? 1.0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">DrillColor</div>
+            <div class="dcc-prop-val">
+              <input type="color" id="it-dc-picker" value="${this.rgbToHex(d.DrillColor)}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
+              <div class="dcc-vec3" style="flex:1;">
+                <div class="st-axis x"><span>R</span><input type="number" id="it-dc-r" min="0" max="255" value="${d.DrillColor?.r ?? 255}" /></div>
+                <div class="st-axis y"><span>G</span><input type="number" id="it-dc-g" min="0" max="255" value="${d.DrillColor?.g ?? 255}" /></div>
+                <div class="st-axis z"><span>B</span><input type="number" id="it-dc-b" min="0" max="255" value="${d.DrillColor?.b ?? 255}" /></div>
+              </div>
+            </div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Sound</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-d-sound-in" class="dcc-input mono" value="${this.esc(d.Sound ?? '')}" style="flex:1;" />
+              <button type="button" id="it-d-sound-pick" style="padding:1px 6px;">Sound...</button>
+            </div>
+          </div>
+        `;
+      }
+      case 'consumable': {
+        const c = item as ConsumableItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">HealAmount</div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-heal-in" class="dcc-input" min="0" max="255" value="${c.HealAmount ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">PowerAmount</div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-power-in" class="dcc-input" min="0" max="255" value="${c.PowerAmount ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">OxygenAmount</div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-oxygen-in" class="dcc-input" min="0" max="255" value="${c.OxygenAmount ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">UseCooldown (s)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-cd-in" class="dcc-input" step="0.5" value="${c.UseCooldown ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Sound</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-c-sound-in" class="dcc-input mono" value="${this.esc(c.Sound ?? '')}" style="flex:1;" />
+              <button type="button" id="it-c-sound-pick" style="padding:1px 6px;">Sound...</button>
+            </div>
+          </div>
+        `;
+      }
+      case 'equipment': {
+        const eq = item as EquipmentItemJSON;
+        const validSlots: EquipmentSlot[] = ['Helmet', 'Shoulders', 'Chest', 'Arms', 'Legs', 'Boots', 'PowerGenerator', 'Flashlight', 'Scanner'];
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Slot</div>
+            <div class="dcc-prop-val">
+              <select id="it-eq-slot-sel" class="dcc-input">
+                ${validSlots.map((s) => `<option value="${s}" ${eq.Slot === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Health Bonus</div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-hp-in" class="dcc-input" value="${eq.Health ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Power Bonus</div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-power-in" class="dcc-input" value="${eq.Power ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">ExplosionProtection</div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-prot-in" class="dcc-input" min="0" max="100" value="${eq.ExplosionProtection ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">ArmorModel</div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-model-in" class="dcc-input mono" value="${this.esc(eq.ArmorModel ?? '')}" placeholder="models/suits/eva_suit.obj" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">EquipSound</div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-sound-in" class="dcc-input mono" value="${this.esc(String((eq as Record<string, unknown>).EquipSound ?? ''))}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Flashlight (JSON)</div>
+            <div class="dcc-prop-val"><textarea id="it-eq-flash-in" class="dcc-input mono" rows="2" placeholder="{ }">${this.esc(this.jsonText((eq as Record<string, unknown>).Flashlight))}</textarea></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Radar (JSON)</div>
+            <div class="dcc-prop-val"><textarea id="it-eq-radar-in" class="dcc-input mono" rows="2" placeholder="{ }">${this.esc(this.jsonText((eq as Record<string, unknown>).Radar))}</textarea></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">ArmorTexture</div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-tex-in" class="dcc-input mono" value="${this.esc(eq.ArmorTexture ?? '')}" placeholder="textures/suits/eva_suit.png" /></div>
+          </div>
+        `;
+      }
+      case 'mob_spawner': {
+        const ms = item as MobSpawnerItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Mob ID to Spawn</div>
+            <div class="dcc-prop-val"><input type="text" id="it-ms-mob-in" class="dcc-input mono" value="${this.esc(ms.Mob ?? '')}" placeholder="e.g. parasite_crawler" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">UseCooldown (s)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-ms-cd-in" class="dcc-input" step="0.1" value="${ms.UseCooldown ?? 0.5}" /></div>
+          </div>
+        `;
+      }
+      case 'repair_tool': {
+        const rt = item as RepairToolItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">RepairTime (s)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-time-in" class="dcc-input" step="0.1" value="${rt.RepairTime ?? 1.0}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">PowerPerSecond</div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-power-in" class="dcc-input" value="${rt.PowerPerSecond ?? 10}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Range</div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-range-in" class="dcc-input" value="${rt.Range ?? 6}" /></div>
+          </div>
+        `;
+      }
+      case 'picture': {
+        const pic = item as PictureItemJSON;
+        return `
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Picture File</div>
+            <div class="dcc-prop-val"><input type="text" id="it-pic-path-in" class="dcc-input mono" value="${this.esc(pic.Picture ?? '')}" placeholder="textures/pictures/orion.png" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Width (1-4)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-pic-w-in" class="dcc-input" min="1" max="4" value="${pic.Width ?? 1}" /></div>
+          </div>
+          <div class="dcc-prop-row">
+            <div class="dcc-prop-label">Height (1-4)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-pic-h-in" class="dcc-input" min="1" max="4" value="${pic.Height ?? 1}" /></div>
+          </div>
+        `;
+      }
+      default:
+        return `<div style="padding:6px 8px;font-size:11px;color:var(--dim);">Standard item. No extra parameters required.</div>`;
+    }
+  }
+
+  private mountPreview(): void {
+    const mountEl = this.container.querySelector('#it-preview-mount') as HTMLElement | null;
+    if (!mountEl) return;
+    if (this.preview) {
+      this.preview.dispose();
+      this.preview = null;
+    }
+    this.preview = new ItemPreview(mountEl);
+    this.updatePreviewItem();
+  }
+
+  private updatePreviewItem(): void {
+    if (!this.preview || !this.selectedId) return;
+    const item = this.store.entities.items.get(this.selectedId);
+    if (!item) return;
+
+    const spriteBytes = this.store.getItemSpriteBytes(item);
+    this.preview.setItem(item, spriteBytes);
+  }
+
+  private mountDynamicParams(): void {
+    const mountEl = this.container.querySelector('#it-dyn-mount') as HTMLElement | null;
+    if (!mountEl || !this.selectedId) return;
+    const item = this.store.entities.items.get(this.selectedId);
+    if (!item) return;
+
+    const baseKeys = [
+      'ID', 'Name', 'Description', 'Category', 'Type', 'Sprite', 'MaxStack', 'ModelDepth', 'GlowColor',
+      'Projectile', 'ReloadTime', 'PowerUsage', 'Ammo', 'Spread', 'Recoil', 'AnimationPushback', 'AnimationSpeed', 'ShotSound',
+      'Tier', 'Range', 'Damage', 'DrillColor', 'Sound', 'HealAmount', 'PowerAmount', 'OxygenAmount', 'UseCooldown',
+      'Slot', 'Health', 'Power', 'ExplosionProtection', 'ArmorModel', 'ArmorTexture', 'EquipSound', 'Flashlight', 'Radar',
+      'Mob', 'Picture', 'Width', 'Height', 'RepairTime', 'PowerPerSecond'
+    ];
+
+    this.dynamicParams = new DynamicParamsEditor({
+      schema: { registry: this.store.fieldSchema, type: 'ItemJSON' },
+      container: mountEl,
+      target: item as Record<string, unknown>,
+      excludeKeys: baseKeys,
+      title: 'Item Custom Parameters',
+      onChange: () => {
+        this.saveItemChanges('Update custom parameters');
+      },
+    });
+    this.dynamicParams.mount();
+  }
+
+  private bindEvents(): void {
+    // Search & Filter
+    const searchIn = this.container.querySelector('#it-search-in') as HTMLInputElement | null;
+    searchIn?.addEventListener('input', () => {
+      this.filterText = searchIn.value.trim();
+      const listEl = this.container.querySelector('#it-list-container');
+      if (listEl) listEl.innerHTML = this.renderListItemsHtml();
+      this.bindListClicks();
+    });
+
+    const filterSel = this.container.querySelector('#it-type-filter-sel') as HTMLSelectElement | null;
+    filterSel?.addEventListener('change', () => {
+      this.filterType = filterSel.value;
+      const listEl = this.container.querySelector('#it-list-container');
+      if (listEl) listEl.innerHTML = this.renderListItemsHtml();
+      this.bindListClicks();
+    });
+
+    this.bindListClicks();
+
+    // List Actions: + New Item
+    const newBtn = this.container.querySelector('#it-new-item-btn') as HTMLElement | null;
+    newBtn?.addEventListener('click', () => {
+      let baseId = 'new_item';
+      let id = baseId;
+      let counter = 2;
+      while (this.store.entities.items.has(id)) {
+        id = `${baseId}_${counter++}`;
+      }
+      const newItem: ItemJSON = {
+        ID: id,
+        Name: 'New Item',
+        Type: 'item',
+        Category: 'Materials',
+        MaxStack: 64,
+        ModelDepth: 1.0,
+      };
+      this.store.entities.items.set(id, newItem);
+      this.store.entities.itemOrder.unshift(id); // new entries appear at the very top
+      this.selectedId = id;
+      this.saveItemChanges(`Create item ${id}`);
+      this.render();
+    });
+
+    // Move Up
+    const upBtn = this.container.querySelector('#it-move-up-btn') as HTMLElement | null;
+    upBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const order = this.store.entities.itemOrder;
+      const idx = order.indexOf(this.selectedId);
+      if (idx > 0) {
+        const prev = order[idx - 1]!;
+        order[idx - 1] = order[idx]!;
+        order[idx] = prev;
+        this.saveOrderChanges(`Move item ${this.selectedId} up`);
+        this.render();
+      }
+    });
+
+    // Move Down
+    const downBtn = this.container.querySelector('#it-move-down-btn') as HTMLElement | null;
+    downBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const order = this.store.entities.itemOrder;
+      const idx = order.indexOf(this.selectedId);
+      if (idx >= 0 && idx < order.length - 1) {
+        const next = order[idx + 1]!;
+        order[idx + 1] = order[idx]!;
+        order[idx] = next;
+        this.saveOrderChanges(`Move item ${this.selectedId} down`);
+        this.render();
+      }
+    });
+
+    // Duplicate Item
+    const dupBtn = this.container.querySelector('#it-dup-item-btn') as HTMLElement | null;
+    dupBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const original = this.store.entities.items.get(this.selectedId);
+      if (!original) return;
+      const cloned: ItemJSON = JSON.parse(JSON.stringify(original));
+      let id = `${original.ID}_copy`;
+      let counter = 2;
+      while (this.store.entities.items.has(id)) {
+        id = `${original.ID}_copy_${counter++}`;
+      }
+      cloned.ID = id;
+      cloned.Name = `${original.Name} (Copy)`;
+      this.store.entities.items.set(id, cloned);
+      this.store.entities.itemOrder.push(id);
+      this.selectedId = id;
+      this.saveItemChanges(`Duplicate item ${original.ID} to ${id}`);
+      this.render();
+    });
+
+    // Delete Item
+    const delBtn = this.container.querySelector('#it-del-item-btn') as HTMLElement | null;
+    delBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const id = this.selectedId;
+      this.store.entities.items.delete(id);
+      const idx = this.store.entities.itemOrder.indexOf(id);
+      if (idx >= 0) {
+        this.store.entities.itemOrder.splice(idx, 1);
+      }
+      this.selectedId = this.store.entities.itemOrder[0] ?? null;
+      this.saveItemChanges(`Delete item ${id}`);
+      this.render();
+    });
+
+    // Raw JSON Modal
+    const rawBtn = this.container.querySelector('#it-raw-json-btn') as HTMLElement | null;
+    rawBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const item = this.store.entities.items.get(this.selectedId);
+      if (!item) return;
+      const filePath = `Items/${item.Category ?? 'Materials'}/${item.ID}/${item.ID}.json`;
+      const modal = new RawJsonEditorComponent({
+        title: filePath,
+        filePath,
+        initialValue: item,
+        onApply: (parsed) => {
+          if (parsed && typeof parsed === 'object') {
+            const updated = parsed as ItemJSON;
+            this.store.entities.items.set(this.selectedId!, updated);
+            this.saveItemChanges(`Raw JSON edit ${filePath}`);
+            this.render();
+          }
+        },
+      });
+      modal.open();
+    });
+
+    // Preview Controls
+    const spinChk = this.container.querySelector('#it-prev-spin') as HTMLInputElement | null;
+    spinChk?.addEventListener('change', () => {
+      this.preview?.setAutoRotate(spinChk.checked);
+    });
+    const resetCamBtn = this.container.querySelector('#it-prev-reset') as HTMLElement | null;
+    resetCamBtn?.addEventListener('click', () => {
+      this.preview?.resetCamera();
+    });
+
+    const paintSpriteBtn = this.container.querySelector('#it-paint-sprite-btn') as HTMLElement | null;
+    paintSpriteBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const item = this.store.entities.items.get(this.selectedId);
+      if (!item) return;
+      const spriteBytes = this.store.getItemSpriteBytes(item);
+      const emBytes = this.store.getItemEmissionBytes(item);
+      const decodedOn = spriteBytes ? decodeTileBytesToRgba(spriteBytes, 16, 16) : { width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4) };
+      const decodedEm = emBytes ? decodeTileBytesToRgba(emBytes, decodedOn.width, decodedOn.height) : null;
+      void TexturePainterModal.open({
+        title: `Paint Item Sprite: ${item.Name || item.ID}`,
+        subtitle: item.Sprite || `Items/${item.ID}.png`,
+        width: decodedOn.width,
+        height: decodedOn.height,
+        initialOn: decodedOn.rgba,
+        initialEm: decodedEm?.rgba,
+        allowEmissionLayer: true,
+        itemPreview: item,
+        onSave: (res) => {
+          const spriteKey = (item.Sprite && item.Sprite.trim()) || item.ID;
+          item.Sprite = spriteKey;
+          this.store.entities.itemSprites.set(spriteKey, res.pngBytes);
+          if (spriteKey !== item.ID) this.store.entities.itemSprites.set(item.ID, res.pngBytes);
+          if (res.emPngBytes) {
+            const emKey = spriteKey.endsWith('_em') ? spriteKey : `${spriteKey}_em`;
+            this.store.entities.emissionTextures.set(emKey, res.emPngBytes);
+            this.store.entities.emissionTextures.set(spriteKey, res.emPngBytes);
+          }
+          this.store.invalidateIcon(item.ID);
+          this.saveItemChanges(`Paint sprite ${spriteKey}`);
+          const listEl = this.container.querySelector('#it-list-container');
+          if (listEl) listEl.innerHTML = this.renderListItemsHtml();
+          this.bindListClicks();
+          this.updatePreviewItem();
+          this.cb?.onStatus?.(`Saved painted sprite "${spriteKey}" (${res.width}x${res.height})`);
+        },
+      });
+    });
+
+    // Inspector Field Bindings
+    this.bindInspectorFields();
+  }
+
+  private bindListClicks(): void {
+    this.container.querySelectorAll('.it-list-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        this.selectedId = (card as HTMLElement).dataset.id ?? null;
+        this.render();
+      });
+    });
+  }
+
+  private bindInspectorFields(): void {
+    if (!this.selectedId) return;
+    const item = this.store.entities.items.get(this.selectedId);
+    if (!item) return;
+
+    const menuDefs: Array<[string, string, boolean]> = [
+      ['#it-name-in', 'Name', false],
+      ['#it-cat-in', 'Category', true],
+      ['#it-maxstack-in', 'MaxStack', true],
+      ['#it-depth-in', 'ModelDepth', true],
+    ];
+    for (const [sel, field, optional] of menuDefs) {
+      const el = this.container.querySelector(sel) as HTMLInputElement | null;
+      if (!el) continue;
+      attachFieldMenu({
+        schemaType: 'ItemJSON',
+        field,
+        schema: this.store.fieldSchema,
+        input: el,
+        get: () => (item as Record<string, unknown>)[field],
+        ...(optional
+          ? { remove: () => { delete (item as Record<string, unknown>)[field]; this.store.markDirty(`Items/${item.ID}`, 'item'); } }
+          : {}),
+      });
+    }
+
+    // ID rename
+    const idIn = this.container.querySelector('#it-id-in') as HTMLInputElement | null;
+    idIn?.addEventListener('change', () => {
+      const newId = idIn.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      if (newId && newId !== item.ID) {
+        if (this.store.entities.items.has(newId)) {
+          alert(`Item ID '${newId}' already exists.`);
+          idIn.value = item.ID;
+          return;
+        }
+        const oldId = item.ID;
+        item.ID = newId;
+        this.store.entities.items.delete(oldId);
+        this.store.entities.items.set(newId, item);
+        const orderIdx = this.store.entities.itemOrder.indexOf(oldId);
+        if (orderIdx >= 0) this.store.entities.itemOrder[orderIdx] = newId;
+        this.selectedId = newId;
+        this.saveItemChanges(`Rename item ${oldId} to ${newId}`);
+        this.render();
+      }
+    });
+
+    // Name
+    const nameIn = this.container.querySelector('#it-name-in') as HTMLInputElement | null;
+    nameIn?.addEventListener('change', () => {
+      item.Name = nameIn.value.trim();
+      this.saveItemChanges('Update Name');
+      this.updatePreviewItem();
+    });
+
+    // Category
+    const catIn = this.container.querySelector('#it-cat-in') as HTMLInputElement | null;
+    catIn?.addEventListener('change', () => {
+      item.Category = catIn.value.trim();
+      this.saveItemChanges('Update Category');
+    });
+
+    // Type Change
+    const typeSel = this.container.querySelector('#it-type-sel') as HTMLSelectElement | null;
+    typeSel?.addEventListener('change', () => {
+      item.Type = typeSel.value as ItemType;
+      this.saveItemChanges(`Change Type to ${item.Type}`);
+      this.render();
+    });
+
+    // MaxStack
+    const maxStackIn = this.container.querySelector('#it-maxstack-in') as HTMLInputElement | null;
+    maxStackIn?.addEventListener('change', () => {
+      item.MaxStack = Math.min(255, Math.max(1, Math.round(Number(maxStackIn.value))));
+      maxStackIn.value = String(item.MaxStack);
+      this.saveItemChanges('Update MaxStack');
+    });
+
+    // ModelDepth
+    const depthIn = this.container.querySelector('#it-depth-in') as HTMLInputElement | null;
+    depthIn?.addEventListener('change', () => {
+      item.ModelDepth = Math.max(0.05, Number(depthIn.value));
+      this.saveItemChanges('Update ModelDepth');
+      this.updatePreviewItem();
+    });
+
+    // Sprite
+    const spriteIn = this.container.querySelector('#it-sprite-in') as HTMLInputElement | null;
+    spriteIn?.addEventListener('change', () => {
+      item.Sprite = spriteIn.value.trim();
+      this.saveItemChanges('Update Sprite');
+      this.updatePreviewItem();
+    });
+
+    // Description
+    const descIn = this.container.querySelector('#it-desc-in') as HTMLInputElement | null;
+    descIn?.addEventListener('change', () => {
+      item.Description = descIn.value.trim();
+      this.saveItemChanges('Update Description');
+    });
+
+    // GlowColor
+    this.bindRgb(item, 'GlowColor', ['it-glow-picker', 'it-glow-r', 'it-glow-g', 'it-glow-b']);
+
+    // Type-specific field bindings
+    this.bindTypeSpecificEvents(item);
+    this.bindExtraFields(item);
+  }
+
+  private bindTypeSpecificEvents(item: ItemJSON): void {
+    const type = item.Type || 'item';
+
+    if (type === 'weapon') {
+      const w = item as WeaponItemJSON;
+      const projIn = this.container.querySelector('#it-w-proj-in') as HTMLInputElement | null;
+      projIn?.addEventListener('change', () => {
+        w.Projectile = projIn.value.trim();
+        this.saveItemChanges('Update Weapon Projectile');
+      });
+      this.container.querySelector('#it-w-proj-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'projectile' });
+        if (picked) {
+          w.Projectile = picked;
+          if (projIn) projIn.value = picked;
+          this.saveItemChanges('Pick Weapon Projectile');
+        }
+      });
+
+      const reloadIn = this.container.querySelector('#it-w-reload-in') as HTMLInputElement | null;
+      reloadIn?.addEventListener('change', () => {
+        w.ReloadTime = Math.max(0.05, Number(reloadIn.value));
+        reloadIn.value = String(w.ReloadTime);
+        this.saveItemChanges('Update Weapon ReloadTime');
+      });
+
+      const powerIn = this.container.querySelector('#it-w-power-in') as HTMLInputElement | null;
+      powerIn?.addEventListener('change', () => {
+        w.PowerUsage = Math.min(255, Math.max(0, Math.round(Number(powerIn.value))));
+        this.saveItemChanges('Update Weapon PowerUsage');
+      });
+
+      const ammoIn = this.container.querySelector('#it-w-ammo-in') as HTMLInputElement | null;
+      ammoIn?.addEventListener('change', () => {
+        w.Ammo = ammoIn.value.trim();
+        this.saveItemChanges('Update Weapon Ammo');
+      });
+      this.container.querySelector('#it-w-ammo-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'item' });
+        if (picked) {
+          w.Ammo = picked;
+          if (ammoIn) ammoIn.value = picked;
+          this.saveItemChanges('Pick Weapon Ammo');
+        }
+      });
+
+      const spreadIn = this.container.querySelector('#it-w-spread-in') as HTMLInputElement | null;
+      spreadIn?.addEventListener('change', () => {
+        w.Spread = Math.min(255, Math.max(0, Math.round(Number(spreadIn.value))));
+        this.saveItemChanges('Update Weapon Spread');
+      });
+
+      const recoilIn = this.container.querySelector('#it-w-recoil-in') as HTMLInputElement | null;
+      recoilIn?.addEventListener('change', () => {
+        w.Recoil = Math.min(255, Math.max(0, Math.round(Number(recoilIn.value))));
+        this.saveItemChanges('Update Weapon Recoil');
+      });
+
+      const soundIn = this.container.querySelector('#it-w-sound-in') as HTMLInputElement | null;
+      soundIn?.addEventListener('change', () => {
+        w.ShotSound = soundIn.value.trim();
+        this.saveItemChanges('Update Weapon ShotSound');
+      });
+      this.container.querySelector('#it-w-sound-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'sound' });
+        if (picked) {
+          w.ShotSound = picked;
+          if (soundIn) soundIn.value = picked;
+          this.saveItemChanges('Pick Weapon ShotSound');
+        }
+      });
+    } else if (type === 'drill') {
+      const d = item as DrillItemJSON;
+      const tierIn = this.container.querySelector('#it-d-tier-in') as HTMLInputElement | null;
+      tierIn?.addEventListener('change', () => {
+        d.Tier = Math.min(255, Math.max(0, Math.round(Number(tierIn.value))));
+        tierIn.value = String(d.Tier);
+        this.saveItemChanges('Update Drill Tier');
+      });
+      const powerIn = this.container.querySelector('#it-d-power-in') as HTMLInputElement | null;
+      powerIn?.addEventListener('change', () => {
+        d.PowerUsage = Math.min(255, Math.max(0, Math.round(Number(powerIn.value))));
+        this.saveItemChanges('Update Drill PowerUsage');
+      });
+      const rangeIn = this.container.querySelector('#it-d-range-in') as HTMLInputElement | null;
+      rangeIn?.addEventListener('change', () => {
+        d.Range = Number(rangeIn.value);
+        this.saveItemChanges('Update Drill Range');
+      });
+      const dmgIn = this.container.querySelector('#it-d-damage-in') as HTMLInputElement | null;
+      dmgIn?.addEventListener('change', () => {
+        d.Damage = Number(dmgIn.value);
+        this.saveItemChanges('Update Drill Damage');
+      });
+      const soundIn = this.container.querySelector('#it-d-sound-in') as HTMLInputElement | null;
+      soundIn?.addEventListener('change', () => {
+        d.Sound = soundIn.value.trim();
+        this.saveItemChanges('Update Drill Sound');
+      });
+      this.container.querySelector('#it-d-sound-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'sound' });
+        if (picked) {
+          d.Sound = picked;
+          if (soundIn) soundIn.value = picked;
+          this.saveItemChanges('Pick Drill Sound');
+        }
+      });
+    } else if (type === 'consumable') {
+      const c = item as ConsumableItemJSON;
+      const healIn = this.container.querySelector('#it-c-heal-in') as HTMLInputElement | null;
+      healIn?.addEventListener('change', () => {
+        c.HealAmount = Math.min(255, Math.max(0, Math.round(Number(healIn.value))));
+        this.saveItemChanges('Update Consumable HealAmount');
+      });
+      const powerIn = this.container.querySelector('#it-c-power-in') as HTMLInputElement | null;
+      powerIn?.addEventListener('change', () => {
+        c.PowerAmount = Math.min(255, Math.max(0, Math.round(Number(powerIn.value))));
+        this.saveItemChanges('Update Consumable PowerAmount');
+      });
+      const oxIn = this.container.querySelector('#it-c-oxygen-in') as HTMLInputElement | null;
+      oxIn?.addEventListener('change', () => {
+        c.OxygenAmount = Math.min(255, Math.max(0, Math.round(Number(oxIn.value))));
+        this.saveItemChanges('Update Consumable OxygenAmount');
+      });
+      const cdIn = this.container.querySelector('#it-c-cd-in') as HTMLInputElement | null;
+      cdIn?.addEventListener('change', () => {
+        c.UseCooldown = Number(cdIn.value);
+        this.saveItemChanges('Update Consumable UseCooldown');
+      });
+      const soundIn = this.container.querySelector('#it-c-sound-in') as HTMLInputElement | null;
+      soundIn?.addEventListener('change', () => {
+        c.Sound = soundIn.value.trim();
+        this.saveItemChanges('Update Consumable Sound');
+      });
+      this.container.querySelector('#it-c-sound-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'sound' });
+        if (picked) {
+          c.Sound = picked;
+          if (soundIn) soundIn.value = picked;
+          this.saveItemChanges('Pick Consumable Sound');
+        }
+      });
+    } else if (type === 'equipment') {
+      const eq = item as EquipmentItemJSON;
+      const slotSel = this.container.querySelector('#it-eq-slot-sel') as HTMLSelectElement | null;
+      slotSel?.addEventListener('change', () => {
+        eq.Slot = slotSel.value as EquipmentSlot;
+        this.saveItemChanges('Update Equipment Slot');
+      });
+      const hpIn = this.container.querySelector('#it-eq-hp-in') as HTMLInputElement | null;
+      hpIn?.addEventListener('change', () => {
+        eq.Health = Number(hpIn.value);
+        this.saveItemChanges('Update Equipment Health');
+      });
+      const powerIn = this.container.querySelector('#it-eq-power-in') as HTMLInputElement | null;
+      powerIn?.addEventListener('change', () => {
+        eq.Power = Number(powerIn.value);
+        this.saveItemChanges('Update Equipment Power');
+      });
+      const protIn = this.container.querySelector('#it-eq-prot-in') as HTMLInputElement | null;
+      protIn?.addEventListener('change', () => {
+        eq.ExplosionProtection = Math.min(100, Math.max(0, Number(protIn.value)));
+        this.saveItemChanges('Update Equipment ExplosionProtection');
+      });
+      const modelIn = this.container.querySelector('#it-eq-model-in') as HTMLInputElement | null;
+      modelIn?.addEventListener('change', () => {
+        eq.ArmorModel = modelIn.value.trim();
+        this.saveItemChanges('Update Equipment ArmorModel');
+      });
+      const texIn = this.container.querySelector('#it-eq-tex-in') as HTMLInputElement | null;
+      texIn?.addEventListener('change', () => {
+        eq.ArmorTexture = texIn.value.trim();
+        this.saveItemChanges('Update Equipment ArmorTexture');
+      });
+    } else if (type === 'mob_spawner') {
+      const ms = item as MobSpawnerItemJSON;
+      const mobIn = this.container.querySelector('#it-ms-mob-in') as HTMLInputElement | null;
+      mobIn?.addEventListener('change', () => {
+        ms.Mob = mobIn.value.trim();
+        this.saveItemChanges('Update Mob Spawner Mob');
+      });
+      const cdIn = this.container.querySelector('#it-ms-cd-in') as HTMLInputElement | null;
+      cdIn?.addEventListener('change', () => {
+        ms.UseCooldown = Number(cdIn.value);
+        this.saveItemChanges('Update Mob Spawner Cooldown');
+      });
+    } else if (type === 'repair_tool') {
+      const rt = item as RepairToolItemJSON;
+      const timeIn = this.container.querySelector('#it-rt-time-in') as HTMLInputElement | null;
+      timeIn?.addEventListener('change', () => {
+        rt.RepairTime = Number(timeIn.value);
+        this.saveItemChanges('Update Repair Tool Time');
+      });
+      const pwrIn = this.container.querySelector('#it-rt-power-in') as HTMLInputElement | null;
+      pwrIn?.addEventListener('change', () => {
+        rt.PowerPerSecond = Number(pwrIn.value);
+        this.saveItemChanges('Update Repair Tool Power');
+      });
+      const rangeIn = this.container.querySelector('#it-rt-range-in') as HTMLInputElement | null;
+      rangeIn?.addEventListener('change', () => {
+        rt.Range = Number(rangeIn.value);
+        this.saveItemChanges('Update Repair Tool Range');
+      });
+    } else if (type === 'picture') {
+      const pic = item as PictureItemJSON;
+      const pathIn = this.container.querySelector('#it-pic-path-in') as HTMLInputElement | null;
+      pathIn?.addEventListener('change', () => {
+        pic.Picture = pathIn.value.trim();
+        this.saveItemChanges('Update Picture Path');
+        this.updatePreviewItem();
+      });
+      const wIn = this.container.querySelector('#it-pic-w-in') as HTMLInputElement | null;
+      wIn?.addEventListener('change', () => {
+        pic.Width = Math.min(4, Math.max(1, Math.round(Number(wIn.value))));
+        wIn.value = String(pic.Width);
+        this.saveItemChanges('Update Picture Width');
+        this.updatePreviewItem();
+      });
+      const hIn = this.container.querySelector('#it-pic-h-in') as HTMLInputElement | null;
+      hIn?.addEventListener('change', () => {
+        pic.Height = Math.min(4, Math.max(1, Math.round(Number(hIn.value))));
+        hIn.value = String(pic.Height);
+        this.saveItemChanges('Update Picture Height');
+        this.updatePreviewItem();
+      });
+    }
+  }
+
+  private saveItemChanges(description: string): void {
+    if (!this.selectedId) return;
+    const item = this.store.entities.items.get(this.selectedId);
+    if (!item) return;
+
+    const filePath = `Items/${item.Category ?? 'Materials'}/${item.ID}/${item.ID}.json`;
+    this.store.pushEntityChange({
+      kind: 'item',
+      entityId: item.ID,
+      filePath,
+      description,
+      before: JSON.parse(JSON.stringify(item)),
+      after: JSON.parse(JSON.stringify(item)),
+    });
+    this.store.markDirty(filePath, 'item');
+    this.store.notify('item', { entityId: item.ID, filePath, action: 'update' });
+  }
+
+  private saveOrderChanges(description: string): void {
+    this.store.pushEntityChange({
+      kind: 'item',
+      entityId: 'order',
+      filePath: 'Items/order.json',
+      description,
+      before: [...this.store.entities.itemOrder],
+      after: [...this.store.entities.itemOrder],
+    });
+    this.store.markDirty('Items/order.json', 'item');
+    this.store.notify('item', { entityId: 'order', filePath: 'Items/order.json', action: 'reorder' });
+  }
+
+  private esc(s: string): string {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  }
+}

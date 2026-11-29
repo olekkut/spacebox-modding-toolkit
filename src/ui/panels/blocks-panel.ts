@@ -1,0 +1,1018 @@
+import { StudioStore, cloneStudioProject } from '../studio-store';
+import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { BlockJSON, CubeFace } from '../../core/blocks';
+import { BlockPreview } from '../preview/block-preview';
+import { DynamicParamsEditor } from '../components/dynamic-params';
+import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { ItemPickerModal } from '../components/item-picker-modal';
+import { createPresetProject, detectCubeMapping, isUnitCubicBox } from '../../core/model-studio';
+import { blockThumbCache } from '../block-thumb-renderer';
+import { iconSvg } from '../components/icons';
+import { refChipHtml } from '../components/ref-chip';
+import { attachIdAutocomplete, type Autocomplete } from '../components/autocomplete';
+import { attachFieldMenu } from '../components/field-menu';
+import { blockCellSize } from '../../core/block-shapes';
+import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtras } from './blocks-extra-sections';
+import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+
+export class BlocksPanel {
+  private container: HTMLElement;
+  private store: StudioStore;
+  private callbacks?: ModHubCallbacks;
+  private unsub: (() => void) | null = null;
+  private selectedIndex = 0;
+  private searchQuery = '';
+  private isPreviewInactive = false;
+  private isWireframe = false;
+  private isAutoRotate = true;
+  private blockPreview: BlockPreview | null = null;
+  /** True while this panel itself edits a block, so its own store notifications do not rebuild the inspector. */
+  private selfEditing = false;
+  private autocompletes: Autocomplete[] = [];
+  private dynamicParamsEditor: DynamicParamsEditor | null = null;
+  private rawJsonModal: RawJsonEditorComponent | null = null;
+  private leftSplitter: Splitter | null = null;
+  private rightSplitter: Splitter | null = null;
+
+  constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
+    this.container = container;
+    this.store = store;
+    this.callbacks = callbacks;
+    this.ensureInitialData();
+    this.unsub = this.store.subscribe((kind) => {
+      if (this.selfEditing && (kind === 'block' || kind === 'meta')) return;
+      if (kind === 'block' || kind === 'workspace' || kind === 'saved') {
+        this.render();
+      }
+    });
+  }
+
+  private ensureInitialData(): void {
+    if (!this.store.workspace.projects || this.store.workspace.projects.length === 0) {
+      const p = createPresetProject();
+      this.store.workspace.projects = [p];
+    }
+  }
+
+  private getCurrentProject(): any {
+    const projects = this.store.workspace.projects;
+    if (this.selectedIndex < 0 || this.selectedIndex >= projects.length) {
+      this.selectedIndex = 0;
+    }
+    return projects[this.selectedIndex]!;
+  }
+
+  private toBlockJSON(project: any): BlockJSON {
+    const meta = project.meta || {};
+    const json: BlockJSON = {
+      ID: meta.blockId || 'custom_block',
+      Name: meta.name || meta.blockId || 'Custom Block',
+      Category: meta.category || 'Hull',
+      Type: meta.type || 'solid',
+      Mass: meta.mass ?? 1,
+      Durability: meta.durability ?? 1,
+      PowerToDrill: meta.powerToDrill ?? 1,
+      Drop: meta.drop || meta.blockId || 'custom_block',
+      DropQuantity: meta.dropQuantity ?? 1,
+      Size: (meta.size || { x: 1, y: 1, z: 1 }) as unknown as BlockJSON['Size'],
+      Textures: meta.textures || {
+        Active: { All: meta.blockId || 'custom_block' },
+        Inactive: { All: `${meta.blockId || 'custom_block'}_off` },
+      },
+      ...(meta.cannon ? { Cannon: meta.cannon } : {}),
+      ...(meta.explosive ? { Explosive: meta.explosive } : {}),
+      ...(meta.generator ? { Generator: meta.generator } : {}),
+      ...(meta.storageSize ? { StorageSize: meta.storageSize } : {}),
+      ...(meta.customParams || {}),
+    };
+    return json;
+  }
+
+  /** Marks the block dirty without re-rendering the inspector (keeps cursor focus while typing). */
+  private touch(project: any): void {
+    this.selfEditing = true;
+    try {
+      this.store.markDirty(`Blocks/${project.meta.blockId}`, 'block');
+    } finally {
+      this.selfEditing = false;
+    }
+    this.refreshOutlinerRow(project);
+    // Thumbnail and Mod -> Ships sync are heavy: do them once after 400ms without typing, never per keystroke.
+    this.store.scheduleBackground(`blk-heavy:${project.meta.blockId}`, 400, () => {
+      blockThumbCache.invalidate(project.meta.blockId);
+      const idx = this.store.workspace.projects.indexOf(project);
+      const img = this.container.querySelector<HTMLImageElement>(`.blk-row-item[data-idx="${idx}"] img`);
+      if (img) {
+        const url = blockThumbCache.renderProjectThumb(project);
+        if (url) img.src = url;
+      }
+      this.selfEditing = true;
+      try { this.store.notify('meta'); } finally { this.selfEditing = false; }
+    });
+  }
+
+  private attachFieldMenus(project: any): void {
+    const defs: Array<[string, string, string, boolean]> = [
+      ['#blk-name', 'Name', 'name', false],
+      ['#blk-description', 'Description', 'description', true],
+      ['#blk-category', 'Category', 'category', false],
+      ['#blk-mass', 'Mass', 'mass', false],
+      ['#blk-durability', 'Durability', 'durability', false],
+      ['#blk-power-to-drill', 'PowerToDrill', 'powerToDrill', true],
+      ['#blk-drop', 'Drop', 'drop', true],
+    ];
+    for (const [sel, field, key, optional] of defs) {
+      const el = this.container.querySelector(sel) as HTMLInputElement | null;
+      if (!el) continue;
+      attachFieldMenu({
+        schemaType: 'BlockJSON',
+        field,
+        schema: this.store.fieldSchema,
+        input: el,
+        get: () => project.meta[key],
+        ...(optional ? { remove: () => { delete project.meta[key]; this.touch(project); } } : {}),
+      });
+    }
+  }
+
+  private attachAutocompletes(): void {
+    for (const ac of this.autocompletes) ac.destroy();
+    this.autocompletes = [];
+    this.container.querySelectorAll<HTMLInputElement>('.blk-face-input').forEach((el) => {
+      this.autocompletes.push(attachIdAutocomplete(el, this.store, 'texture'));
+    });
+    const drop = this.container.querySelector('#blk-drop') as HTMLInputElement | null;
+    if (drop) {
+      this.autocompletes.push(
+        attachIdAutocomplete(drop, this.store, 'item_or_block', (v) => {
+          void v;
+        }),
+      );
+    }
+  }
+
+  private refreshOutlinerRow(project: any): void {
+    const idx = this.store.workspace.projects.indexOf(project);
+    if (idx < 0) return;
+    const row = this.container.querySelector<HTMLElement>(`.blk-row-item[data-idx="${idx}"]`);
+    if (!row) return;
+    const nameEl = row.querySelector<HTMLElement>('.blk-row-name');
+    if (nameEl && nameEl.textContent !== String(project.meta.name || project.meta.blockId)) {
+      nameEl.textContent = String(project.meta.name || project.meta.blockId);
+    }
+  }
+
+  mount(): void {
+    this.render();
+  }
+
+  render(): void {
+    const prevScroll = (this.container.querySelector('#blk-outliner-list') as HTMLElement | null)?.scrollTop ?? 0;
+    // The live 3D viewport is kept (detached from the old DOM) so camera and turntable survive re-renders.
+    if (this.dynamicParamsEditor) {
+      this.dynamicParamsEditor.destroy();
+      this.dynamicParamsEditor = null;
+    }
+    if (this.leftSplitter) {
+      this.leftSplitter.destroy();
+      this.leftSplitter = null;
+    }
+    if (this.rightSplitter) {
+      this.rightSplitter.destroy();
+      this.rightSplitter = null;
+    }
+
+    const projects = this.store.workspace.projects;
+    const project = this.getCurrentProject();
+    if (!project.meta.textures) {
+      project.meta.textures = {
+        Active: { All: project.meta.blockId || 'default_tex' },
+        Inactive: { All: `${project.meta.blockId || 'default_tex'}_off` },
+      };
+    }
+
+    const blockJson = this.toBlockJSON(project);
+    const faces: CubeFace[] = ['All', 'Up', 'Down', 'Left', 'Right', 'Forward', 'Back'];
+    const activeTex = project.meta.textures?.Active || {};
+    const inactiveTex = project.meta.textures?.Inactive || {};
+    const size = blockCellSize(project.meta);
+    const blockType = String(project.meta.type || 'solid').toLowerCase();
+
+    blockThumbCache.setTextureBank(this.store.entities.blockTextures, this.store.entities.emissionTextures);
+    const q = this.searchQuery.trim().toLowerCase();
+    const filteredProjects = projects
+      .map((p: any, idx: number) => ({ p, idx }))
+      .filter(({ p }) => {
+        if (!q) return true;
+        const id = String(p.meta.blockId || '').toLowerCase();
+        const nm = String(p.meta.name || '').toLowerCase();
+        const cat = String(p.meta.category || '').toLowerCase();
+        return id.includes(q) || nm.includes(q) || cat.includes(q);
+      });
+
+    this.container.innerHTML = `
+      <div id="blk-layout-root" class="blocks-panel" style="display:grid;grid-template-columns:var(--blk-left, 230px) minmax(260px, 1fr) var(--blk-right, 340px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
+        <!-- LEFT PANE: Catalog Outliner -->
+        <aside id="blk-left-pane" class="dcc-pane" style="border-right:1px solid var(--line);position:relative;">
+          <div class="dcc-pane-hdr">
+            <span>Blocks <small style="color:var(--dim);font-weight:400;">(${projects.length})</small></span>
+            <div style="display:flex;gap:2px;">
+              <button type="button" id="blk-new-btn" class="dcc-icon-btn rb-hook" title="Create New Block">${iconSvg('plus', 12)} New</button>
+              <button type="button" id="blk-dup-btn" class="dcc-icon-btn rb-hook" title="Duplicate Selected Block">${iconSvg('copy', 12)}</button>
+              <button type="button" id="blk-move-up-btn" class="dcc-icon-btn rb-hook" title="Move Up in Order">${iconSvg('chevronUp', 12)}</button>
+              <button type="button" id="blk-move-down-btn" class="dcc-icon-btn rb-hook" title="Move Down in Order">${iconSvg('chevronDown', 12)}</button>
+              <button type="button" id="blk-delete-btn" class="dcc-icon-btn rb-hook btn-danger" title="Delete Selected Block">${iconSvg('trash', 12)}</button>
+            </div>
+          </div>
+          <div class="dcc-subbar">
+            <input type="text" id="blk-search-input" class="dcc-input" placeholder="Search blocks..." value="${this.escapeHtml(this.searchQuery)}" />
+            <select id="blk-select" style="display:none;">
+              ${projects
+                .map(
+                  (p: any, idx: number) =>
+                    `<option value="${idx}" ${idx === this.selectedIndex ? 'selected' : ''}>${this.escapeHtml(p.meta.name || p.meta.blockId)} (${this.escapeHtml(p.meta.blockId)})</option>`,
+                )
+                .join('')}
+            </select>
+          </div>
+          <div id="blk-outliner-list" class="dcc-outliner">
+            ${filteredProjects
+              .map(({ p, idx }) => {
+                const isSel = idx === this.selectedIndex;
+                const thumbUrl = blockThumbCache.renderProjectThumb(p);
+                const typeTag = String(p.meta.type || 'solid').slice(0, 6);
+                return `
+                  <button type="button" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
+                    ${
+                      thumbUrl
+                        ? `<img src="${thumbUrl}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
+                        : `<span style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
+                    }
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
+                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.name || p.meta.blockId)}</span>
+                      <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.blockId)}</span>
+                    </div>
+                    <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${this.escapeHtml(typeTag)}</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </aside>
+
+        <!-- CENTER PANE: Interactive 3D Viewport + Docked 7-Face Texture Bar -->
+        <section id="blk-center-pane" class="dcc-pane" style="background:var(--bg);display:flex;flex-direction:column;">
+          <div class="dcc-pane-hdr" style="background:var(--panel);">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+              ${iconSvg('cube', 13)}
+              <strong style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(project.meta.name || project.meta.blockId)}</strong>
+              <code style="font-size:10.5px;color:var(--dim);">${this.escapeHtml(project.meta.blockId)}</code>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+              <label class="rb-hook" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
+                <input type="checkbox" id="blk-preview-inactive-toggle" ${this.isPreviewInactive ? 'checked' : ''} />
+                Inactive
+              </label>
+              <label class="rb-hook" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
+                <input type="checkbox" id="blk-wireframe-toggle" ${this.isWireframe ? 'checked' : ''} />
+                Wireframe
+              </label>
+              <label class="rb-hook" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
+                <input type="checkbox" id="blk-autorotate-toggle" ${this.isAutoRotate ? 'checked' : ''} />
+                Turntable
+              </label>
+              <button type="button" id="blk-open-studio-btn" class="dcc-icon-btn rb-hook" title="Open in 3D Model &amp; Paint Studio">Edit 3D Mesh</button>
+              ${project.meta.door || String(project.meta.rawType ?? project.meta.type).toLowerCase() === 'door' ? '<button type="button" id="blk-door-test" class="dcc-icon-btn rb-hook" title="Slide the door open and closed along its MoveDirection">Test Open / Close</button>' : ''}
+              <button type="button" id="blk-raw-json-btn" class="dcc-icon-btn rb-hook" title="Inspect Raw Block JSON">{ } JSON</button>
+            </div>
+          </div>
+
+          <div id="blk-preview-container" style="flex:1;width:100%;min-height:180px;position:relative;overflow:hidden;background:var(--bg);"></div>
+
+          <!-- Bottom Docked 7-Face Texture Mapping Bar -->
+          <div style="background:var(--panel);border-top:1px solid var(--line);flex-shrink:0;">
+            <div class="dcc-pane-hdr" style="min-height:22px;padding:1px 8px;gap:6px;">
+              <span style="font-size:10.5px;text-transform:uppercase;letter-spacing:0.04em;color:var(--dim);">7-Face Texture Mapping</span>
+              <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--accent);text-transform:none;font-weight:500;">${!isUnitCubicBox(project) ? '3D Model' : detectCubeMapping(project) === 'six_face' ? '6-Face Cross' : detectCubeMapping(project) === 'single' ? '1-Face (All)' : 'Custom UV'}</span>
+              <button type="button" id="blk-paint-tex-btn" class="dcc-icon-btn" style="margin-left:auto;padding:1px 6px;font-size:10px;text-transform:none;" title="Open in 3D Studio Pixel &amp; Unfolded Cube Painter">${iconSvg('brush', 11)} Paint Texture</button>
+              <select id="blk-tex-state-select" class="dcc-input" style="width:auto;height:18px;font-size:10.5px;padding:0 4px;">
+                <option value="Active">Active State</option>
+                <option value="Inactive">Inactive State</option>
+              </select>
+            </div>
+            <div id="blk-face-grid" style="display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:4px;padding:4px 8px;">
+              ${faces
+                .map(
+                  (face) => `
+                <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+                  <label style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${face}</label>
+                  <input type="text" class="blk-face-input dcc-input" data-face="${face}" data-state="Active" value="${this.escapeHtml(activeTex[face] ?? '')}" placeholder="${face === 'All' ? 'default' : 'inherit'}" />
+                  <input type="text" class="blk-face-input-inactive dcc-input" data-face="${face}" data-state="Inactive" value="${this.escapeHtml(inactiveTex[face] ?? '')}" placeholder="inactive" style="display:none;" />
+                </div>
+              `,
+                )
+                .join('')}
+            </div>
+          </div>
+        </section>
+
+        <!-- RIGHT PANE: Docked 2-Column Property Inspector -->
+        <aside id="blk-right-pane" class="dcc-pane" style="border-left:1px solid var(--line);overflow-y:auto;position:relative;">
+          <div class="dcc-pane-hdr">
+            <span id="blk-insp-title">${this.escapeHtml(project.meta.name || project.meta.blockId)} (${this.escapeHtml(project.meta.blockId)})</span>
+          </div>
+          <div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Blocks/${this.escapeHtml(String(project.meta.category || 'Hull'))}/${this.escapeHtml(project.meta.blockId)}/${this.escapeHtml(project.meta.blockId)}.json</div>
+          <div style="display:flex;gap:4px;padding:2px 8px 4px;">
+            <button type="button" id="blk-insp-dup" class="dcc-icon-btn rb-hook">Duplicate</button>
+            <button type="button" id="blk-insp-del" class="dcc-icon-btn rb-hook btn-danger">Delete</button>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;margin-left:auto;cursor:pointer;"><input type="checkbox" id="blk-insp-raw" /> Raw JSON</label>
+          </div>
+
+          <!-- Core Block Attributes -->
+          <div class="dcc-sec-hdr">
+            <span>Core Block Attributes</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body dcc-prop-grid">
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label" title="Unique Block ID">Block ID</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="blk-id" value="${this.escapeHtml(project.meta.blockId || '')}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label" title="Display Name (no digits)">Name</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="blk-name" value="${this.escapeHtml(project.meta.name || '')}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label" title="Short tooltip text (optional, no digits)">Description</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="blk-description" maxlength="72" value="${this.escapeHtml(project.meta.description || '')}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Category</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="blk-category" value="${this.escapeHtml(project.meta.category || 'Hull')}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Block Type</span>
+              <div class="dcc-prop-val">
+                <select id="blk-type-select">
+                  ${['solid', 'cube', 'slope', 'corner', 'cannon', 'generator', 'explosive', 'storage', 'disassembler', 'thruster', 'light', 'door', 'cockpit', 'drill']
+                    .map((t) => `<option value="${t}" ${blockType === t ? 'selected' : ''}>${t}</option>`)
+                    .join('')}
+                </select>
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Size (X, Y, Z)</span>
+              <div class="dcc-prop-val">
+                <div class="dcc-vec3">
+                  <label class="st-axis ax"><span>X</span><input type="number" id="blk-size-x" min="1" max="16" value="${size.x}" /></label>
+                  <label class="st-axis ay"><span>Y</span><input type="number" id="blk-size-y" min="1" max="16" value="${size.y}" /></label>
+                  <label class="st-axis az"><span>Z</span><input type="number" id="blk-size-z" min="1" max="16" value="${size.z}" /></label>
+                </div>
+              </div>
+            </div>
+            ${renderBlockCoreExtrasHtml(project.meta)}
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Mass</span>
+              <div class="dcc-prop-val">
+                <input type="number" id="blk-mass" min="1" max="255" value="${project.meta.mass ?? 1}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Durability</span>
+              <div class="dcc-prop-val">
+                <input type="number" id="blk-durability" min="1" max="255" value="${project.meta.durability ?? 1}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Power To Drill</span>
+              <div class="dcc-prop-val">
+                <input type="number" id="blk-power-to-drill" min="0" max="255" value="${project.meta.powerToDrill ?? 1}" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Drop Item ID</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="blk-drop" value="${this.escapeHtml(project.meta.drop || project.meta.blockId || '')}" />
+                <button type="button" id="blk-pick-drop-btn" class="dcc-icon-btn" title="Pick Drop Item">...</button>
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Drop Quantity</span>
+              <div class="dcc-prop-val">
+                <input type="number" id="blk-drop-qty" min="0" max="99" value="${project.meta.dropQuantity ?? 1}" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Type-Specific Attributes -->
+          <div id="blk-specialized-section">
+            ${renderBlockExtraSectionsHtml(project.meta, (v) => this.escapeHtml(v))}
+            ${this.renderSpecializedSection(project, blockType)}
+          </div>
+
+          <!-- Dynamic / Custom Block Parameters -->
+          <div class="dcc-sec-hdr">
+            <span>Custom Block Parameters</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body" style="padding:4px 0;">
+            <div id="blk-dynamic-params-container"></div>
+          </div>
+        </aside>
+      </div>
+    `;
+
+    this.mountSubComponents(project, blockJson);
+    this.attachEvents(project, blockJson);
+    this.attachAutocompletes();
+    this.attachFieldMenus(project);
+    bindBlockExtras(this.container, project.meta, {
+      touch: () => this.touch(project),
+      preview: () => this.blockPreview?.setBlock(blockJson, this.buildTextureBank(), typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined, project, this.store.entities.emissionTextures),
+      rerender: () => this.render(),
+    });
+    const doorBtn = this.container.querySelector('#blk-door-test') as HTMLButtonElement | null;
+    doorBtn?.addEventListener('click', () => {
+      const opening = this.blockPreview?.toggleDoor();
+      const d = (project.meta.door ?? {}) as Record<string, unknown>;
+      const snd = opening ? d.OpenSound : d.CloseSound;
+      if (typeof snd === 'string' && snd) void this.store.playSoundKey(snd);
+      doorBtn.textContent = opening ? 'Close door' : 'Test Open / Close';
+    });
+    // Inspector header actions proxy the existing toolbar buttons and the raw JSON button.
+    this.container.querySelector('#blk-insp-dup')?.addEventListener('click', () => (this.container.querySelector('#blk-dup-btn') as HTMLElement | null)?.click());
+    this.container.querySelector('#blk-insp-del')?.addEventListener('click', () => (this.container.querySelector('#blk-delete-btn') as HTMLElement | null)?.click());
+    this.container.querySelector('#blk-insp-raw')?.addEventListener('change', (e) => {
+      (e.target as HTMLInputElement).checked = false;
+      (this.container.querySelector('#blk-raw-json-btn') as HTMLElement | null)?.click();
+    });
+    const list = this.container.querySelector('#blk-outliner-list') as HTMLElement | null;
+    if (list) list.scrollTop = prevScroll;
+    attachCollapsibleBoxes(this.container);
+    attachNumericScrubbing(this.container);
+  }
+
+  private renderSpecializedSection(project: any, blockType: string): string {
+    if (blockType === 'cannon') {
+      const cannon = project.meta.cannon || { Projectile: 'plasma_bolt' };
+      return `
+        <div class="dcc-sec-hdr">
+          <span>Cannon Configuration</span>
+          <span class="chev">▾</span>
+        </div>
+        <div class="dcc-sec-body dcc-prop-grid">
+          <div class="dcc-prop-row">
+            <span class="dcc-prop-label">Projectile ID</span>
+            <div class="dcc-prop-val">
+              <input type="text" id="blk-cannon-projectile" value="${this.escapeHtml(cannon.Projectile || '')}" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (blockType === 'explosive') {
+      const exp = project.meta.explosive || { Radius: 5, Damage: 250 };
+      return `
+        <div class="dcc-sec-hdr">
+          <span>Explosive Configuration</span>
+          <span class="chev">▾</span>
+        </div>
+        <div class="dcc-sec-body dcc-prop-grid">
+          <div class="dcc-prop-row">
+            <span class="dcc-prop-label">Blast Radius</span>
+            <div class="dcc-prop-val">
+              <input type="number" id="blk-exp-radius" step="0.5" value="${exp.Radius ?? 5}" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (blockType === 'generator') {
+      const gen = project.meta.generator || { Power: 100 };
+      return `
+        <div class="dcc-sec-hdr">
+          <span>Generator Configuration</span>
+          <span class="chev">▾</span>
+        </div>
+        <div class="dcc-sec-body dcc-prop-grid">
+          <div class="dcc-prop-row">
+            <span class="dcc-prop-label">Power Output</span>
+            <div class="dcc-prop-val">
+              <input type="number" id="blk-gen-power" step="1" value="${gen.Power ?? 100}" />
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    if (blockType === 'storage') {
+      const stor = project.meta.storageSize || { x: 8, y: 5 };
+      return `
+        <div class="dcc-sec-hdr">
+          <span>Storage Grid Size</span>
+          <span class="chev">▾</span>
+        </div>
+        <div class="dcc-sec-body dcc-prop-grid">
+          <div class="dcc-prop-row">
+            <span class="dcc-prop-label">Columns / Rows</span>
+            <div class="dcc-prop-val">
+              <div class="dcc-vec2">
+                <label class="st-axis ax"><span>X</span><input type="number" id="blk-stor-x" min="1" max="16" value="${stor.x ?? 8}" /></label>
+                <label class="st-axis ay"><span>Y</span><input type="number" id="blk-stor-y" min="1" max="16" value="${stor.y ?? 5}" /></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  private escapeHtml(str: string): string {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  private buildTextureBank(): Map<string, Uint8Array> {
+    const bank = new Map<string, Uint8Array>();
+    for (const [k, v] of this.store.entities.blockTextures.entries()) {
+      bank.set(k, v);
+    }
+    for (const [k, v] of this.store.entities.itemSprites.entries()) {
+      if (!bank.has(k)) bank.set(k, v);
+    }
+    return bank;
+  }
+
+  private mountSubComponents(project: any, blockJson: BlockJSON): void {
+    const layoutRoot = this.container.querySelector('#blk-layout-root') as HTMLElement | null;
+    const leftPane = this.container.querySelector('#blk-left-pane') as HTMLElement | null;
+    const rightPane = this.container.querySelector('#blk-right-pane') as HTMLElement | null;
+    if (layoutRoot && leftPane) {
+      this.leftSplitter = new Splitter({
+        id: 'blk-left',
+        container: layoutRoot,
+        targetPanel: leftPane,
+        cssVar: '--blk-left',
+        defaultPx: 230,
+        minPx: 160,
+        maxPx: 420,
+        direction: 'left',
+      });
+    }
+    if (layoutRoot && rightPane) {
+      this.rightSplitter = new Splitter({
+        id: 'blk-right',
+        container: layoutRoot,
+        targetPanel: rightPane,
+        cssVar: '--blk-right',
+        defaultPx: 340,
+        minPx: 240,
+        maxPx: 540,
+        direction: 'right',
+      });
+    }
+
+    const previewContainer = this.container.querySelector('#blk-preview-container') as HTMLElement | null;
+    if (previewContainer) {
+      if (this.blockPreview && this.blockPreview.isDisposed) this.blockPreview = null; // released while the section was hidden
+      if (this.blockPreview) this.blockPreview.attachTo(previewContainer);
+      else this.blockPreview = new BlockPreview(previewContainer, { autoRotate: this.isAutoRotate });
+      this.blockPreview.setInactiveState(this.isPreviewInactive);
+      this.blockPreview.setBlock(
+        blockJson,
+        this.buildTextureBank(),
+        typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined,
+        project,
+        this.store.entities.emissionTextures,
+      );
+      if (this.isWireframe) {
+        this.blockPreview.setWireframe(true);
+      }
+    }
+
+    const dynContainer = this.container.querySelector('#blk-dynamic-params-container') as HTMLElement | null;
+    if (dynContainer) {
+      if (!project.meta.customParams) project.meta.customParams = {};
+      this.dynamicParamsEditor = new DynamicParamsEditor({
+      schema: { registry: this.store.fieldSchema, type: 'BlockJSON' },
+        container: dynContainer,
+        record: project.meta.customParams,
+        knownKeys: [
+          'ID', 'Name', 'Category', 'Type', 'Mass', 'Durability', 'PowerToDrill',
+          'Drop', 'DropQuantity', 'Size', 'Textures', 'Cannon', 'Explosive', 'Generator', 'StorageSize',
+        ],
+        suggestions: ['IsTransparent', 'LightColor', 'LightRadius', 'Sound', 'MaxSpeed', 'ThrustForce', 'PowerUsage'],
+        onChange: (updated) => {
+          project.meta.customParams = updated;
+          this.touch(project);
+        },
+      });
+    }
+  }
+
+  private attachEvents(project: any, blockJson: BlockJSON): void {
+    const projects = this.store.workspace.projects;
+
+    // Search input
+    const searchInput = this.container.querySelector('#blk-search-input') as HTMLInputElement | null;
+    searchInput?.addEventListener('input', () => {
+      this.searchQuery = searchInput.value;
+      this.render();
+    });
+
+    // Outliner rows click
+    this.container.querySelectorAll<HTMLElement>('.blk-row-item').forEach((row) => {
+      row.addEventListener('click', () => {
+        const idx = parseInt(row.dataset.idx || '0', 10);
+        if (!Number.isNaN(idx)) {
+          this.selectedIndex = idx;
+          this.store.activeBlockIndex = idx;
+          this.render();
+        }
+      });
+    });
+
+    // Block selector (kept for programmatic / unit test selection)
+    const selectEl = this.container.querySelector('#blk-select') as HTMLSelectElement | null;
+    selectEl?.addEventListener('change', () => {
+      this.selectedIndex = parseInt(selectEl.value, 10) || 0;
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.render();
+    });
+
+    // Open in 3D Studio
+    const openStudioBtn = this.container.querySelector('#blk-open-studio-btn') as HTMLButtonElement | null;
+    openStudioBtn?.addEventListener('click', () => {
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.callbacks?.onOpenInStudio?.(this.selectedIndex);
+    });
+
+    // Paint Texture in 3D Studio
+    const paintTexBtn = this.container.querySelector('#blk-paint-tex-btn') as HTMLButtonElement | null;
+    paintTexBtn?.addEventListener('click', () => {
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.callbacks?.onOpenInStudio?.(this.selectedIndex, this.isPreviewInactive ? 'off' : 'on', true);
+    });
+
+    // Drop Item Picker
+    const pickDropBtn = this.container.querySelector('#blk-pick-drop-btn') as HTMLButtonElement | null;
+    pickDropBtn?.addEventListener('click', () => {
+      void ItemPickerModal.pick({
+        store: this.store,
+        targetKind: 'item_or_block',
+        currentId: project.meta.drop || project.meta.blockId,
+        title: 'Select Drop Item or Block',
+      }).then((chosenId) => {
+        if (!chosenId) return;
+        project.meta.drop = chosenId;
+        const dropInput = this.container.querySelector('#blk-drop') as HTMLInputElement | null;
+        if (dropInput) dropInput.value = chosenId;
+        dropInput?.dispatchEvent(new Event('input', { bubbles: true }));
+        this.touch(project);
+      });
+    });
+
+    // New Block
+    const newBtn = this.container.querySelector('#blk-new-btn') as HTMLButtonElement | null;
+    newBtn?.addEventListener('click', () => {
+      this.store.pushUndo();
+      const newProj = createPresetProject();
+      const idx = projects.length + 1;
+      newProj.meta.blockId = `new_block_${idx}`;
+      newProj.meta.name = 'New Block';
+      newProj.meta.type = 'cube';
+      newProj.meta.textures = {
+        Active: { All: `new_block_${idx}` },
+        Inactive: { All: `new_block_${idx}_off` },
+      };
+      projects.push(newProj);
+      this.selectedIndex = projects.length - 1;
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.store.markDirty(`Blocks/${newProj.meta.blockId}`, 'block');
+      this.callbacks?.onStatus(`Created block ${newProj.meta.blockId}`);
+    });
+
+    // Duplicate Block
+    const dupBtn = this.container.querySelector('#blk-dup-btn') as HTMLButtonElement | null;
+    dupBtn?.addEventListener('click', () => {
+      this.store.pushUndo();
+      const copy = cloneStudioProject(project);
+      copy.meta.blockId = `${project.meta.blockId}_copy`;
+      copy.meta.name = `${project.meta.name || 'Block'} Copy`;
+      if (project.meta.textures) {
+        copy.meta.textures = JSON.parse(JSON.stringify(project.meta.textures));
+      }
+      projects.push(copy);
+      this.selectedIndex = projects.length - 1;
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.store.markDirty(`Blocks/${copy.meta.blockId}`, 'block');
+      this.callbacks?.onStatus(`Duplicated block as ${copy.meta.blockId}`);
+    });
+
+    // Move Up
+    const moveUpBtn = this.container.querySelector('#blk-move-up-btn') as HTMLButtonElement | null;
+    moveUpBtn?.addEventListener('click', () => {
+      if (this.selectedIndex > 0) {
+        this.store.pushUndo();
+        const temp = projects[this.selectedIndex - 1]!;
+        projects[this.selectedIndex - 1] = projects[this.selectedIndex]!;
+        projects[this.selectedIndex] = temp;
+        this.selectedIndex -= 1;
+        this.store.activeBlockIndex = this.selectedIndex;
+        this.store.markDirty('Blocks/order.json', 'block');
+      }
+    });
+
+    // Move Down
+    const moveDownBtn = this.container.querySelector('#blk-move-down-btn') as HTMLButtonElement | null;
+    moveDownBtn?.addEventListener('click', () => {
+      if (this.selectedIndex < projects.length - 1) {
+        this.store.pushUndo();
+        const temp = projects[this.selectedIndex + 1]!;
+        projects[this.selectedIndex + 1] = projects[this.selectedIndex]!;
+        projects[this.selectedIndex] = temp;
+        this.selectedIndex += 1;
+        this.store.activeBlockIndex = this.selectedIndex;
+        this.store.markDirty('Blocks/order.json', 'block');
+      }
+    });
+
+    // Delete Block
+    const delBtn = this.container.querySelector('#blk-delete-btn') as HTMLButtonElement | null;
+    delBtn?.addEventListener('click', () => {
+      if (projects.length <= 1) {
+        this.callbacks?.onError('Cannot delete the last remaining block in workspace.');
+        return;
+      }
+      this.store.pushUndo();
+      const removed = projects.splice(this.selectedIndex, 1)[0];
+      if (this.selectedIndex >= projects.length) {
+        this.selectedIndex = projects.length - 1;
+      }
+      this.store.activeBlockIndex = this.selectedIndex;
+      this.store.markDirty(`Blocks/${removed?.meta.blockId ?? 'deleted'}`, 'block');
+      this.callbacks?.onStatus(`Deleted block ${removed?.meta.blockId}`);
+    });
+
+    // Preview Inactive Toggle
+    const inactiveToggle = this.container.querySelector('#blk-preview-inactive-toggle') as HTMLInputElement | null;
+    inactiveToggle?.addEventListener('change', () => {
+      this.isPreviewInactive = inactiveToggle.checked;
+      this.blockPreview?.setInactiveState(this.isPreviewInactive);
+    });
+
+    // Wireframe Toggle
+    const wireToggle = this.container.querySelector('#blk-wireframe-toggle') as HTMLInputElement | null;
+    wireToggle?.addEventListener('change', () => {
+      this.isWireframe = wireToggle.checked;
+      this.blockPreview?.setWireframe(this.isWireframe);
+    });
+
+    // Auto-Rotate Toggle
+    const rotToggle = this.container.querySelector('#blk-autorotate-toggle') as HTMLInputElement | null;
+    rotToggle?.addEventListener('change', () => {
+      this.isAutoRotate = rotToggle.checked;
+      this.blockPreview?.setAutoRotate(this.isAutoRotate);
+    });
+
+    // Texture State Selector (Active / Inactive)
+    const texStateSelect = this.container.querySelector('#blk-tex-state-select') as HTMLSelectElement | null;
+    texStateSelect?.addEventListener('change', () => {
+      const showInactive = texStateSelect.value === 'Inactive';
+      this.container.querySelectorAll('.blk-face-input').forEach((el) => {
+        (el as HTMLElement).style.display = showInactive ? 'none' : '';
+      });
+      this.container.querySelectorAll('.blk-face-input-inactive').forEach((el) => {
+        (el as HTMLElement).style.display = showInactive ? '' : 'none';
+      });
+    });
+
+    // 7-Face Texture Inputs
+    this.container.querySelectorAll<HTMLInputElement>('.blk-face-input, .blk-face-input-inactive').forEach((inputEl) => {
+      inputEl.addEventListener('input', () => {
+        const face = inputEl.dataset.face as CubeFace;
+        const state = (inputEl.dataset.state || 'Active') as 'Active' | 'Inactive';
+
+        if (!project.meta.textures) project.meta.textures = { Active: {}, Inactive: {} };
+        if (!project.meta.textures[state]) project.meta.textures[state] = {};
+        project.meta.textures[state][face] = inputEl.value;
+
+        blockJson.Textures = project.meta.textures;
+        this.blockPreview?.setBlock(
+          blockJson,
+          this.buildTextureBank(),
+          typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined,
+          project,
+          this.store.entities.emissionTextures,
+        );
+        this.touch(project);
+      });
+    });
+
+    // Core Input bindings
+    const idInput = this.container.querySelector('#blk-id') as HTMLInputElement | null;
+    idInput?.addEventListener('input', () => {
+      project.meta.blockId = idInput.value;
+      this.touch(project);
+    });
+
+    const nameInput = this.container.querySelector('#blk-name') as HTMLInputElement | null;
+    nameInput?.addEventListener('input', () => {
+      project.meta.name = nameInput.value;
+      const t = this.container.querySelector('#blk-insp-title');
+      if (t) t.textContent = `${project.meta.name || project.meta.blockId} (${project.meta.blockId})`;
+      this.touch(project);
+    });
+
+    const descInput = this.container.querySelector('#blk-description') as HTMLInputElement | null;
+    descInput?.addEventListener('input', () => {
+      project.meta.description = descInput.value;
+      this.touch(project);
+    });
+
+    const catInput = this.container.querySelector('#blk-category') as HTMLInputElement | null;
+    catInput?.addEventListener('input', () => {
+      project.meta.category = catInput.value;
+      this.touch(project);
+    });
+
+    const massInput = this.container.querySelector('#blk-mass') as HTMLInputElement | null;
+    massInput?.addEventListener('input', () => {
+      project.meta.mass = parseInt(massInput.value, 10) || 1;
+      this.touch(project);
+    });
+
+    const duraInput = this.container.querySelector('#blk-durability') as HTMLInputElement | null;
+    duraInput?.addEventListener('input', () => {
+      project.meta.durability = parseInt(duraInput.value, 10) || 1;
+      this.touch(project);
+    });
+
+    const ptdInput = this.container.querySelector('#blk-power-to-drill') as HTMLInputElement | null;
+    ptdInput?.addEventListener('input', () => {
+      project.meta.powerToDrill = parseInt(ptdInput.value, 10) || 0;
+      this.touch(project);
+    });
+
+    const dropInput = this.container.querySelector('#blk-drop') as HTMLInputElement | null;
+    dropInput?.addEventListener('input', () => {
+      project.meta.drop = dropInput.value;
+      this.touch(project);
+    });
+
+    const dropQtyInput = this.container.querySelector('#blk-drop-qty') as HTMLInputElement | null;
+    dropQtyInput?.addEventListener('input', () => {
+      project.meta.dropQuantity = parseInt(dropQtyInput.value, 10) || 1;
+      this.touch(project);
+    });
+
+    // Size inputs
+    const szX = this.container.querySelector('#blk-size-x') as HTMLInputElement | null;
+    const szY = this.container.querySelector('#blk-size-y') as HTMLInputElement | null;
+    const szZ = this.container.querySelector('#blk-size-z') as HTMLInputElement | null;
+    const updateSize = () => {
+      project.meta.size = {
+        x: parseInt(szX?.value || '1', 10) || 1,
+        y: parseInt(szY?.value || '1', 10) || 1,
+        z: parseInt(szZ?.value || '1', 10) || 1,
+      };
+      blockJson.Size = project.meta.size as unknown as BlockJSON['Size'];
+      this.blockPreview?.setBlock(
+        blockJson,
+        this.buildTextureBank(),
+        typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined,
+        project,
+        this.store.entities.emissionTextures,
+      );
+      this.touch(project);
+    };
+    szX?.addEventListener('input', updateSize);
+    szY?.addEventListener('input', updateSize);
+    szZ?.addEventListener('input', updateSize);
+
+    // Type Selector switching
+    const typeSelect = this.container.querySelector('#blk-type-select') as HTMLSelectElement | null;
+    typeSelect?.addEventListener('change', () => {
+      project.meta.type = typeSelect.value;
+      this.render();
+      this.touch(project);
+    });
+
+    // Cannon fields
+    const cannonProj = this.container.querySelector('#blk-cannon-projectile') as HTMLInputElement | null;
+    cannonProj?.addEventListener('input', () => {
+      if (!project.meta.cannon) project.meta.cannon = { Projectile: '' };
+      project.meta.cannon.Projectile = cannonProj.value;
+      this.touch(project);
+    });
+
+    // Explosive fields
+    const expRadius = this.container.querySelector('#blk-exp-radius') as HTMLInputElement | null;
+    expRadius?.addEventListener('input', () => {
+      if (!project.meta.explosive) project.meta.explosive = {};
+      project.meta.explosive.Radius = parseFloat(expRadius.value) || 0;
+      this.touch(project);
+    });
+
+    // Generator fields
+    const genPower = this.container.querySelector('#blk-gen-power') as HTMLInputElement | null;
+    genPower?.addEventListener('input', () => {
+      if (!project.meta.generator) project.meta.generator = {};
+      project.meta.generator.Power = parseFloat(genPower.value) || 0;
+      this.touch(project);
+    });
+
+    // Storage fields
+    const storX = this.container.querySelector('#blk-stor-x') as HTMLInputElement | null;
+    const storY = this.container.querySelector('#blk-stor-y') as HTMLInputElement | null;
+    const updateStor = () => {
+      if (!project.meta.storageSize) project.meta.storageSize = { x: 8, y: 5 };
+      project.meta.storageSize.x = parseInt(storX?.value || '8', 10) || 1;
+      project.meta.storageSize.y = parseInt(storY?.value || '5', 10) || 1;
+      this.touch(project);
+    };
+    storX?.addEventListener('input', updateStor);
+    storY?.addEventListener('input', updateStor);
+
+    // Raw JSON Modal
+    const rawJsonBtn = this.container.querySelector('#blk-raw-json-btn') as HTMLButtonElement | null;
+    rawJsonBtn?.addEventListener('click', () => {
+      if (this.rawJsonModal) {
+        this.rawJsonModal.destroy();
+        this.rawJsonModal = null;
+      }
+      this.rawJsonModal = new RawJsonEditorComponent({
+        title: `Raw Block JSON — ${project.meta.blockId}`,
+        filePath: `Blocks/${project.meta.category || 'Custom'}/${project.meta.blockId}/${project.meta.blockId}.json`,
+        initialValue: blockJson,
+        onApply: (parsed) => {
+          if (parsed && typeof parsed === 'object') {
+            const p = parsed as BlockJSON;
+            if (p.ID) project.meta.blockId = p.ID;
+            if (p.Name) project.meta.name = p.Name;
+            if (p.Category) project.meta.category = p.Category;
+            if (p.Type) project.meta.type = p.Type;
+            if (p.Mass !== undefined) project.meta.mass = p.Mass;
+            if (p.Durability !== undefined) project.meta.durability = p.Durability;
+            if (p.PowerToDrill !== undefined) project.meta.powerToDrill = p.PowerToDrill;
+            if (p.Drop !== undefined) project.meta.drop = p.Drop;
+            if (p.DropQuantity !== undefined) project.meta.dropQuantity = p.DropQuantity;
+            if (p.Cannon) project.meta.cannon = p.Cannon;
+            if (p.Explosive) project.meta.explosive = p.Explosive;
+            if (p.Generator) project.meta.generator = p.Generator;
+            if (p.StorageSize) project.meta.storageSize = p.StorageSize;
+            if (p.Textures) project.meta.textures = p.Textures;
+            this.touch(project);
+            this.render();
+          }
+        },
+      });
+      this.rawJsonModal.open();
+    });
+  }
+
+  unmount(): void {
+    for (const ac of this.autocompletes) ac.destroy();
+    this.autocompletes = [];
+    if (this.unsub) {
+      this.unsub();
+      this.unsub = null;
+    }
+    if (this.blockPreview) {
+      this.blockPreview.destroy();
+      this.blockPreview = null;
+    }
+    if (this.dynamicParamsEditor) {
+      this.dynamicParamsEditor.destroy();
+      this.dynamicParamsEditor = null;
+    }
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    if (this.leftSplitter) {
+      this.leftSplitter.destroy();
+      this.leftSplitter = null;
+    }
+    if (this.rightSplitter) {
+      this.rightSplitter.destroy();
+      this.rightSplitter = null;
+    }
+    this.container.innerHTML = '';
+  }
+
+  destroy(): void {
+    this.unmount();
+  }
+}

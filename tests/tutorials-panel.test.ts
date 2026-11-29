@@ -1,0 +1,240 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { TutorialsPanel, ALL_26_TASK_TYPES } from '../src/ui/panels/tutorials-panel';
+import { StudioStore } from '../src/ui/studio-store';
+import { installMockDom, MockElement } from './helpers/mock-dom';
+import type { TutorialJSON } from '../src/core/tutorials';
+import type { ModHubCallbacks } from '../src/ui/mod-hub-panel';
+
+describe('TutorialsPanel Component Unit Tests', () => {
+  let cleanupDom: () => void;
+  let container: MockElement;
+  let store: StudioStore;
+
+  const cb: ModHubCallbacks = {
+    onStatus: () => {},
+    onError: () => {},
+    onOpenInStudio: () => {},
+    onOpenInShips: () => {},
+  };
+
+  beforeEach(() => {
+    cleanupDom = installMockDom();
+    container = (globalThis as any).document.createElement('div');
+    store = new StudioStore();
+
+    // Seed tutorial
+    const basicsTut: TutorialJSON = {
+      Id: 'flight_school',
+      Name: 'Flight School Basics',
+      Description: 'Learn basic piloting and ship maneuvers.',
+      GameModes: ['survival', 'explorer'],
+      Order: 1,
+      Chapters: [
+        {
+          Id: 'ch_launch',
+          Title: 'Pre-Flight Checks',
+          Optional: false,
+          Steps: [
+            {
+              Id: 'step_board',
+              Title: 'Board the Flight Console',
+              Text: 'Press {key:use} to pilot the ship.',
+              Hint: 'Approach the bridge console.',
+              Skippable: false,
+              Delay: 1.0,
+              ReadSeconds: 3.0,
+              CompleteSound: 'Sounds/UI/quest_complete.ogg',
+              Reward: [{ Item: 'scrap_metal', Count: 5 }],
+              Tasks: [{ Type: 'pilot' }],
+            },
+            {
+              Id: 'step_throttle',
+              Title: 'Apply Thrusters',
+              Text: 'Hold {key:forward} to accelerate through space.',
+              Tasks: [{ Type: 'hold', Action: 'forward', Seconds: 3 }],
+            },
+          ],
+        },
+        {
+          Id: 'ch_docking',
+          Title: 'Station Docking',
+          Optional: true,
+          Steps: [
+            {
+              Id: 'step_dock',
+              Title: 'Approach Docking Port',
+              Text: 'Align ship with docking waypoint.',
+              Tasks: [{ Type: 'create_waypoint' }],
+            },
+          ],
+        },
+      ],
+    };
+
+    store.entities.tutorials.set('flight_school', basicsTut);
+  });
+
+  afterEach(() => {
+    cleanupDom();
+    vi.restoreAllMocks();
+  });
+
+  it('mounts TutorialsPanel and renders 3-tier hierarchy tree', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+
+    expect(store.entities.tutorials.size).toBe(1);
+
+    const chapterNodes = container.querySelectorAll('.tut-chapter-node');
+    expect(chapterNodes.length).toBe(2);
+
+    const stepNodes = container.querySelectorAll('.tut-step-node');
+    expect(stepNodes.length).toBe(3);
+
+    panel.destroy();
+  });
+
+  it('reorders chapters and steps via tree move buttons', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+
+    const tut = store.entities.tutorials.get('flight_school')!;
+    expect(tut.Chapters[0]!.Id).toBe('ch_launch');
+    expect(tut.Chapters[1]!.Id).toBe('ch_docking');
+
+    // Move first chapter down
+    const chDownBtns = container.querySelectorAll<MockElement>('.tut-ch-move-down');
+    chDownBtns[0]?.click();
+
+    expect(tut.Chapters[0]!.Id).toBe('ch_docking');
+    expect(tut.Chapters[1]!.Id).toBe('ch_launch');
+    expect(store.dirty).toBe(true);
+
+    // Reorder steps inside ch_launch (which is now at index 1)
+    expect(tut.Chapters[1]!.Steps[0]!.Id).toBe('step_board');
+    expect(tut.Chapters[1]!.Steps[1]!.Id).toBe('step_throttle');
+
+    const stepDownBtns = container.querySelectorAll<MockElement>('.tut-step-move-down');
+    stepDownBtns[1]?.click(); // ch_launch first step
+
+    expect(tut.Chapters[1]!.Steps[0]!.Id).toBe('step_throttle');
+    expect(tut.Chapters[1]!.Steps[1]!.Id).toBe('step_board');
+
+    panel.destroy();
+  });
+
+  it('creates, duplicates, and deletes chapters and steps', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+
+    const tut = store.entities.tutorials.get('flight_school')!;
+    const initialChCount = tut.Chapters.length;
+
+    // Add chapter
+    const addChBtn = container.querySelector<MockElement>('#tut-add-chapter-btn');
+    expect(addChBtn).not.toBeNull();
+    addChBtn?.click();
+
+    expect(tut.Chapters.length).toBe(initialChCount + 1);
+    expect(store.dirty).toBe(true);
+
+    // Duplicate chapter
+    const chDupBtns = container.querySelectorAll<MockElement>('.tut-ch-dup');
+    chDupBtns[0]?.click();
+
+    expect(tut.Chapters.length).toBe(initialChCount + 2);
+
+    // Delete chapter
+    const chDelBtns = container.querySelectorAll<MockElement>('.tut-ch-del');
+    chDelBtns[0]?.click();
+
+    expect(tut.Chapters.length).toBe(initialChCount + 1);
+
+    // Add step to first chapter
+    const firstChStepsCount = tut.Chapters[0]!.Steps.length;
+    const addStepBtns = container.querySelectorAll<MockElement>('.tut-add-step-btn');
+    addStepBtns[0]?.click();
+
+    expect(tut.Chapters[0]!.Steps.length).toBe(firstChStepsCount + 1);
+
+    // Delete step
+    const stepDelBtns = container.querySelectorAll<MockElement>('.tut-step-del');
+    stepDelBtns[0]?.click();
+    expect(tut.Chapters[0]!.Steps.length).toBe(firstChStepsCount);
+
+    panel.destroy();
+  });
+
+  it('renders live token substitution preview box in real-time', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+
+    // Select first step
+    const stepNodes = container.querySelectorAll<MockElement>('.tut-step-node');
+    stepNodes[0]?.click();
+
+    const textIn = container.querySelector<MockElement>('#tut-step-text-in');
+    expect(textIn).not.toBeNull();
+
+    // Update text with tokens
+    textIn!.value = 'Press {key:use} to craft {item:iron_plate} at {target}.';
+    textIn?.dispatchEvent({ type: 'input' });
+
+    const previewBox = container.querySelector<MockElement>('#tut-token-preview-box');
+    expect(previewBox).not.toBeNull();
+    expect(previewBox?.textContent).toContain('[E]');
+    expect(previewBox?.textContent).toContain('iron_plate');
+    expect(previewBox?.textContent).toContain('Objective');
+
+    panel.destroy();
+  });
+
+  it('inspects and edits tasks across all 26 task types with undo/redo', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+
+    expect(ALL_26_TASK_TYPES).toHaveLength(26);
+
+    // Select first step
+    const stepNodes = container.querySelectorAll<MockElement>('.tut-step-node');
+    stepNodes[0]?.click();
+
+    const tut = store.entities.tutorials.get('flight_school')!;
+    const step = tut.Chapters[0]!.Steps[0]!;
+    const initialTaskCount = step.Tasks.length;
+
+    // Select task dropdown
+    const dd = container.querySelector<MockElement>('#tut-add-task-dropdown');
+    expect(dd).not.toBeNull();
+    dd!.value = 'place_block';
+
+    // Add Task
+    const addTaskBtn = container.querySelector<MockElement>('#tut-add-task-btn');
+    expect(addTaskBtn).not.toBeNull();
+    addTaskBtn?.click();
+
+    expect(step.Tasks.length).toBe(initialTaskCount + 1);
+    expect(step.Tasks[step.Tasks.length - 1]!.Type).toBe('place_block');
+
+    // Add another task: wait
+    const dd2 = container.querySelector<MockElement>('#tut-add-task-dropdown');
+    expect(dd2).not.toBeNull();
+    dd2!.value = 'wait';
+    const addTaskBtn2 = container.querySelector<MockElement>('#tut-add-task-btn');
+    addTaskBtn2?.click();
+    expect(step.Tasks[step.Tasks.length - 1]!.Type).toBe('wait');
+
+    // Remove task
+    const remTaskBtns = container.querySelectorAll<MockElement>('.tut-task-remove-btn');
+    remTaskBtns[remTaskBtns.length - 1]?.click();
+    expect(step.Tasks.length).toBe(initialTaskCount + 1);
+
+    // Undo
+    const undoBtn = container.querySelector<MockElement>('#tut-undo-btn');
+    expect(undoBtn).not.toBeNull();
+    undoBtn?.click();
+    expect(store.entities.tutorials.get('flight_school')!.Chapters[0]!.Steps[0]!.Tasks.length).toBe(initialTaskCount + 2);
+
+    panel.destroy();
+  });
+});

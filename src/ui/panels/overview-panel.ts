@@ -1,0 +1,385 @@
+import { StudioStore } from '../studio-store';
+import { computeOverviewCounts } from '../../core/gameset-counts';
+import { attachFieldMenu } from '../components/field-menu';
+import type { ModHubCallbacks } from '../mod-hub-panel';
+import { DynamicParamsEditor } from '../components/dynamic-params';
+import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { iconSvg } from '../components/icons';
+import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+
+export class OverviewPanel {
+  private container: HTMLElement;
+  private store: StudioStore;
+  private callbacks?: ModHubCallbacks;
+  private unsub: (() => void) | null = null;
+  private dynamicParamsEditor: DynamicParamsEditor | null = null;
+  private rawJsonModal: RawJsonEditorComponent | null = null;
+  private iconObjectUrl: string | null = null;
+
+  constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
+    this.container = container;
+    this.store = store;
+    this.callbacks = callbacks;
+    this.unsub = this.store.subscribe((kind) => {
+      if (kind === 'workspace' || kind === 'meta' || kind === 'saved') {
+        this.render();
+      }
+    });
+  }
+
+  private getConfigObject(): Record<string, unknown> {
+    const ws = this.store.workspace;
+    if (!ws.config || typeof ws.config !== 'object') {
+      ws.config = {};
+    }
+    const cfg = ws.config as Record<string, unknown>;
+    // Only fill identity fields that exist; never invent keys (an absent OxygenConsumeInterval stays absent).
+    if (ws.modId) cfg.ModId = ws.modId;
+    if (ws.modName) cfg.ModName = ws.modName;
+    if (ws.version) cfg.Version = ws.version;
+    if (ws.author) cfg.Author = ws.author;
+    if (ws.description) cfg.Description = ws.description;
+    if (ws.extendsMod) cfg.Extends = ws.extendsMod;
+    return cfg;
+  }
+
+  private syncConfigToWorkspace(cfg: Record<string, unknown>): void {
+    const ws = this.store.workspace;
+    if (typeof cfg.ModId === 'string') ws.modId = cfg.ModId;
+    if (typeof cfg.ModName === 'string') ws.modName = cfg.ModName;
+    if (typeof cfg.Version === 'string') ws.version = cfg.Version;
+    if (typeof cfg.Author === 'string') ws.author = cfg.Author;
+    if (typeof cfg.Description === 'string') ws.description = cfg.Description;
+    if (typeof cfg.Extends === 'string') ws.extendsMod = cfg.Extends;
+    ws.config = cfg;
+  }
+
+  mount(): void {
+    this.render();
+  }
+
+  render(): void {
+    this.cleanupIconUrl();
+    if (this.dynamicParamsEditor) {
+      this.dynamicParamsEditor.destroy();
+      this.dynamicParamsEditor = null;
+    }
+
+    const ws = this.store.workspace;
+    const cfg = this.getConfigObject();
+    const ent = this.store.entities;
+
+    const counts = computeOverviewCounts({
+      extendsMod: String(cfg.Extends ?? ws.extendsMod ?? ''),
+      modId: String(cfg.ModId ?? ws.modId ?? ''),
+      blocks: ws.projects.length,
+      items: ent.items.size,
+      projectiles: ent.projectiles.size,
+      blueprints: ent.blueprints.size,
+      recipeTypes: ent.machineRecipes.size,
+      mobs: ent.mobs.size,
+      sounds: ent.soundFiles.size,
+      blockTextures: ent.blockTextures.size,
+      itemSprites: ent.itemSprites.size,
+    });
+
+    let iconSrc = '';
+    if (ws.iconPng && ws.iconPng.byteLength > 0 && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const blob = new Blob([ws.iconPng as unknown as BlobPart], { type: 'image/png' });
+        this.iconObjectUrl = URL.createObjectURL(blob);
+        iconSrc = this.iconObjectUrl;
+      } catch {
+        iconSrc = '';
+      }
+    }
+
+    this.container.innerHTML = `
+      <div class="overview-panel" style="display:grid;grid-template-columns:280px minmax(0, 1fr);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);">
+        <!-- LEFT PANE: Icon, Status & Entity Summary -->
+        <aside class="dcc-pane" style="border-right:1px solid var(--line);overflow-y:auto;">
+          <div class="dcc-pane-hdr">
+            <span>Workspace Summary</span>
+            <span class="badge ${this.store.dirty ? 'warn' : 'ok'}" id="ov-dirty-badge">
+              ${this.store.dirty ? `Unsaved (${this.store.getDirtyFiles().length})` : 'Saved'}
+            </span>
+          </div>
+
+          <div class="dcc-sec-hdr">
+            <span>Mod Icon (icon.png)</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body" style="padding:8px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);">
+            <div id="ov-icon-preview" style="width:64px;height:64px;background:#141416;border:1px solid var(--line2);border-radius:2px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+              ${
+                iconSrc
+                  ? `<img src="${iconSrc}" alt="Mod Icon" style="width:100%;height:100%;object-fit:contain;image-rendering:pixelated;" />`
+                  : `<span style="color:var(--dim);font-size:10px;text-align:center;">No Icon</span>`
+              }
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <label for="ov-icon-upload" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;cursor:pointer;">
+                ${iconSvg('upload', 11)} Upload PNG
+              </label>
+              <input type="file" id="ov-icon-upload" accept="image/png" style="display:none;" />
+              <span class="mono" style="font-size:10px;color:var(--dim);">128×128 PNG</span>
+            </div>
+          </div>
+
+          <div class="dcc-sec-hdr">
+            <span>GameSet Entity Counts</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body dcc-prop-grid">
+            ${[
+              { id: 'ov-metric-blocks', label: 'Blocks', count: counts.blocks },
+              { id: 'ov-metric-items', label: 'Items', count: counts.items },
+              { id: 'ov-metric-projectiles', label: 'Projectiles', count: counts.projectiles },
+              { id: 'ov-metric-blueprints', label: 'Blueprints', count: counts.blueprints },
+              { id: 'ov-metric-recipes', label: 'Recipe types', count: counts.recipeTypes },
+              { id: 'ov-metric-mobs', label: 'Mobs', count: counts.mobs },
+              { id: 'ov-metric-sounds', label: 'Sounds', count: counts.sounds },
+              { id: 'ov-metric-block-textures', label: 'Block textures', count: counts.blockTextures },
+              { id: 'ov-metric-item-sprites', label: 'Item sprites', count: counts.itemSprites },
+            ]
+              .map(
+                (m) => `
+              <div class="dcc-prop-row">
+                <span class="dcc-prop-label">${m.label}</span>
+                <div class="dcc-prop-val" style="justify-content:flex-end;">
+                  <strong id="${m.id}" class="mono" style="font-size:11.5px;color:var(--text);">${m.count}</strong>
+                </div>
+              </div>
+            `,
+              )
+              .join('')}
+            <div class="dcc-prop-row"><span class="dcc-prop-label" style="grid-column:1 / -1;color:var(--dim);">Counts show the last loaded state.</span></div>
+          </div>
+        </aside>
+
+        <!-- RIGHT PANE: Docked 2-Column Property Grid for config.json -->
+        <section class="dcc-pane" style="overflow-y:auto;">
+          <div class="dcc-pane-hdr">
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${iconSvg('fileJson', 13)}
+              <span>config.json — GameSet / Extension Configuration</span>
+            </div>
+            <button type="button" id="ov-raw-json-btn" class="dcc-icon-btn" title="Edit Raw config.json">{ } Raw JSON</button>
+          </div>
+
+          <div class="dcc-sec-hdr">
+            <span>Mod Identity &amp; Core Settings</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body dcc-prop-grid">
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">ModId</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="ov-mod-id" value="${this.escapeHtml(String(cfg.ModId ?? ''))}" placeholder="e.g. my_custom_mod" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">ModName</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="ov-mod-name" value="${this.escapeHtml(String(cfg.ModName ?? ''))}" placeholder="e.g. My Custom Mod" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Version</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="ov-version" value="${this.escapeHtml(String(cfg.Version ?? '0.1.0'))}" placeholder="0.1.0" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Author</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="ov-author" value="${this.escapeHtml(String(cfg.Author ?? ''))}" placeholder="Author name" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Extends</span>
+              <div class="dcc-prop-val">
+                <input type="text" id="ov-extends" value="${this.escapeHtml(String(cfg.Extends ?? 'default'))}" placeholder="default" />
+              </div>
+            </div>
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">OxygenInterval</span>
+              <div class="dcc-prop-val">
+                <input type="number" step="0.1" id="ov-oxygen-interval" value="${cfg.OxygenConsumeInterval === undefined ? '' : Number(cfg.OxygenConsumeInterval)}" placeholder="not set" />
+              </div>
+            </div>
+            <div class="dcc-prop-row" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
+              <span class="dcc-prop-label">Description</span>
+              <div class="dcc-prop-val">
+                <textarea id="ov-description" rows="2">${this.escapeHtml(String(cfg.Description ?? ''))}</textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="dcc-sec-hdr">
+            <span>Custom Config Parameters</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body" style="padding:4px 0;">
+            <div id="ov-dynamic-params-container"></div>
+          </div>
+        </section>
+      </div>
+    `;
+
+    this.mountDynamicParams(cfg);
+    this.attachEvents(cfg);
+    attachCollapsibleBoxes(this.container);
+    attachNumericScrubbing(this.container);
+  }
+
+  private escapeHtml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  private mountDynamicParams(cfg: Record<string, unknown>): void {
+    const dynContainer = this.container.querySelector('#ov-dynamic-params-container') as HTMLElement | null;
+    if (!dynContainer) return;
+
+    this.dynamicParamsEditor = new DynamicParamsEditor({
+      schema: { registry: this.store.fieldSchema, type: 'ModConfig' },
+      container: dynContainer,
+      record: cfg,
+      knownKeys: ['ModId', 'ModName', 'Version', 'Author', 'Description', 'Extends', 'OxygenConsumeInterval'],
+      suggestions: ['MinGameVersion', 'AllowCheats', 'StartingBiome', 'GravityScale', 'RespawnDelay'],
+      onChange: (updatedRecord) => {
+        this.syncConfigToWorkspace(updatedRecord);
+        this.store.markDirty('config.json', 'meta');
+      },
+    });
+  }
+
+  private attachEvents(cfg: Record<string, unknown>): void {
+    const bindField = (selector: string, key: string, isNumber = false) => {
+      const el = this.container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
+      if (!el) return;
+      el.addEventListener('input', () => {
+        if (isNumber) {
+          const parsed = parseFloat(el.value);
+          if (el.value.trim() === '' || Number.isNaN(parsed)) delete cfg[key];
+          else cfg[key] = parsed;
+        } else {
+          cfg[key] = el.value;
+        }
+        this.syncConfigToWorkspace(cfg);
+        this.store.markDirty('config.json', 'meta');
+      });
+    };
+
+    bindField('#ov-mod-id', 'ModId');
+    bindField('#ov-mod-name', 'ModName');
+    bindField('#ov-version', 'Version');
+    bindField('#ov-author', 'Author');
+    bindField('#ov-extends', 'Extends');
+    bindField('#ov-oxygen-interval', 'OxygenConsumeInterval', true);
+    bindField('#ov-description', 'Description');
+
+    // "..." menu per field: reset to the documented default, copy/paste JSON, remove optional fields.
+    const menuFor = (selector: string, key: string, optional: boolean, onRemove?: () => void) => {
+      const el = this.container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
+      if (!el) return;
+      attachFieldMenu({
+        schemaType: 'ModConfig',
+        field: key,
+        schema: this.store.fieldSchema,
+        input: el,
+        get: () => cfg[key],
+        ...(optional
+          ? {
+              remove: () => {
+                delete cfg[key];
+                onRemove?.();
+                this.syncConfigToWorkspace(cfg);
+                this.store.markDirty('config.json', 'meta');
+              },
+            }
+          : {}),
+      });
+    };
+    menuFor('#ov-mod-id', 'ModId', false);
+    menuFor('#ov-mod-name', 'ModName', false);
+    menuFor('#ov-version', 'Version', false);
+    menuFor('#ov-author', 'Author', true, () => { this.store.workspace.author = ''; });
+    menuFor('#ov-extends', 'Extends', false);
+    menuFor('#ov-oxygen-interval', 'OxygenConsumeInterval', true);
+    menuFor('#ov-description', 'Description', true, () => { this.store.workspace.description = ''; });
+
+    const iconInput = this.container.querySelector('#ov-icon-upload') as HTMLInputElement | null;
+    if (iconInput) {
+      iconInput.addEventListener('change', async () => {
+        const file = iconInput.files?.[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        this.store.workspace.iconPng = new Uint8Array(buf);
+        this.store.markDirty('icon.png', 'meta');
+        this.callbacks?.onStatus('Updated mod icon.png');
+        this.render();
+      });
+    }
+
+    const rawJsonBtn = this.container.querySelector('#ov-raw-json-btn') as HTMLButtonElement | null;
+    if (rawJsonBtn) {
+      rawJsonBtn.addEventListener('click', () => {
+        if (this.rawJsonModal) {
+          this.rawJsonModal.destroy();
+          this.rawJsonModal = null;
+        }
+        this.rawJsonModal = new RawJsonEditorComponent({
+          title: 'Raw config.json — GameSet Configuration',
+          filePath: 'config.json',
+          initialValue: this.getConfigObject(),
+          onApply: (parsed) => {
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              this.syncConfigToWorkspace(parsed as Record<string, unknown>);
+              this.store.markDirty('config.json', 'meta');
+              this.render();
+              this.callbacks?.onStatus('Applied raw config.json changes');
+            }
+          },
+        });
+        this.rawJsonModal.open();
+      });
+    }
+  }
+
+  private cleanupIconUrl(): void {
+    if (this.iconObjectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      // Revoke later: the <img> of the previous render may still be loading from this URL.
+      const stale = this.iconObjectUrl;
+      setTimeout(() => {
+        try { URL.revokeObjectURL(stale); } catch { /* ignore */ }
+      }, 4000);
+      this.iconObjectUrl = null;
+    }
+  }
+
+  unmount(): void {
+    if (this.unsub) {
+      this.unsub();
+      this.unsub = null;
+    }
+    if (this.dynamicParamsEditor) {
+      this.dynamicParamsEditor.destroy();
+      this.dynamicParamsEditor = null;
+    }
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.cleanupIconUrl();
+    this.container.innerHTML = '';
+  }
+
+  destroy(): void {
+    this.unmount();
+  }
+}

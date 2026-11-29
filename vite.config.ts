@@ -1,0 +1,106 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+
+// Dev-server only helper: lets `npm run dev` open `/?dev` with a GameSet folder and a model taken from the
+// BLOCKPORT_DEV_GAMESET and BLOCKPORT_DEV_MODEL environment variables, so the app can be checked without file dialogs.
+/** Finds a Spacebox install in the user's Downloads folder (folder name Spacebox_v<version>_windows), newest first. */
+function detectInstall(): string | undefined {
+  try {
+    const dl = join(homedir(), 'Downloads');
+    const names = readdirSync(dl).filter((n) => /^Spacebox_v[\d.]+_windows$/i.test(n)).sort().reverse();
+    for (const n of names) if (existsSync(join(dl, n, 'Resources'))) return join(dl, n);
+  } catch { /* no Downloads folder */ }
+  return undefined;
+}
+
+function devFiles(): Plugin {
+  return {
+    name: 'blockport-dev-files',
+    apply: 'serve',
+    configureServer(server) {
+      const gs = process.env.BLOCKPORT_DEV_GAMESET || process.env.SPACEBOX_GAMESET;
+      // Install root: three levels above a GameSet folder when one is given, otherwise auto-detected.
+      const install = gs ? join(gs, '..', '..', '..') : detectInstall();
+      const model = process.env.BLOCKPORT_DEV_MODEL;
+      server.middlewares.use('/__dev', (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://x');
+        try {
+          if (url.pathname === '/info') {
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify({ gameset: !!gs, model: model ? model.split(/[\\/]/).pop() : null }));
+          } else if (url.pathname === '/list' && gs) {
+            const out: string[] = [];
+            const walk = (rel: string) => {
+              for (const n of readdirSync(join(gs, rel))) {
+                const r = rel ? `${rel}/${n}` : n;
+                if (statSync(join(gs, r)).isDirectory()) walk(r); else out.push(r);
+              }
+            };
+            walk('');
+            // Mob models/textures live in the install's Resources folder, three levels above a GameSet folder.
+            const installRoot = install!;
+            for (const sub of ['Resources/Models/Mobs', 'Resources/Textures/Mobs', 'Resources/Editor']) {
+              try { for (const n of readdirSync(join(installRoot, sub))) out.push(`${sub}/${n}`); } catch { /* not present */ }
+            }
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify(out));
+          } else if (url.pathname === '/file' && (gs || install)) {
+            const p = (url.searchParams.get('p') ?? '').replace(/\\/g, '/');
+            if (p.split('/').includes('..')) throw new Error('bad path');
+            if (p.startsWith('Resources/') && install) res.end(readFileSync(join(install, p)));
+            else if (gs) res.end(readFileSync(join(gs, p)));
+            else { res.statusCode = 404; res.end(); }
+          } else if (url.pathname === '/sound' && (gs || install)) {
+            // Finds a sound by key (file-name stem) in the GameSet, the base Empty set and the game's own audio folder.
+            const key = (url.searchParams.get('key') ?? '').replace(/\\/g, '/').split('/').pop()!.replace(/\.(ogg|wav|mp3)$/i, '').toLowerCase();
+            const roots = [gs && join(gs, 'Sounds'), install && join(install, 'Mods', 'GameSets', 'Empty', 'Sounds'), install && join(install, 'Resources', 'Audio')].filter(Boolean) as string[];
+            const find = (dir: string): string | undefined => {
+              for (const n of readdirSync(dir)) {
+                const full = join(dir, n);
+                if (statSync(full).isDirectory()) { const r = find(full); if (r) return r; }
+                else if (n.replace(/\.(ogg|wav|mp3)$/i, '').toLowerCase() === key && /\.(ogg|wav|mp3)$/i.test(n)) return full;
+              }
+              return undefined;
+            };
+            let found: string | undefined;
+            for (const r of roots) { try { found = find(r); } catch { /* missing folder */ } if (found) break; }
+            if (!key || !found) { res.statusCode = 404; res.end(); }
+            else {
+              res.setHeader('content-type', /\.wav$/i.test(found) ? 'audio/wav' : /\.mp3$/i.test(found) ? 'audio/mpeg' : 'audio/ogg');
+              res.end(readFileSync(found));
+            }
+          } else if (url.pathname === '/model' && model) {
+            res.end(readFileSync(model));
+          } else { res.statusCode = 404; res.end(); }
+        } catch { res.statusCode = 500; res.end(); }
+      });
+    },
+  };
+}
+
+// Production build: ship Nucleation's wasm next to the page and point its loader at it.
+function nucleationWasm(): Plugin {
+  return {
+    name: 'blockport-nucleation-wasm',
+    apply: 'build',
+    transform(_code, id) {
+      if (id.replace(/\\/g, '/').endsWith('nucleation/diplomat.config.mjs')) {
+        return { code: "export default { wasm_path: new URL('nucleation.wasm', document.baseURI) };", map: null };
+      }
+      return null;
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'nucleation.wasm', source: readFileSync(join('node_modules', 'nucleation', 'nucleation.wasm')) });
+    },
+  };
+}
+
+// Set base to the repository name when publishing to GitHub Pages.
+export default defineConfig({
+  base: './',
+  plugins: [devFiles(), nucleationWasm()],
+  optimizeDeps: { include: ['three', 'fast-png', 'fflate'], exclude: ['nucleation'], rolldownOptions: {} },
+  build: { target: 'esnext' },
+});
