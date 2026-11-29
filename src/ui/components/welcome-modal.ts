@@ -19,6 +19,9 @@ export interface RecentEntry {
 
 const RECENT_KEY = 'spacebox_recent_v1';
 const SHOW_KEY = 'spacebox_welcome_show_v1';
+const STARTUP_MODE_KEY = 'spacebox_startup_screen_v1';
+
+export type StartupScreenMode = 'hub' | 'splash' | 'off';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -27,6 +30,23 @@ function readJson<T>(key: string, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+export function loadStartupScreenMode(): StartupScreenMode {
+  if (typeof navigator !== 'undefined' && navigator.webdriver) return 'off';
+  try {
+    const stored = localStorage.getItem(STARTUP_MODE_KEY);
+    if (stored === 'hub' || stored === 'splash' || stored === 'off') return stored;
+  } catch { /* storage unavailable */ }
+  return readJson<boolean>(SHOW_KEY, true) === false ? 'off' : 'hub';
+}
+
+export function saveStartupScreenMode(mode: StartupScreenMode): void {
+  const clean: StartupScreenMode = mode === 'splash' || mode === 'off' ? mode : 'hub';
+  try {
+    localStorage.setItem(STARTUP_MODE_KEY, clean);
+    localStorage.setItem(SHOW_KEY, JSON.stringify(clean !== 'off'));
+  } catch { /* storage unavailable */ }
 }
 
 export function loadRecent(): RecentEntry[] {
@@ -42,12 +62,15 @@ export function rememberRecent(label: string, action: WelcomeAction): void {
 }
 
 export function shouldShowWelcomeOnStartup(): boolean {
-  if (typeof navigator !== 'undefined' && navigator.webdriver) return false; // automated runs are never blocked
-  return readJson<boolean>(SHOW_KEY, true) !== false;
+  return loadStartupScreenMode() !== 'off';
 }
 
 export function setShowWelcomeOnStartup(show: boolean): void {
-  try { localStorage.setItem(SHOW_KEY, JSON.stringify(show)); } catch { /* storage unavailable */ }
+  if (!show) {
+    saveStartupScreenMode('off');
+  } else if (loadStartupScreenMode() === 'off') {
+    saveStartupScreenMode('hub');
+  }
 }
 
 function esc(v: string): string {
@@ -116,9 +139,12 @@ export class WelcomeModal {
             <rect width="560" height="96" fill="url(#wm-flare-cyan)"/>
             <rect width="560" height="96" fill="url(#wm-flare-emerald)"/>
             <rect width="560" height="96" fill="url(#wm-showcase-grid)"/>
-            <g fill="none" stroke="url(#wm-cube-stroke)" stroke-width="1.5" opacity="0.9">
-              <path d="M392 64 464 28l72 36-72 36z" transform="translate(0,-14)"/>
-              <path d="M392 50v28l72 36V64M536 50v28l-72 36" transform="translate(0,-14)"/>
+            <g stroke-linejoin="round" stroke-linecap="round">
+              <polygon points="478,14 508,31 478,48 448,31" fill="#38bdf8" fill-opacity="0.10"/>
+              <polygon points="448,31 478,48 478,82 448,65" fill="#d9822b" fill-opacity="0.10"/>
+              <polygon points="508,31 478,48 478,82 508,65" fill="#34d399" fill-opacity="0.06"/>
+              <polygon points="478,14 508,31 508,65 478,82 448,65 448,31" fill="none" stroke="url(#wm-cube-stroke)" stroke-width="1.6"/>
+              <path d="M448 31 L478 48 L508 31 M478 48 L478 82" fill="none" stroke="url(#wm-cube-stroke)" stroke-width="1.35" opacity="0.9"/>
             </g>
           </svg>
           <div style="position:absolute;left:16px;bottom:14px;font-size:21px;font-weight:700;letter-spacing:.02em;color:#f6f7fa;">${APP_BRAND.name}</div>
@@ -140,7 +166,7 @@ export class WelcomeModal {
     wrap.querySelectorAll<HTMLButtonElement>('.welcome-btn').forEach((b) =>
       b.addEventListener('click', () => { const a = b.dataset.wa as WelcomeAction; this.close(); this.onAction(a); }));
     wrap.querySelector<HTMLInputElement>('#welcome-show')?.addEventListener('change', (e) => {
-      try { localStorage.setItem(SHOW_KEY, JSON.stringify((e.target as HTMLInputElement).checked)); } catch { /* storage unavailable */ }
+      saveStartupScreenMode((e.target as HTMLInputElement).checked ? 'splash' : 'off');
     });
     document.body.appendChild(wrap);
     document.addEventListener('keydown', this.keyHandler);

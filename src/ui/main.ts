@@ -42,7 +42,15 @@ import { Backstage, type BackstageSample } from './components/backstage';
 import { attachCommandPalette, type PaletteCommand } from './components/command-palette';
 import { zipSync } from 'fflate';
 import { isGlassBlock } from '../core/block-shapes';
-import { WelcomeModal, rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from './components/welcome-modal';
+import {
+  WelcomeModal,
+  loadStartupScreenMode,
+  rememberRecent,
+  saveStartupScreenMode,
+  setShowWelcomeOnStartup,
+  shouldShowWelcomeOnStartup,
+  type WelcomeAction,
+} from './components/welcome-modal';
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
@@ -1753,23 +1761,6 @@ let shipsRightSplitter: Splitter | null = null;
     const w = studioStore.workspace;
     if (w.config && w.projects.length > 0) rememberRecent(w.modName || w.modId, w.extendsMod === 'empty' ? 'open-gameset' : 'open-extension');
   });
-  // With a dev-server GameSet available, start on the real Default GameSet (85 blocks, items, mob, sounds);
-  // otherwise show the welcome screen. `?dev` has its own loader further down.
-  if (!new URLSearchParams(location.search).has('dev')) {
-    void (async () => {
-      let dev = false;
-      if (import.meta.env.DEV) {
-        try { dev = !!((await (await fetch('/__dev/info')).json()) as { gameset?: boolean }).gameset; } catch { dev = false; }
-      }
-      if (dev) {
-        try { await loadDevGameSet(); return; } catch { /* fall through to the welcome screen */ }
-      }
-      if (shouldShowWelcomeOnStartup()) (openStartScreen() || void welcome.open());
-      else { studioStore.hasActiveSession = true; renderDocTabs(); }
-    })();
-  } else {
-    studioStore.hasActiveSession = true;
-  }
 
   const menuEl = document.getElementById('app-menubar');
   if (menuEl) {
@@ -1985,6 +1976,36 @@ let shipsRightSplitter: Splitter | null = null;
     studioStore.onSessionChange(() => renderDocTabs());
   }
 
+  // Launch startup screen after Backstage is initialized so "Start Hub" and "Compact Splash" both work deterministically.
+  if (!new URLSearchParams(location.search).has('dev')) {
+    void (async () => {
+      let dev = false;
+      if (import.meta.env.DEV) {
+        try { dev = !!((await (await fetch('/__dev/info')).json()) as { gameset?: boolean }).gameset; } catch { dev = false; }
+      }
+      if (dev) {
+        try { await loadDevGameSet(); return; } catch { /* fall through to startup screen */ }
+      }
+      const mode = loadStartupScreenMode();
+      if (mode === 'hub') {
+        if (!openStartScreen('start')) {
+          studioStore.hasActiveSession = true;
+          renderDocTabs();
+          void welcome.open();
+        }
+      } else if (mode === 'splash') {
+        studioStore.hasActiveSession = true;
+        renderDocTabs();
+        void welcome.open();
+      } else {
+        studioStore.hasActiveSession = true;
+        renderDocTabs();
+      }
+    })();
+  } else {
+    studioStore.hasActiveSession = true;
+  }
+
   // Title bar: brand, version, left panel toggle, Preferences.
   document.title = `${APP_BRAND.name} - Mod IDE, 3D Block Designer & Ship Builder`;
   const ver = document.getElementById('hdr-version');
@@ -2003,6 +2024,7 @@ let shipsRightSplitter: Splitter | null = null;
         uiScale: getUiScale(),
         autosave: isAutosaveEnabled(),
         showStart: shouldShowWelcomeOnStartup(),
+        startupScreen: loadStartupScreenMode(),
         sync: S.syncModToShips,
         studioKeymap: loadStudioKeymap(),
       }),
@@ -2014,7 +2036,7 @@ let shipsRightSplitter: Splitter | null = null;
         for (const n of navBars) n.setPrefs(v.nav);
         if (Math.abs(v.uiScale - getUiScale()) > 1e-3) { applyUiScale(v.uiScale); window.dispatchEvent(new Event('resize')); }
         setAutosaveEnabled(v.autosave);
-        setShowWelcomeOnStartup(v.showStart);
+        saveStartupScreenMode(v.startupScreen ?? (v.showStart ? 'hub' : 'off'));
         saveStudioKeymap(v.studioKeymap ?? 'default');
         if (v.sync !== S.syncModToShips) {
           const chk = $('chk-sync-mod') as HTMLInputElement;

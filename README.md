@@ -4,7 +4,8 @@
 
 **Browser-based Mod & GameSet IDE, 3D Block Designer & Pixel Painter, and `.sbs` Ship Builder for Spacebox**
 
-[![Open Live App](https://img.shields.io/badge/Launch_Web_App-olekkut.github.io-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://olekkut.github.io/spacebox-modding-toolkit/)
+[![Main Channel (Stable)](https://img.shields.io/badge/Launch_Main_(Stable)-olekkut.github.io-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://olekkut.github.io/spacebox-modding-toolkit/)
+[![Dev Channel (Preview)](https://img.shields.io/badge/Dev_Preview_(Unstable)-pages.dev-f59e0b?style=for-the-badge)](https://dev.spacebox-modding-toolkit.pages.dev)
 [![Release](https://img.shields.io/badge/Release-Epoch_0_(Early_Alpha)-d9822b?style=for-the-badge)](https://github.com/olekkut/spacebox-modding-toolkit)
 [![Spacebox](https://img.shields.io/badge/Spacebox-0.1.5.1_(0.1.6_WIP)-34d399?style=for-the-badge)](https://github.com/olekkut/spacebox-modding-toolkit)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0--only-a78bfa?style=for-the-badge)](LICENSE)
@@ -22,9 +23,15 @@
 
 ---
 
-## Try It Right Away
+## Release Channels & Try It Right Away
 
-- **Launch the app:** https://olekkut.github.io/spacebox-modding-toolkit/
+| Channel | Branch | Live URL | Stability |
+|---|---|---|---|
+| **Main (Recommended)** | `main` | https://olekkut.github.io/spacebox-modding-toolkit/ | Tested Epoch releases; recommended for regular modding work. |
+| **Dev (Preview / Unstable)** | `dev` | https://dev.spacebox-modding-toolkit.pages.dev | Latest experimental features and UI updates; may contain bugs or breaking changes. |
+
+> Note: Browser preferences and `File > Recover` autosaves are stored locally per domain, so Main and Dev keep separate browser storage.
+
 - **Instant Demo Ship (`?demo`):** Click **Starter Corvette Mk1** on the Start screen (or open `https://olekkut.github.io/spacebox-modding-toolkit/?demo`) to preview an original 989-block procedural `.sbs` ship immediately.
 - **Built-in Sample Mods:** Open **MechWorks** (26 volumetric 3D machines), **Blast Doors** (14 sliding airlocks & hangar gates), **AeroShapes** (21 slopes, wedges, slabs, stairs & catwalks), or **ChromaHull** (34 colored composite hull blocks) straight from the Start screen.
 - **Load Your Own GameSet:** Click **Default GameSet (Local Folder)** or **Open GameSet / Mod Folder...** to edit your own local `Mods/GameSets/Default` or Extension folder directly from disk.

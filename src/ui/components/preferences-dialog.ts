@@ -7,6 +7,7 @@ import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_WORKSPACES, type RibbonPref
 import { DEFAULT_NAV_PREFS, NAV_SLOTS, NAV_SLOT_MAX, type NavBarPrefs, type NavSlot } from './nav-bar';
 import { DEFAULT_GRAPHICS_PREFS, presetFor, withPreset, type GraphicsPrefs, type GraphicsPreset } from './graphics-prefs';
 import type { StudioKeymapPreset } from '../../studio/keymap';
+import type { StartupScreenMode } from './welcome-modal';
 
 export type PrefsPage = 'general' | 'appearance' | 'layout' | 'graphics' | 'shortcuts';
 
@@ -17,6 +18,7 @@ export interface PrefsValues {
   uiScale: number;
   autosave: boolean;
   showStart: boolean;
+  startupScreen?: StartupScreenMode;
   sync: boolean;
   studioKeymap?: StudioKeymapPreset;
 }
@@ -37,7 +39,7 @@ const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string
 ];
 
 const PAGE_DEFAULTS: Record<PrefsPage, (v: PrefsValues) => void> = {
-  general: (v) => { v.showStart = true; v.autosave = true; v.sync = true; v.studioKeymap = 'default'; },
+  general: (v) => { v.showStart = true; v.startupScreen = 'hub'; v.autosave = true; v.sync = true; v.studioKeymap = 'default'; },
   appearance: (v) => { v.ribbon.highlightActive = true; v.ribbon.size = DEFAULT_RIBBON_PREFS.size; v.ribbon.buttons = DEFAULT_RIBBON_PREFS.buttons; },
   layout: (v) => {
     v.ribbon = { ...DEFAULT_RIBBON_PREFS, hiddenGroups: [], hiddenButtons: [], hiddenTabs: [] };
@@ -52,6 +54,7 @@ const clone = (v: PrefsValues): PrefsValues => ({
   ribbon: { ...v.ribbon, hiddenGroups: v.ribbon.hiddenGroups.slice(), hiddenButtons: v.ribbon.hiddenButtons.slice(), hiddenTabs: (v.ribbon.hiddenTabs ?? []).slice() },
   nav: { ...v.nav, slots: v.nav.slots.slice() },
   graphics: { ...(v.graphics ?? DEFAULT_GRAPHICS_PREFS) },
+  startupScreen: v.startupScreen ?? (v.showStart ? 'hub' : 'off'),
   studioKeymap: v.studioKeymap ?? 'default',
 });
 
@@ -185,7 +188,9 @@ export class PreferencesDialog {
     const out: Array<{ k: string; html: string }> = [];
     if (pg === 'general') {
       out.push({ k: 'startup', html: '<div class="pf-sec">Startup and saving</div>' });
-      out.push(this.check('showStart', 'Show the Start screen on launch', d.showStart));
+      const startupMode: StartupScreenMode = d.startupScreen ?? (d.showStart ? 'hub' : 'off');
+      out.push(this.seg('startupScreen', 'Startup screen', startupMode, [['hub', 'Start Hub'], ['splash', 'Compact Splash'], ['off', 'Off']]));
+      out.push({ k: 'startup hub splash blender welcome screen', html: '<div class="pf-row pf-hint">Start Hub: full start page with samples &amp; recovery. Compact Splash: minimalist Blender-style popup over the workspace.</div>' });
       out.push(this.check('autosave', 'Autosave recovery snapshots', d.autosave, 'keeps the last 10 sessions for File > Recover'));
       out.push({ k: 'ships sync', html: '<div class="pf-sec">Ship &amp; World Builder</div>' });
       out.push(this.check('sync', 'Sync Mod to Ships', d.sync, "merge the open mod's custom blocks into the ship palette"));
@@ -278,7 +283,10 @@ export class PreferencesDialog {
       if (ds.pfSeg.startsWith('graphics.')) {
         this.set(ds.pfSeg, Number(ds.v));
         this.draft.graphics.preset = presetFor(this.draft.graphics);
-      } else this.set(ds.pfSeg, ds.v);
+      } else {
+        this.set(ds.pfSeg, ds.v);
+        if (ds.pfSeg === 'startupScreen') this.draft.showStart = ds.v !== 'off';
+      }
       this.renderBody();
       return;
     }
