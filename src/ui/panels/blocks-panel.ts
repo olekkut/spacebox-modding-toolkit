@@ -14,6 +14,8 @@ import { attachFieldMenu } from '../components/field-menu';
 import { blockCellSize } from '../../core/block-shapes';
 import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtras } from './blocks-extra-sections';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
+import { validateBlockForVersion } from '../../schema/validator';
 
 export class BlocksPanel {
   private container: HTMLElement;
@@ -41,7 +43,7 @@ export class BlocksPanel {
     this.ensureInitialData();
     this.unsub = this.store.subscribe((kind) => {
       if (this.selfEditing && (kind === 'block' || kind === 'meta')) return;
-      if (kind === 'block' || kind === 'workspace' || kind === 'saved') {
+      if (kind === 'block' || kind === 'meta' || kind === 'workspace' || kind === 'saved') {
         this.render();
       }
     });
@@ -327,6 +329,23 @@ export class BlocksPanel {
             <button type="button" id="blk-insp-del" class="dcc-icon-btn rb-hook btn-danger">Delete</button>
             <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;margin-left:auto;cursor:pointer;"><input type="checkbox" id="blk-insp-raw" /> Raw JSON</label>
           </div>
+          ${(() => {
+            const diags = validateBlockForVersion(
+              blockJson as unknown as Record<string, unknown>,
+              this.store.targetVersion,
+              project.meta.blockId,
+            );
+            if (!diags.length) return '';
+            return `<div id="blk-version-diags" style="padding:4px 8px;display:flex;flex-direction:column;gap:3px;font-size:10.5px;">${diags
+              .map(
+                (d) => `<div style="border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};padding:2px 6px;background:var(--panel2);">
+                  <strong style="color:${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};">${d.severity.toUpperCase()}</strong>
+                  ${d.field ? `<span class="mono" style="color:var(--dim);"> ${this.escapeHtml(d.field)}</span>` : ''}
+                  <div>${this.escapeHtml(d.message)}</div>
+                </div>`,
+              )
+              .join('')}</div>`;
+          })()}
 
           <!-- Core Block Attributes -->
           <div class="dcc-sec-hdr">
@@ -362,9 +381,13 @@ export class BlocksPanel {
               <span class="dcc-prop-label">Block Type</span>
               <div class="dcc-prop-val">
                 <select id="blk-type-select">
-                  ${['solid', 'cube', 'slope', 'corner', 'cannon', 'generator', 'explosive', 'storage', 'disassembler', 'thruster', 'light', 'door', 'cockpit', 'drill']
-                    .map((t) => `<option value="${t}" ${blockType === t ? 'selected' : ''}>${t}</option>`)
-                    .join('')}
+                  ${(() => {
+                    const allowed = getVersionProfile(this.store.targetVersion).blockTypes;
+                    const types = allowed.includes(blockType) ? allowed : [blockType, ...allowed];
+                    return types
+                      .map((t) => `<option value="${this.escapeHtml(t)}" ${blockType === t ? 'selected' : ''}>${this.escapeHtml(t)}</option>`)
+                      .join('');
+                  })()}
                 </select>
               </div>
             </div>
@@ -417,6 +440,36 @@ export class BlocksPanel {
             ${renderBlockExtraSectionsHtml(project.meta, (v) => this.escapeHtml(v))}
             ${this.renderSpecializedSection(project, blockType)}
           </div>
+          ${(() => {
+            if (!isFieldAvailableInVersion('Rotatable', 'block', this.store.targetVersion)) return '';
+            const raw = (project.meta.rawJson && typeof project.meta.rawJson === 'object' ? project.meta.rawJson : {}) as Record<string, unknown>;
+            const doorObj = (project.meta.door && typeof project.meta.door === 'object' ? project.meta.door : (raw.Door as Record<string, unknown> | undefined) ?? {}) as Record<string, unknown>;
+            const boolRow = (id: string, key: string, label: string) =>
+              `<div class="dcc-prop-row"><span class="dcc-prop-label">${label}</span><div class="dcc-prop-val"><input type="checkbox" id="${id}" data-v016-bool="${key}" ${raw[key] === true ? 'checked' : ''} /></div></div>`;
+            const doorMode = typeof doorObj.AutoCloseMode === 'string' ? doorObj.AutoCloseMode : '';
+            return `
+            <div id="blk-v016-section">
+              <div class="dcc-sec-hdr"><span>Spacebox 0.1.6 Placement &amp; Options</span><span class="chev">▾</span></div>
+              <div class="dcc-sec-body dcc-prop-grid">
+                ${boolRow('blk-v016-rotatable', 'Rotatable', 'Rotatable')}
+                ${boolRow('blk-v016-upright', 'Upright', 'Upright')}
+                ${boolRow('blk-v016-faces-player', 'FacesPlayer', 'FacesPlayer')}
+                ${boolRow('blk-v016-steps', 'Steps', 'Steps')}
+                ${boolRow('blk-v016-climbable', 'Climbable', 'Climbable')}
+                ${boolRow('blk-v016-glow-drop', 'GlowsWhenDropped', 'GlowsWhenDropped')}
+                ${
+                  blockType === 'door'
+                    ? `<div class="dcc-prop-row"><span class="dcc-prop-label">Door.AutoCloseMode</span><div class="dcc-prop-val"><select id="blk-v016-door-autoclose">
+                        <option value="" ${doorMode === '' ? 'selected' : ''}>(unset)</option>
+                        <option value="powered" ${doorMode === 'powered' ? 'selected' : ''}>powered</option>
+                        <option value="never" ${doorMode === 'never' ? 'selected' : ''}>never</option>
+                        <option value="always" ${doorMode === 'always' ? 'selected' : ''}>always</option>
+                      </select></div></div>`
+                    : ''
+                }
+              </div>
+            </div>`;
+          })()}
 
           <!-- Dynamic / Custom Block Parameters -->
           <div class="dcc-sec-hdr">
@@ -906,6 +959,27 @@ export class BlocksPanel {
     typeSelect?.addEventListener('change', () => {
       project.meta.type = typeSelect.value;
       this.render();
+      this.touch(project);
+    });
+
+    // Spacebox 0.1.6 version-gated placement/door fields
+    this.container.querySelectorAll<HTMLInputElement>('input[data-v016-bool]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const key = inp.dataset.v016Bool;
+        if (!key) return;
+        if (!project.meta.rawJson || typeof project.meta.rawJson !== 'object') project.meta.rawJson = {};
+        const raw = project.meta.rawJson as Record<string, unknown>;
+        if (inp.checked) raw[key] = true;
+        else delete raw[key];
+        this.touch(project);
+      });
+    });
+    const doorAutoClose = this.container.querySelector('#blk-v016-door-autoclose') as HTMLSelectElement | null;
+    doorAutoClose?.addEventListener('change', () => {
+      if (!project.meta.door) project.meta.door = {};
+      const d = project.meta.door as Record<string, unknown>;
+      if (doorAutoClose.value) d.AutoCloseMode = doorAutoClose.value;
+      else delete d.AutoCloseMode;
       this.touch(project);
     });
 

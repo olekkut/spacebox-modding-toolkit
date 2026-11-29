@@ -49,6 +49,16 @@ import type { MobJSON } from '../core/mobs';
 import type { AsteroidConfig, BiomeConfig, GeneratorSettings } from '../core/generation';
 import type { TutorialJSON } from '../core/tutorials';
 import type { PackConfig } from '../core/texture-pack';
+import {
+  DEFAULT_VERSION_ID,
+  detectTargetVersionFromConfig,
+  type SpaceboxVersionId,
+} from '../schema/versions';
+import {
+  validateWorkspaceForVersion,
+  type WorkspaceValidationInput,
+  type WorkspaceValidationResult,
+} from '../schema/validator';
 
 export type WorkspaceTabId = 'mod' | 'studio' | 'ships';
 
@@ -334,11 +344,15 @@ export interface StudioSessionTab {
   entityUndoStack: EntityHistoryEntry[];
   entityRedoStack: EntityHistoryEntry[];
   entityBaseline: Map<string, string>;
+  targetVersion: SpaceboxVersionId;
+  versionNotice: string | null;
 }
 
 export class StudioStore {
   // Existing 3D Model Studio Workspace
   workspace: StudioWorkspace = createMechWorksDemoWorkspace();
+  targetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
+  versionNotice: string | null = null;
   activeBlockIndex = 0;
   selectedPartId: string | null = this.workspace.projects[0]?.elements[0]?.id ?? null;
   activeLayer: TextureLayer = 'on';
@@ -415,6 +429,7 @@ export class StudioStore {
       workspace: this.workspace, entities: this.entities, fieldSchema: this.fieldSchema, dirHandle: null,
       globalDirty: false, dirtyFiles: new Set(), undoMap: new Map(), undoStack: [], redoStack: [],
       entityUndoStack: [], entityRedoStack: [], entityBaseline: new Map(),
+      targetVersion: this.targetVersion, versionNotice: this.versionNotice,
     };
   }
 
@@ -437,6 +452,8 @@ export class StudioStore {
     t.entityUndoStack = this.entityUndo;
     t.entityRedoStack = this.entityRedo;
     t.entityBaseline = this.entityBaseline;
+    t.targetVersion = this.targetVersion;
+    t.versionNotice = this.versionNotice;
   }
 
   /** Makes a tab record the live store state. */
@@ -459,6 +476,8 @@ export class StudioStore {
     this.entityUndo = t.entityUndoStack;
     this.entityRedo = t.entityRedoStack;
     this.entityBaseline = t.entityBaseline;
+    this.targetVersion = t.targetVersion ?? DEFAULT_VERSION_ID;
+    this.versionNotice = t.versionNotice ?? null;
     this.cachedAtlas = null;
     this.generatedFilesCache = null;
     this.clearIconCache();
@@ -485,7 +504,7 @@ export class StudioStore {
   }
 
   /** Opens a new document tab (blank mod unless a workspace is given) and makes it active. */
-  createNewSessionTab(options: { title?: string; workspace?: StudioWorkspace; workspaceTab?: WorkspaceTabId } = {}): string {
+  createNewSessionTab(options: { title?: string; workspace?: StudioWorkspace; workspaceTab?: WorkspaceTabId; targetVersion?: SpaceboxVersionId } = {}): string {
     const list = this.sessions;
     const id = `s${++this.sessionSeq}`;
     const tab = this.blankSession(id);
@@ -501,7 +520,7 @@ export class StudioStore {
     this.entityBaseline = new Map();
     this.undoMap = new Map();
     this.hasActiveSession = true;
-    this.replaceWorkspaceNow(options.workspace ?? createBlankWorkspace(), null);
+    this.replaceWorkspaceNow(options.workspace ?? createBlankWorkspace(undefined, options.targetVersion), null);
     this.captureSession(tab);
     this.emitSessions();
     return id;
@@ -1100,6 +1119,17 @@ export class StudioStore {
     this.cachedAtlas = null;
 
     this.clearIconCache();
+    if (ws.targetVersion) {
+      this.targetVersion = ws.targetVersion;
+      this.versionNotice = null;
+    } else {
+      const detected = detectTargetVersionFromConfig(
+        ws.config ?? { ModId: ws.modId, Version: ws.version, Extends: ws.extendsMod },
+      );
+      this.targetVersion = detected.versionId;
+      ws.targetVersion = detected.versionId;
+      this.versionNotice = detected.detected ? null : detected.reason;
+    }
     this.fieldSchema = createFieldSchemaRegistry(ws.fieldHelp);
     this.entities = createEmptyGameSetEntities();
     if (ws.player !== undefined) this.entities.player = ws.player;
@@ -1166,8 +1196,65 @@ export class StudioStore {
     this.replaceWorkspace(createMechWorksDemoWorkspace(), null);
   }
 
-  loadBlankMod(): void {
-    this.replaceWorkspace(createBlankWorkspace(), null);
+  loadBlankMod(targetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID): void {
+    this.replaceWorkspace(createBlankWorkspace(undefined, targetVersion), null);
+  }
+
+  /** Switches the active workspace's target Spacebox schema version profile and updates config.json MinBaseVersion when applicable. */
+  setTargetVersion(versionId: SpaceboxVersionId): void {
+    this.targetVersion = versionId;
+    this.workspace.targetVersion = versionId;
+    this.versionNotice = null;
+    if (!this.workspace.config || typeof this.workspace.config !== 'object') {
+      this.workspace.config = {};
+    }
+    const cfg = this.workspace.config as Record<string, unknown>;
+    const ext = String(cfg.Extends ?? this.workspace.extendsMod ?? '').trim().toLowerCase();
+    if (ext && ext !== 'empty') {
+      cfg.MinBaseVersion = versionId === '0.1.6' ? '0.1.6' : '0.1.5';
+    }
+    this.markDirty('config.json', 'meta');
+    this.emitSessions();
+  }
+
+  /** Builds a plain validation snapshot of the active workspace and validates it against `this.targetVersion`. */
+  getValidationInput(): WorkspaceValidationInput {
+    const ws = this.workspace;
+    const cfg: Record<string, unknown> = {
+      ...(ws.config && typeof ws.config === 'object' ? ws.config : {}),
+      ...(ws.modId ? { ModId: ws.modId } : {}),
+      ...(ws.modName ? { ModName: ws.modName } : {}),
+      ...(ws.version ? { Version: ws.version } : {}),
+      ...(ws.extendsMod ? { Extends: ws.extendsMod } : {}),
+    };
+    const blocks = ws.projects.map((p) => {
+      const m = p.meta;
+      const raw: Record<string, unknown> = {
+        ...(m.rawBlockJson && typeof m.rawBlockJson === 'object' ? m.rawBlockJson : {}),
+        ID: m.blockId,
+        Name: m.name,
+        Type: m.rawType ?? m.type,
+        ...(m.door ? { Door: m.door } : {}),
+      };
+      return { id: m.blockId, raw };
+    });
+    const items = Array.from(this.entities.items.entries()).map(([id, raw]) => ({
+      id,
+      raw: raw as unknown as Record<string, unknown>,
+    }));
+    const projectiles = Array.from(this.entities.projectiles.entries()).map(([id, raw]) => ({
+      id,
+      raw: raw as unknown as Record<string, unknown>,
+    }));
+    const mobs = Array.from(this.entities.mobs.entries()).map(([id, raw]) => ({
+      id,
+      raw: raw as unknown as Record<string, unknown>,
+    }));
+    return { config: cfg, blocks, items, projectiles, mobs };
+  }
+
+  validateActiveWorkspace(): WorkspaceValidationResult {
+    return validateWorkspaceForVersion(this.getValidationInput(), this.targetVersion);
   }
 
   loadGameSetContext(entities: GameSetEntities): void {

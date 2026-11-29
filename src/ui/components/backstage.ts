@@ -6,6 +6,12 @@ import { ribbonIconSvg } from './icons';
 import { APP_BRAND } from '../../core/brand';
 import { loadRecent, type RecentEntry, type WelcomeAction } from './welcome-modal';
 import type { AutosaveMeta } from '../../core/autosave';
+import {
+  DEFAULT_VERSION_ID,
+  SUPPORTED_VERSIONS,
+  isSupportedVersionId,
+  type SpaceboxVersionId,
+} from '../../schema/versions';
 
 export type BackstageView = 'start' | 'new' | 'recover' | 'preferences' | 'shortcuts' | 'about';
 export type BackstageSample = 'mechworks' | 'doors' | 'aero' | 'chroma' | 'default' | 'corvette';
@@ -36,6 +42,8 @@ export interface BackstageCallbacks {
   setAutosave: (v: boolean) => void;
   getShowStart: () => boolean;
   setShowStart: (v: boolean) => void;
+  getNewModVersion?: () => SpaceboxVersionId;
+  setNewModVersion?: (v: SpaceboxVersionId) => void;
   shortcuts: () => Array<[string, string]>;
 }
 
@@ -158,7 +166,14 @@ export class Backstage {
   }
 
   private newCards(): string {
-    return `<div class="bs-cards">${NEW_CARDS.map((c) => `
+    const targetVer = this.cb.getNewModVersion?.() ?? DEFAULT_VERSION_ID;
+    const verRow = `<div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;color:var(--dim);">
+      <label for="bs-target-version">Target Spacebox Version</label>
+      <select id="bs-target-version" style="min-width:150px;padding:3px 6px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:3px;">
+        ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === targetVer ? 'selected' : ''}>${p.label}</option>`).join('')}
+      </select>
+    </div>`;
+    return `${verRow}<div class="bs-cards">${NEW_CARDS.map((c) => `
       <button type="button" class="bs-card" data-bs-new="${c.key}">${ribbonIconSvg(c.icon, 28)}<span><b>${c.title}</b><small>${c.sub}</small></span></button>`).join('')}</div>`;
   }
 
@@ -290,9 +305,10 @@ export class Backstage {
   }
 
   private onChange(e: Event): void {
-    const t = e.target as HTMLInputElement;
-    if (t.id === 'bs-pref-scale') this.cb.setUiScale(Number(t.value) / 100);
-    else if (t.id === 'bs-pref-autosave') this.cb.setAutosave(t.checked);
-    else if (t.id === 'bs-pref-start') this.cb.setShowStart(t.checked);
+    const t = e.target as HTMLInputElement | HTMLSelectElement;
+    if (t.id === 'bs-target-version' && isSupportedVersionId(t.value)) this.cb.setNewModVersion?.(t.value);
+    else if (t.id === 'bs-pref-scale') this.cb.setUiScale(Number(t.value) / 100);
+    else if (t.id === 'bs-pref-autosave') this.cb.setAutosave((t as HTMLInputElement).checked);
+    else if (t.id === 'bs-pref-start') this.cb.setShowStart((t as HTMLInputElement).checked);
   }
 }

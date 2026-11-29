@@ -33,6 +33,9 @@ import { loadGraphicsPrefs, saveGraphicsPrefs } from './components/graphics-pref
 import { DockManager } from './components/dock-manager';
 import { ribbonIconSvg } from './components/icons';
 import { APP_BRAND } from '../core/brand';
+import { DEFAULT_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../schema/versions';
+import { canMigrate, previewMigration } from '../schema/migrator';
+import { loadStudioKeymap, saveStudioKeymap, studioShortcutsForPreset } from '../studio/keymap';
 import { mechworksIconPng } from '../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../core/sample-icons';
 import { Backstage, type BackstageSample } from './components/backstage';
@@ -1422,14 +1425,25 @@ let shipsRightSplitter: Splitter | null = null;
 
 // Mount Top Desktop Application Menu Bar
 {
+  let newModTargetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
+  const syncStatusTargetVersion = () => {
+    const el = document.getElementById('status-target-ver');
+    if (el) el.textContent = `Target: ${getVersionProfile(studioStore.targetVersion).label}`;
+  };
+  studioStore.subscribe((kind) => {
+    if (kind === 'workspace' || kind === 'meta') syncStatusTargetVersion();
+  });
+  studioStore.onSessionChange(() => syncStatusTargetVersion());
+  syncStatusTargetVersion();
+
   const triggerMenuAction = (action: MenuActionId) => {
     if (handleUiScaleAction(action)) return;
     switch (action) {
       // File
       case 'file:new-mod':
         void switchWorkspace('mod', { modSection: 'overview' }).then(() => {
-          studioStore.loadBlankMod();
-          status('Created new blank Mod Workspace');
+          studioStore.loadBlankMod(newModTargetVersion);
+          status(`Created new blank Mod Workspace (${getVersionProfile(newModTargetVersion).label})`);
         });
         break;
       case 'file:open-folder':
@@ -1594,32 +1608,50 @@ let shipsRightSplitter: Splitter | null = null;
       }
 
       // Help
-      case 'help:shortcuts':
+      case 'help:shortcuts': {
+        const preset = loadStudioKeymap();
+        const rows = studioShortcutsForPreset(preset);
         showInfoModal(
-          'Keyboard Shortcuts',
-          `<div style="display:grid;grid-template-columns:130px 1fr;gap:6px 12px">
-            <kbd>Ctrl+Z / Ctrl+Y</kbd><span>Undo / Redo in active workspace</span>
-            <kbd>1 – 5</kbd><span>3D Studio tools (Move, Resize, Rotate, Pivot, Paint 3D)</span>
-            <kbd>B / G / E / F</kbd><span>2D Texture tools (Brush, Glow Pen, Eraser, Flood Fill)</span>
-            <kbd>R / T</kbd><span>Rotate block placement / Tilt or toggle Inactive state</span>
-            <kbd>Drag Axis X/Y/Z</kbd><span>Scrub numeric values horizontally (hold Shift for 0.1x precision)</span>
-            <kbd>Double-Click</kbd><span>Reset any panel splitter bar to default width</span>
+          `Keyboard Shortcuts (3D Studio: ${preset === 'blender' ? 'Blender' : 'Default'})`,
+          `<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 12px">
+            ${rows.map(([k, v]) => `<kbd>${esc(k)}</kbd><span>${esc(v)}</span>`).join('')}
           </div>`,
         );
         break;
-      case 'help:schema-rules':
+      }
+      case 'help:schema-rules': {
+        const prof = getVersionProfile(studioStore.targetVersion);
+        const val = studioStore.validateActiveWorkspace();
+        const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
+          ? previewMigration(studioStore.getValidationInput(), '0.1.5.1', '0.1.6')
+          : null;
+        const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const diagHtml = val.diagnostics.length === 0
+          ? `<div style="color:var(--ok);margin-bottom:10px;">All active workspace entries pass ${prof.label} schema validation (0 errors, 0 warnings).</div>`
+          : `<div style="margin-bottom:10px;">
+              <div style="margin-bottom:6px;font-weight:600;">Active Workspace Diagnostics (${val.counts.error} errors, ${val.counts.warning} warnings, ${val.counts.deprecated} deprecated):</div>
+              <div style="max-height:210px;overflow:auto;display:grid;gap:4px;">
+                ${val.diagnostics.slice(0, 40).map((d) => `<div style="padding:4px 6px;background:var(--panel2);border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};font-size:11.5px;">
+                  <b>${d.severity.toUpperCase()}</b> <code>${escHtml(d.entityId)}${d.field ? `.${escHtml(d.field)}` : ''}</code>: ${escHtml(d.message)}
+                  ${d.suggestion ? `<div style="color:var(--dim);font-size:11px;">Hint: ${escHtml(d.suggestion)}</div>` : ''}
+                </div>`).join('')}
+              </div>
+            </div>`;
+        const migHtml = mig && mig.changes.length > 0
+          ? `<div style="margin-bottom:10px;padding:6px 8px;background:var(--panel2);border:1px solid var(--line2);font-size:11.5px;"><b>0.1.5.1 -> 0.1.6 Migration Preview:</b> ${mig.changes.length} planned update(s) ready for Epoch 1 migrator.</div>`
+          : '';
         showInfoModal(
-          'Spacebox v0.1.5.1 Schema Rules',
-          `<ul style="margin:0;padding-left:18px;display:grid;gap:6px">
-            <li><b>Block Name:</b> Max 20 characters, no digits allowed.</li>
-            <li><b>Block Description:</b> Max 72 characters, no digits allowed.</li>
-            <li><b>Mass &amp; Durability:</b> Integer in range <code>1..255</code>.</li>
-            <li><b>PowerToDrill:</b> Integer in range <code>0..255</code>.</li>
-            <li><b>3D Bounds:</b> Volumetric <code>.obj</code> vertices must fit within <code>[-0.5, 0.5]</code> (centered) or <code>[0, 1]</code> (Spacebox patch convention).</li>
-            <li><b>Textures:</b> <code>32x32</code>, <code>64x64</code>, or <code>128x128</code> PNG (Active, Inactive, and Emissions glow layer).</li>
+          `${prof.label} Schema Rules & Validation`,
+          `${diagHtml}${migHtml}
+          <ul style="margin:0;padding-left:18px;display:grid;gap:6px">
+            <li><b>Active Profile:</b> <code>${prof.id}</code> (${prof.blockTypes.length} block types, ${prof.itemTypes.length} item types, ${prof.components.length} components, ${prof.mobBehaviours.length} mob behaviours).</li>
+            <li><b>Block Name / Description:</b> Max 20 / 72 chars; Mass &amp; Durability <code>1..255</code>; PowerToDrill <code>0..255</code>.</li>
+            <li><b>3D Bounds:</b> Volumetric <code>.obj</code> vertices fit within <code>[-0.5, 0.5]</code> (centered) or <code>[0, 1]</code> (Spacebox patch convention).</li>
+            <li><b>Textures:</b> <code>16px..1024px</code> PNG (Active, Inactive, and Emissions glow layer; <code>4096px</code> atlases).</li>
           </ul>`,
         );
         break;
+      }
       case 'help:welcome':
         (openStartScreen() || void welcome.open());
         break;
@@ -1818,16 +1850,18 @@ let shipsRightSplitter: Splitter | null = null;
       hasSession: () => studioStore.hasActiveSession,
       sampleIcons: () => sampleIcons,
       onPreferences: () => prefsDialog?.open('general'),
+      getNewModVersion: () => newModTargetVersion,
+      setNewModVersion: (v) => { newModTargetVersion = v; },
       onNew: (kind) => {
         if (kind === 'mod') {
           if (studioStore.hasActiveSession) {
-            studioStore.createNewSessionTab({ title: undefined });
+            studioStore.createNewSessionTab({ title: undefined, targetVersion: newModTargetVersion });
             void switchWorkspace('mod', { modSection: 'overview' });
-            status('New blank mod opened in a new tab');
+            status(`New blank mod opened (${getVersionProfile(newModTargetVersion).label})`);
           } else triggerMenuAction('file:new-mod');
         } else if (kind === 'block') {
-          if (studioStore.hasActiveSession) studioStore.createNewSessionTab({ workspaceTab: 'studio' });
-          else studioStore.loadBlankMod();
+          if (studioStore.hasActiveSession) studioStore.createNewSessionTab({ workspaceTab: 'studio', targetVersion: newModTargetVersion });
+          else studioStore.loadBlankMod(newModTargetVersion);
           void switchWorkspace('studio').then(() => (document.getElementById('st-new-block') as HTMLButtonElement | null)?.click());
         } else if (kind === 'open') { inNewTab(); triggerMenuAction('file:open-folder'); }
         else { studioStore.hasActiveSession = true; importAnyFile(); }
@@ -1869,9 +1903,8 @@ let shipsRightSplitter: Splitter | null = null;
       shortcuts: () => [
         ['Ctrl+N', 'New (Start screen)'], ['Ctrl+O', 'Open a Mod or GameSet folder'], ['Ctrl+S', 'Save folder'],
         ['Ctrl+Shift+S', 'Save As (.zip)'], ['Ctrl+,', 'Preferences'], ['Esc', 'Close the Start screen'],
-        ['/ or Ctrl+K', 'Search commands'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+D', 'Duplicate part (3D Studio)'],
-        ['1-5', 'Move, Resize, Rotate, Pivot, Paint 3D (3D Studio)'], ['B G E F L R I', 'Brush, Glow, Erase, Fill, Line, Rect, Pick'],
-        ['T', 'Active / Inactive preview (3D Studio)'], ['X', 'World / Local gizmo (3D Studio)'],
+        ['/ or Ctrl+K', 'Search commands'],
+        ...studioShortcutsForPreset(loadStudioKeymap()),
       ],
     });
     document.getElementById('btn-home-backstage')?.addEventListener('click', () => backstage?.toggle('start'));
@@ -1920,6 +1953,7 @@ let shipsRightSplitter: Splitter | null = null;
         autosave: isAutosaveEnabled(),
         showStart: shouldShowWelcomeOnStartup(),
         sync: S.syncModToShips,
+        studioKeymap: loadStudioKeymap(),
       }),
       apply: (v) => {
         saveRibbonPrefs(v.ribbon);
@@ -1930,6 +1964,7 @@ let shipsRightSplitter: Splitter | null = null;
         if (Math.abs(v.uiScale - getUiScale()) > 1e-3) { applyUiScale(v.uiScale); window.dispatchEvent(new Event('resize')); }
         setAutosaveEnabled(v.autosave);
         setShowWelcomeOnStartup(v.showStart);
+        saveStudioKeymap(v.studioKeymap ?? 'default');
         if (v.sync !== S.syncModToShips) {
           const chk = $('chk-sync-mod') as HTMLInputElement;
           chk.checked = v.sync;
@@ -1944,8 +1979,8 @@ let shipsRightSplitter: Splitter | null = null;
       shortcuts: () => [
         ['Ctrl+N', 'New (Start screen)'], ['Ctrl+O', 'Open a Mod or GameSet folder'], ['Ctrl+S', 'Save folder'],
         ['Ctrl+Shift+S', 'Save As (.zip)'], ['Ctrl+,', 'Preferences'], ['Esc', 'Close the Start screen / dialogs'],
-        ['/ or Ctrl+K', 'Search commands'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+D', 'Duplicate part (3D Studio)'],
-        ['1-5', 'Move, Resize, Rotate, Pivot, Paint 3D (3D Studio)'], ['T', 'Active / Inactive preview (3D Studio)'],
+        ['/ or Ctrl+K', 'Search commands'],
+        ...studioShortcutsForPreset(loadStudioKeymap()),
         ['Double-click a ribbon tab', "Show only the ribbon's tabs"], ['Right-click the ribbon', 'Show / hide clusters'],
       ],
       onResetLayout: () => triggerMenuAction('window:reset-layout'),

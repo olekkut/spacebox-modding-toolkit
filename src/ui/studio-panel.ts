@@ -119,6 +119,17 @@ import { StudioStore } from './studio-store';
 import { blockThumbCache } from './block-thumb-renderer';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { graphicsAntialias, loadGraphicsPrefs, trackRenderer } from './components/graphics-prefs';
+import {
+  BlenderModalTransform,
+  isEditableTarget,
+  loadStudioKeymap,
+  onStudioKeymapChange,
+  resolveStudioKeyAction,
+  type BlenderCameraView,
+  type ElementTransformSnapshot,
+  type ModalTransformDelta,
+  type StudioKeymapPreset,
+} from '../studio/keymap';
 
 export interface StudioCallbacks {
   onOpenModPack: (section?: ModHubSection) => void;
@@ -283,6 +294,14 @@ export class ModelStudioPanel {
   private active = false;
   private selfNotifying = false;
 
+  // Centralized 3D Studio keymap & Blender modal transform state
+  private keymapPreset: StudioKeymapPreset = loadStudioKeymap();
+  private modalTransform = new BlenderModalTransform();
+  private axisGuideGroup: THREE.Group | null = null;
+  private lastClientPointer = { x: 0, y: 0 };
+  private suppressNextContextMenu = false;
+  private unsubKeymap: (() => void) | null = null;
+
   constructor(private root: HTMLElement, private store: StudioStore, private cb: StudioCallbacks) {}
 
   private get project(): StudioProject {
@@ -291,7 +310,10 @@ export class ModelStudioPanel {
 
   setActive(visible: boolean) {
     this.active = visible;
-    if (!visible) return;
+    if (!visible) {
+      if (this.modalTransform.active) this.cancelModalTransform();
+      return;
+    }
     if (!this.mounted) {
       this.renderShell();
       this.initThree();
@@ -722,9 +744,20 @@ export class ModelStudioPanel {
     this.scene.add(this.meshGroup);
     this.scene.add(this.transformProxy);
 
+    this.axisGuideGroup = new THREE.Group();
+    this.axisGuideGroup.visible = false;
+    this.scene.add(this.axisGuideGroup);
+
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.enableDamping = false;
     this.orbit.autoRotateSpeed = 2.2;
+    this.applyOrbitKeymap(false);
+    this.unsubKeymap?.();
+    this.unsubKeymap = onStudioKeymapChange((preset) => {
+      this.keymapPreset = preset;
+      if (this.modalTransform.active) this.cancelModalTransform();
+      this.applyOrbitKeymap(false);
+    });
 
     this.transform = new TransformControls(this.camera, this.renderer.domElement);
     this.transform.setSize(0.75);
@@ -1113,22 +1146,225 @@ export class ModelStudioPanel {
   }
 
   private setViewportTool(tool: ViewportTool) {
+    if (this.modalTransform.active) this.cancelModalTransform();
     this.vpTool = tool;
     // Painting on the model belongs to Paint mode.
     if (tool === 'paint3d' && this.editMode !== 'paint') this.setEditMode('paint');
     this.root.querySelectorAll('#st-vp-tools button').forEach((b) =>
       b.classList.toggle('on', (b as HTMLButtonElement).dataset.vptool === tool),
     );
-    if (tool === 'paint3d') {
-      this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-    } else {
-      this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    if (tool !== 'paint3d') {
       if (this.cursor3dMesh) this.cursor3dMesh.visible = false;
       this.hover3dTexel = null;
     }
-    this.orbit.enabled = true;
+    this.applyOrbitKeymap(false);
     this.q('#st-vp-wrap').classList.toggle('painting', tool === 'paint3d');
     this.syncTransformGizmo();
+  }
+
+  private applyOrbitKeymap(shiftHeld = false): void {
+    if (!this.orbit) return;
+    if (this.modalTransform.active) {
+      this.orbit.enabled = false;
+      return;
+    }
+    if (this.keymapPreset === 'blender') {
+      this.orbit.mouseButtons = {
+        LEFT: null as unknown as THREE.MOUSE,
+        MIDDLE: shiftHeld ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+        RIGHT: null as unknown as THREE.MOUSE,
+      };
+      this.orbit.enabled = !this.transform?.dragging;
+      return;
+    }
+    if (this.vpTool === 'paint3d') {
+      this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    } else {
+      this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    }
+    this.orbit.enabled = !this.transform?.dragging;
+  }
+
+  private setBlenderCameraView(view: BlenderCameraView): void {
+    const dist = Math.max(1.2, this.camera.position.distanceTo(this.orbit.target) || 2.1);
+    const target = this.orbit.target.clone();
+    const offset = new THREE.Vector3(0, 0, dist);
+    if (view === 'back') offset.set(0, 0, -dist);
+    else if (view === 'right') offset.set(dist, 0, 0);
+    else if (view === 'left') offset.set(-dist, 0, 0);
+    else if (view === 'top') offset.set(0, dist, 0.001);
+    else if (view === 'bottom') offset.set(0, -dist, -0.001);
+    this.camera.position.copy(target).add(offset);
+    this.orbit.update();
+    this.cb.onStatus(`Camera: ${view[0]!.toUpperCase()}${view.slice(1)}`);
+  }
+
+  private frameSelectedPart(): void {
+    const sel = this.selectedElement();
+    if (!sel) {
+      this.orbit.target.set(0, 0, 0);
+      this.camera.position.set(1.3, 1.05, 1.55);
+      this.orbit.update();
+      this.cb.onStatus('Framed origin');
+      return;
+    }
+    const center = getElementWorldCenter(sel);
+    const b = getElementBounds(sel);
+    const radius = Math.max(0.25, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
+    const dir = this.camera.position.clone().sub(this.orbit.target);
+    if (dir.lengthSq() < 1e-4) dir.set(0.6, 0.5, 0.7);
+    dir.normalize();
+    this.orbit.target.set(center[0], center[1], center[2]);
+    this.camera.position.copy(this.orbit.target).addScaledVector(dir, radius * 2.2);
+    this.orbit.update();
+    this.cb.onStatus(`Framed "${sel.name}"`);
+  }
+
+  private captureElementSnapshot(el: StudioElement): ElementTransformSnapshot {
+    const b = getElementBounds(el);
+    const c = getElementWorldCenter(el);
+    return {
+      elementId: el.id,
+      originalElement: cloneElement(el),
+      position: [c[0] * 16, c[1] * 16, c[2] * 16],
+      size: [b.size[0] * 16, b.size[1] * 16, b.size[2] * 16],
+      rotation: [el.rotation[0], el.rotation[1], el.rotation[2]],
+    };
+  }
+
+  private applyModalDeltaToSelected(
+    snap: ElementTransformSnapshot,
+    delta: ModalTransformDelta,
+    mode: 'grab' | 'rotate' | 'scale',
+  ): void {
+    const target = this.project.elements.find((x) => x.id === snap.elementId);
+    if (!target) return;
+    const restored = cloneElement(snap.originalElement as StudioElement);
+    const step = this.snapGrid ? 32 : 1000;
+    if (mode === 'grab') {
+      const dx = snapBlock(delta.translate[0] / 16, step);
+      const dy = snapBlock(delta.translate[1] / 16, step);
+      const dz = snapBlock(delta.translate[2] / 16, step);
+      translateElementBy(restored, [dx, dy, dz]);
+    } else if (mode === 'rotate') {
+      const inc = this.snapGrid ? 5 : 1;
+      const snapDeg = (d: number) => Math.round(d / inc) * inc;
+      restored.rotation = [
+        snapDeg(snap.rotation[0] + delta.rotateDeg[0]),
+        snapDeg(snap.rotation[1] + delta.rotateDeg[1]),
+        snapDeg(snap.rotation[2] + delta.rotateDeg[2]),
+      ];
+    } else if (mode === 'scale') {
+      const baseSize: V3 = [snap.size[0] / 16, snap.size[1] / 16, snap.size[2] / 16];
+      const nextSize: V3 = [
+        Math.max(1 / 64, snapBlock(baseSize[0] * delta.scale[0], step)),
+        Math.max(1 / 64, snapBlock(baseSize[1] * delta.scale[1], step)),
+        Math.max(1 / 64, snapBlock(baseSize[2] * delta.scale[2], step)),
+      ];
+      setElementSize(restored, nextSize);
+    }
+    Object.assign(target, restored);
+    this.rebuildMeshOnly();
+    this.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
+    this.renderElementProps();
+  }
+
+  private updateModalGuidesAndHud(): void {
+    const ro = this.root.querySelector<HTMLElement>('#st-vp-readout');
+    if (ro) {
+      if (this.modalTransform.active) {
+        ro.textContent = this.modalTransform.formatHud();
+        ro.style.display = '';
+        ro.classList.add('modal-active');
+      } else {
+        ro.classList.remove('modal-active');
+        ro.style.display = 'none';
+      }
+    }
+    const grp = this.axisGuideGroup;
+    if (!grp) return;
+    while (grp.children.length > 0) {
+      const ch = grp.children.pop() as THREE.Line;
+      ch.geometry?.dispose?.();
+      (ch.material as THREE.Material | undefined)?.dispose?.();
+    }
+    const lock = this.modalTransform.axisLock;
+    if (!this.modalTransform.active || !lock) {
+      grp.visible = false;
+      return;
+    }
+    const sel = this.selectedElement();
+    const c = sel ? getElementWorldCenter(sel) : ([0, 0, 0] as V3);
+    const axes: Array<'x' | 'y' | 'z'> = lock === 'x' || lock === 'y' || lock === 'z'
+      ? [lock]
+      : lock === 'yz'
+      ? ['y', 'z']
+      : lock === 'xz'
+      ? ['x', 'z']
+      : ['x', 'y'];
+    const colors: Record<'x' | 'y' | 'z', number> = { x: 0xef4444, y: 0x22c55e, z: 0x3b82f6 };
+    const halfLen = 4;
+    for (const ax of axes) {
+      const pts = ax === 'x'
+        ? [new THREE.Vector3(c[0] - halfLen, c[1], c[2]), new THREE.Vector3(c[0] + halfLen, c[1], c[2])]
+        : ax === 'y'
+        ? [new THREE.Vector3(c[0], c[1] - halfLen, c[2]), new THREE.Vector3(c[0], c[1] + halfLen, c[2])]
+        : [new THREE.Vector3(c[0], c[1], c[2] - halfLen), new THREE.Vector3(c[0], c[1], c[2] + halfLen)];
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: colors[ax], depthTest: false, transparent: true, opacity: 0.9 });
+      const line = new THREE.Line(geo, mat);
+      line.renderOrder = 30;
+      grp.add(line);
+    }
+    grp.visible = true;
+  }
+
+  private startModalTransform(mode: 'grab' | 'rotate' | 'scale'): void {
+    const sel = this.selectedElement();
+    if (!sel || sel.locked) {
+      this.cb.onStatus(sel?.locked ? `"${sel.name}" is locked` : 'Select a 3D part first');
+      return;
+    }
+    if (this.modalTransform.active) this.cancelModalTransform();
+    this.modalTransform.start(mode, this.captureElementSnapshot(sel), this.lastClientPointer);
+    this.transform.detach();
+    this.applyOrbitKeymap(false);
+    this.updateModalGuidesAndHud();
+  }
+
+  private confirmModalTransform(): void {
+    const res = this.modalTransform.confirm();
+    if (!res) return;
+    const target = this.project.elements.find((x) => x.id === res.snapshot.elementId);
+    if (target) {
+      Object.assign(target, cloneElement(res.snapshot.originalElement as StudioElement));
+      this.pushUndo();
+      this.applyModalDeltaToSelected(res.snapshot, res.delta, res.mode);
+    }
+    this.updateModalGuidesAndHud();
+    this.applyOrbitKeymap(false);
+    this.syncAll();
+    this.emitStoreChange('paint');
+  }
+
+  private cancelModalTransform(): void {
+    const snap = this.modalTransform.cancel();
+    if (!snap) return;
+    const target = this.project.elements.find((x) => x.id === snap.elementId);
+    if (target) {
+      Object.assign(target, cloneElement(snap.originalElement as StudioElement));
+    }
+    this.updateModalGuidesAndHud();
+    this.applyOrbitKeymap(false);
+    this.syncAll();
+  }
+
+  private deleteSelectedPart(): void {
+    if (!this.selectedId || this.project.elements.length <= 1) return;
+    this.pushUndo();
+    this.project.elements = this.project.elements.filter((e) => e.id !== this.selectedId);
+    this.selectedId = this.project.elements[0]?.id ?? null;
+    this.syncAll();
   }
 
   private isCrossMode(): boolean {
@@ -1293,16 +1529,71 @@ export class ModelStudioPanel {
     };
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
+      if (e.key === 'Shift' && this.keymapPreset === 'blender' && !this.modalTransform.active) {
+        this.applyOrbitKeymap(true);
+      }
+      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
       if (e.code === 'Space') {
-        const tag = document.activeElement?.tagName;
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
-          this.spaceHeld = true;
-          updateSpaceCursor();
-          e.preventDefault();
+        this.spaceHeld = true;
+        updateSpaceCursor();
+        e.preventDefault();
+        return;
+      }
+      const blenderAction = resolveStudioKeyAction(e, this.keymapPreset, this.modalTransform.active);
+      if (blenderAction) {
+        e.preventDefault();
+        switch (blenderAction.kind) {
+          case 'start-modal':
+            this.startModalTransform(blenderAction.mode);
+            return;
+          case 'modal-axis':
+            this.modalTransform.toggleAxis(blenderAction.axis, blenderAction.planar);
+            if (this.modalTransform.snapshot && this.modalTransform.mode !== 'idle') {
+              this.applyModalDeltaToSelected(this.modalTransform.snapshot, this.modalTransform.delta, this.modalTransform.mode);
+            }
+            this.updateModalGuidesAndHud();
+            return;
+          case 'modal-confirm':
+            this.confirmModalTransform();
+            return;
+          case 'modal-cancel':
+            this.cancelModalTransform();
+            return;
+          case 'duplicate':
+            this.duplicateSelected();
+            return;
+          case 'delete':
+            this.deleteSelectedPart();
+            return;
+          case 'hide-selected': {
+            const sel = this.selectedElement();
+            if (sel) {
+              this.pushUndo();
+              sel.visible = false;
+              this.syncAll();
+              this.cb.onStatus(`Hidden "${sel.name}" (Alt+H to unhide all)`);
+            }
+            return;
+          }
+          case 'unhide-all': {
+            const anyHidden = this.project.elements.some((x) => x.visible === false);
+            if (anyHidden) {
+              this.pushUndo();
+              for (const x of this.project.elements) x.visible = true;
+              this.syncAll();
+              this.cb.onStatus('Unhid all parts');
+            }
+            return;
+          }
+          case 'camera-view':
+            this.setBlenderCameraView(blenderAction.view);
+            return;
+          case 'frame-selected':
+            this.frameSelectedPart();
+            return;
         }
       }
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (this.modalTransform.active) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) this.redo(); else this.undo();
@@ -1338,6 +1629,9 @@ export class ModelStudioPanel {
       else if (e.key === ']') this.setBrushSize(this.brushSize + 1);
     });
     window.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift' && this.keymapPreset === 'blender' && !this.modalTransform.active) {
+        this.applyOrbitKeymap(false);
+      }
       if (e.code === 'Space' && this.spaceHeld) {
         this.spaceHeld = false;
         updateSpaceCursor();
@@ -1498,13 +1792,7 @@ export class ModelStudioPanel {
       this.syncAll();
     });
     this.q('#st-dup-el').addEventListener('click', () => this.duplicateSelected());
-    this.q('#st-del-el').addEventListener('click', () => {
-      if (!this.selectedId || this.project.elements.length <= 1) return;
-      this.pushUndo();
-      this.project.elements = this.project.elements.filter((e) => e.id !== this.selectedId);
-      this.selectedId = this.project.elements[0]?.id ?? null;
-      this.syncAll();
-    });
+    this.q('#st-del-el').addEventListener('click', () => this.deleteSelectedPart());
     this.q('#st-unwrap').addEventListener('click', () => {
       this.pushUndo();
       // Every part gets its own non-overlapping island; the current pixels are carried into the new islands.
@@ -1614,18 +1902,44 @@ export class ModelStudioPanel {
 
     // 3D Viewport click (only on click <5px, never on orbit drag!), hover, and paint3d strokes
     const glCanvas = this.renderer.domElement;
+    glCanvas.addEventListener('contextmenu', (e) => {
+      if (this.suppressNextContextMenu || this.modalTransform.active) {
+        e.preventDefault();
+        this.suppressNextContextMenu = false;
+      }
+    });
     glCanvas.addEventListener('pointerdown', (e) => {
+      if (this.modalTransform.active) {
+        if (e.button === 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.confirmModalTransform();
+        } else if (e.button === 2) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.suppressNextContextMenu = true;
+          this.cancelModalTransform();
+        }
+        return;
+      }
+      if (this.keymapPreset === 'blender' && e.button === 1) {
+        e.preventDefault();
+        this.applyOrbitKeymap(e.shiftKey);
+        return;
+      }
       if (e.button !== 0) return;
       if (this.vpTool === 'paint3d') {
         const hit = this.raycastMain(e);
         if (!hit) {
-          // Empty background drag in Paint 3D smoothly orbits instead of getting stuck
-          this.tempOrbitLmb = true;
-          this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+          if (this.keymapPreset === 'default') {
+            // Empty background drag in Paint 3D smoothly orbits instead of getting stuck
+            this.tempOrbitLmb = true;
+            this.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+          }
           return;
         }
         this.tempOrbitLmb = false;
-        this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+        this.applyOrbitKeymap(e.shiftKey);
         if (this.drawTool !== 'eyedropper') {
           this.ensureCompareSnap();
           this.pushUndo();
@@ -1641,6 +1955,7 @@ export class ModelStudioPanel {
     }, { capture: true });
 
     glCanvas.addEventListener('pointermove', (e) => {
+      if (this.modalTransform.active) return;
       if (this.tempOrbitLmb) return;
       if (this.painting3d && this.vpTool === 'paint3d') {
         const hit = this.raycastMain(e);
@@ -1668,7 +1983,7 @@ export class ModelStudioPanel {
       }
     });
     glCanvas.addEventListener('pointerleave', () => {
-      this.q('#st-vp-readout').style.display = 'none';
+      if (!this.modalTransform.active) this.q('#st-vp-readout').style.display = 'none';
       this.update3dHoverCursor(null);
     });
     glCanvas.addEventListener('pointerup', (e) => {
@@ -1686,9 +2001,7 @@ export class ModelStudioPanel {
       }
       if (this.tempOrbitLmb) {
         this.tempOrbitLmb = false;
-        if (this.vpTool === 'paint3d') {
-          this.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-        }
+        this.applyOrbitKeymap(false);
       }
       const painted = this.painting3d || this.pendingPaintUndo;
       if (painted) {
@@ -1907,6 +2220,13 @@ export class ModelStudioPanel {
       }
     });
     window.addEventListener('pointermove', (e) => {
+      this.lastClientPointer = { x: e.clientX, y: e.clientY };
+      if (this.modalTransform.active && this.modalTransform.snapshot && this.modalTransform.mode !== 'idle') {
+        const delta = this.modalTransform.updatePointer(this.lastClientPointer, e.shiftKey);
+        this.applyModalDeltaToSelected(this.modalTransform.snapshot, delta, this.modalTransform.mode);
+        this.updateModalGuidesAndHud();
+        return;
+      }
       if (!this.panning2d) return;
       c2dWrap.scrollLeft = this.panning2d.scrollLeft - (e.clientX - this.panning2d.startX);
       c2dWrap.scrollTop = this.panning2d.scrollTop - (e.clientY - this.panning2d.startY);

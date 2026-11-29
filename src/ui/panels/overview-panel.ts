@@ -6,6 +6,8 @@ import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { iconSvg } from '../components/icons';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
+import { canMigrate, previewMigration } from '../../schema/migrator';
 
 export class OverviewPanel {
   private container: HTMLElement;
@@ -82,6 +84,11 @@ export class OverviewPanel {
       blockTextures: ent.blockTextures.size,
       itemSprites: ent.itemSprites.size,
     });
+    const validation = this.store.validateActiveWorkspace();
+    const totalIssues = validation.counts.error + validation.counts.warning + validation.counts.deprecated;
+    const migPreview = this.store.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
+      ? previewMigration(this.store.getValidationInput(), '0.1.5.1', '0.1.6')
+      : null;
 
     let iconSrc = '';
     if (ws.iconPng && ws.iconPng.byteLength > 0 && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
@@ -155,6 +162,31 @@ export class OverviewPanel {
               .join('')}
             <div class="dcc-prop-row"><span class="dcc-prop-label" style="grid-column:1 / -1;color:var(--dim);">Counts show the last loaded state.</span></div>
           </div>
+
+          <div class="dcc-sec-hdr">
+            <span>Schema Validation (${this.store.targetVersion})</span>
+            <span class="badge ${validation.counts.error ? 'bad' : totalIssues ? 'warn' : 'ok'}" id="ov-val-badge">
+              ${validation.counts.error ? `${validation.counts.error} err` : totalIssues ? `${totalIssues} warn` : 'Clean'}
+            </span>
+          </div>
+          <div class="dcc-sec-body" id="ov-val-body" style="padding:6px 8px;font-size:11px;display:flex;flex-direction:column;gap:4px;">
+            ${
+              totalIssues === 0
+                ? `<div style="color:var(--ok);">No version schema issues for Spacebox ${this.store.targetVersion}.</div>`
+                : validation.diagnostics.slice(0, 6).map((d) => `
+                  <div style="border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};padding:2px 6px;background:var(--panel2);">
+                    <strong style="color:${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};">${d.severity.toUpperCase()}</strong>
+                    <span class="mono" style="color:var(--dim);"> ${this.escapeHtml(d.entityId)}${d.field ? `.${this.escapeHtml(d.field)}` : ''}</span>
+                    <div style="color:var(--text);">${this.escapeHtml(d.message)}</div>
+                  </div>`).join('') +
+                  (totalIssues > 6 ? `<div style="color:var(--dim);">+${totalIssues - 6} more (open Validate &amp; Inspect -> Schema Rules)</div>` : '')
+            }
+            ${
+              migPreview && migPreview.changes.length > 0
+                ? `<div style="margin-top:4px;color:var(--dim);font-size:10.5px;">0.1.6 preview: ${migPreview.changes.length} planned update(s) when upgrading.</div>`
+                : ''
+            }
+          </div>
         </aside>
 
         <!-- RIGHT PANE: Docked 2-Column Property Grid for config.json -->
@@ -172,6 +204,19 @@ export class OverviewPanel {
             <span class="chev">▾</span>
           </div>
           <div class="dcc-sec-body dcc-prop-grid">
+            <div class="dcc-prop-row">
+              <span class="dcc-prop-label">Target Spacebox</span>
+              <div class="dcc-prop-val" style="display:flex;align-items:center;gap:6px;">
+                <select id="ov-target-version">
+                  ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === this.store.targetVersion ? 'selected' : ''}>${p.label}</option>`).join('')}
+                </select>
+                ${
+                  this.store.versionNotice
+                    ? `<span id="ov-version-notice" title="${this.escapeHtml(this.store.versionNotice)}" style="font-size:10px;color:var(--warn);">auto-fallback</span>`
+                    : ''
+                }
+              </div>
+            </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">ModId</span>
               <div class="dcc-prop-val">
@@ -282,6 +327,14 @@ export class OverviewPanel {
     bindField('#ov-extends', 'Extends');
     bindField('#ov-oxygen-interval', 'OxygenConsumeInterval', true);
     bindField('#ov-description', 'Description');
+
+    const targetVerSel = this.container.querySelector('#ov-target-version') as HTMLSelectElement | null;
+    targetVerSel?.addEventListener('change', () => {
+      if (isSupportedVersionId(targetVerSel.value)) {
+        this.store.setTargetVersion(targetVerSel.value);
+        this.render();
+      }
+    });
 
     // "..." menu per field: reset to the documented default, copy/paste JSON, remove optional fields.
     const menuFor = (selector: string, key: string, optional: boolean, onRemove?: () => void) => {

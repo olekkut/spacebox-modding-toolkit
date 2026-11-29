@@ -6,6 +6,7 @@ import { ribbonIconSvg } from './icons';
 import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_WORKSPACES, type RibbonPrefs, type RibbonWorkspace } from './ribbon';
 import { DEFAULT_NAV_PREFS, NAV_SLOTS, NAV_SLOT_MAX, type NavBarPrefs, type NavSlot } from './nav-bar';
 import { DEFAULT_GRAPHICS_PREFS, presetFor, withPreset, type GraphicsPrefs, type GraphicsPreset } from './graphics-prefs';
+import type { StudioKeymapPreset } from '../../studio/keymap';
 
 export type PrefsPage = 'general' | 'appearance' | 'layout' | 'graphics' | 'shortcuts';
 
@@ -17,6 +18,7 @@ export interface PrefsValues {
   autosave: boolean;
   showStart: boolean;
   sync: boolean;
+  studioKeymap?: StudioKeymapPreset;
 }
 
 export interface PrefsCallbacks {
@@ -35,7 +37,7 @@ const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string
 ];
 
 const PAGE_DEFAULTS: Record<PrefsPage, (v: PrefsValues) => void> = {
-  general: (v) => { v.showStart = true; v.autosave = true; v.sync = true; },
+  general: (v) => { v.showStart = true; v.autosave = true; v.sync = true; v.studioKeymap = 'default'; },
   appearance: (v) => { v.ribbon.highlightActive = true; v.ribbon.size = DEFAULT_RIBBON_PREFS.size; v.ribbon.buttons = DEFAULT_RIBBON_PREFS.buttons; },
   layout: (v) => {
     v.ribbon = { ...DEFAULT_RIBBON_PREFS, hiddenGroups: [], hiddenButtons: [], hiddenTabs: [] };
@@ -50,6 +52,7 @@ const clone = (v: PrefsValues): PrefsValues => ({
   ribbon: { ...v.ribbon, hiddenGroups: v.ribbon.hiddenGroups.slice(), hiddenButtons: v.ribbon.hiddenButtons.slice(), hiddenTabs: (v.ribbon.hiddenTabs ?? []).slice() },
   nav: { ...v.nav, slots: v.nav.slots.slice() },
   graphics: { ...(v.graphics ?? DEFAULT_GRAPHICS_PREFS) },
+  studioKeymap: v.studioKeymap ?? 'default',
 });
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -186,6 +189,9 @@ export class PreferencesDialog {
       out.push(this.check('autosave', 'Autosave recovery snapshots', d.autosave, 'keeps the last 10 sessions for File > Recover'));
       out.push({ k: 'ships sync', html: '<div class="pf-sec">Ship &amp; World Builder</div>' });
       out.push(this.check('sync', 'Sync Mod to Ships', d.sync, "merge the open mod's custom blocks into the ship palette"));
+      out.push({ k: '3d studio keymap blender navigation shortcuts', html: '<div class="pf-sec">3D Design Studio</div>' });
+      out.push(this.seg('studioKeymap', '3D Studio Keymap', d.studioKeymap ?? 'default', [['default', 'Default'], ['blender', 'Blender']]));
+      out.push({ k: 'keymap blender orbit modal grab rotate scale numpad', html: '<div class="pf-row pf-hint">Default: LMB orbit, 1-5 tools. Blender: MMB orbit, Shift+MMB pan, G/R/S modal transforms with X/Y/Z axis locks, Numpad 1/3/7 views.</div>' });
     } else if (pg === 'appearance') {
       out.push({ k: 'ribbon look', html: '<div class="pf-sec">Ribbon</div>' });
       out.push(this.check('ribbon.highlightActive', 'Highlight active commands', d.ribbon.highlightActive));

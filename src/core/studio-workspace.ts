@@ -50,6 +50,7 @@ import type { TutorialJSON } from './tutorials';
 import type { AsteroidConfig, BiomeConfig, GeneratorSettings } from './generation';
 import { blockCellSize, flatPanelSize } from './block-shapes';
 import { parseFieldHelpFile, type FieldHelpDefinitions } from './field-schema';
+import { getVersionProfile, type SpaceboxVersionId } from '../schema/versions';
 
 export interface StudioWorkspace {
   modId: string;
@@ -58,6 +59,8 @@ export interface StudioWorkspace {
   author: string;
   version: string;
   extendsMod: string;
+  /** Target Spacebox schema version profile (auto-detected from config.json or chosen by user). */
+  targetVersion?: SpaceboxVersionId;
   iconPng: Uint8Array;
   projects: StudioProject[];
   config?: Record<string, unknown> | null;
@@ -1402,12 +1405,24 @@ export function encodeWorkspaceAtlasPng(atlas: WorkspaceAtlas): Uint8Array {
 
 // ---------- Workspace Helpers (Blank Mod, Summary, File Tree, GameSet Sync, Folder Write) ----------
 
-export function createBlankWorkspace(modName = 'My Spacebox Mod'): StudioWorkspace {
+export function createBlankWorkspace(
+  modName = 'My Spacebox Mod',
+  targetVersion: SpaceboxVersionId = '0.1.5.1',
+): StudioWorkspace {
   const starter = createPresetProject('furnace_core');
   starter.meta.modId = 'my_spacebox_mod';
   starter.meta.modName = modName;
   starter.meta.author = 'Spacebox Modder';
   starter.meta.version = '1.0.0';
+  const profile = getVersionProfile(targetVersion);
+  const config = profile.defaultConfigTemplate({
+    modId: 'my_spacebox_mod',
+    modName,
+    author: 'Spacebox Modder',
+    extendsMod: 'default',
+    description: 'Custom volumetric blocks built with Spacebox Studio.',
+  });
+  config.Version = '1.0.0';
   return {
     modId: 'my_spacebox_mod',
     modName,
@@ -1415,6 +1430,8 @@ export function createBlankWorkspace(modName = 'My Spacebox Mod'): StudioWorkspa
     author: 'Spacebox Modder',
     version: '1.0.0',
     extendsMod: 'default',
+    targetVersion,
+    config,
     iconPng: renderStudioModIcon(starter.texture),
     projects: [starter],
   };

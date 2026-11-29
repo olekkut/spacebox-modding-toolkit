@@ -1,0 +1,502 @@
+// Declarative multi-version Spacebox schema registry (pure TypeScript: no DOM or Three.js).
+// Adding a future version (e.g. '0.1.7') requires registering one new VersionProfile object here.
+
+export type SpaceboxVersionId = '0.1.5.1' | '0.1.6';
+
+export type SchemaEntityKind =
+  | 'config'
+  | 'block'
+  | 'item'
+  | 'projectile'
+  | 'mob'
+  | 'loot'
+  | 'ships'
+  | 'disassembly'
+  | 'tutorial';
+
+export interface FieldMeta {
+  /** JSON property name (or dotted nested path such as 'Textures.Empty' or 'Door.AutoCloseMode'). */
+  name: string;
+  entity: SchemaEntityKind;
+  type: 'string' | 'number' | 'boolean' | 'object' | 'array' | 'enum';
+  introducedIn: SpaceboxVersionId;
+  deprecatedIn?: SpaceboxVersionId;
+  removedIn?: SpaceboxVersionId;
+  replacedBy?: string;
+  enumValues?: readonly string[];
+  note?: string;
+}
+
+export interface ComponentSchema {
+  id: string;
+  introducedIn: SpaceboxVersionId;
+  settingsSection?: string;
+  requires?: readonly string[];
+  note?: string;
+}
+
+export interface IdRenameEntry {
+  oldId: string;
+  /** null means removed in Default GameSet. */
+  newId: string | null;
+  kind: 'block' | 'item' | 'block+item';
+  introducedIn: SpaceboxVersionId;
+}
+
+export interface ConfigTemplateOptions {
+  modId: string;
+  modName: string;
+  author?: string;
+  extendsMod?: string;
+  description?: string;
+}
+
+export interface VersionProfile {
+  id: SpaceboxVersionId;
+  label: string;
+  minGameVersion: string;
+  /** Allowed Block JSON `Type` values (lowercase). */
+  blockTypes: readonly string[];
+  /** Allowed Item JSON `Type` values (lowercase). */
+  itemTypes: readonly string[];
+  /** Allowed Mob JSON `Behaviour` values (lowercase). */
+  mobBehaviours: readonly string[];
+  /** Allowed Block `Components` entries (lowercase). */
+  components: readonly ComponentSchema[];
+  /** Declarative field metadata across all supported Spacebox schema entities. */
+  fields: readonly FieldMeta[];
+  /** Default GameSet IDs renamed or removed as of this version. */
+  defaultIdRenames: readonly IdRenameEntry[];
+  /** Generates a version-appropriate `config.json` boilerplate for new mods. */
+  defaultConfigTemplate: (opts: ConfigTemplateOptions) => Record<string, unknown>;
+}
+
+export const DEFAULT_VERSION_ID: SpaceboxVersionId = '0.1.5.1';
+
+/** Compares numeric dot-separated version strings (leading `v` ignored). Returns <0, 0, or >0. */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string): number[] =>
+    v.trim().replace(/^v/i, '').split('.').map((part) => {
+      const m = /^(\d+)/.exec(part.trim());
+      return m ? Number(m[1]) : 0;
+    });
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+// ---------- Shared 0.1.5.1 Baseline Enums & Schemas ----------
+
+const BLOCK_TYPES_015: readonly string[] = [
+  'block',
+  'cube', // legacy / internal alias accepted alongside 'block'
+  'mineral',
+  'invisible',
+  'storage',
+  'craftingtable',
+  'furnace',
+  'crusher',
+  'modular',
+  'disassembler',
+  'generator',
+  'cable',
+  'consumer',
+  'analyzer',
+  'radar',
+  'oxygengenerator',
+  'gravity',
+  'dnareconstructor',
+  'claim',
+  'door',
+  'sign',
+  'frame',
+  'pipe',
+  'explosive',
+  'thruster',
+  'shipconsole',
+  'cannon',
+  'shipcamera',
+  'interactive',
+];
+
+const BLOCK_TYPES_016_NEW: readonly string[] = [
+  'gyroscope',
+  'tank',
+  'fuelport',
+  'spotlight',
+  'airlock',
+  'vent',
+  'sorter',
+  'assembler',
+  'repairbench',
+  'charger',
+  'neonsign',
+  'waypointbeacon',
+  'bait',
+  'repellent',
+];
+
+const ITEM_TYPES_015: readonly string[] = [
+  'item',
+  'drill',
+  'weapon',
+  'consumable',
+  'equipment',
+  'repair_tool',
+  'mob_spawner',
+  'picture',
+];
+
+const ITEM_TYPES_016_NEW: readonly string[] = [
+  'melee',
+  'locator',
+  'death_beacon',
+];
+
+const MOB_BEHAVIOURS_015: readonly string[] = ['parasite'];
+const MOB_BEHAVIOURS_016_NEW: readonly string[] = ['guard', 'egg', 'homing'];
+
+const COMPONENTS_015: readonly ComponentSchema[] = [
+  { id: 'processing', introducedIn: '0.1.5.1', settingsSection: 'Processing' },
+  { id: 'storage', introducedIn: '0.1.5.1', settingsSection: 'StorageSize' },
+  { id: 'generator', introducedIn: '0.1.5.1', settingsSection: 'Generator' },
+  { id: 'consumer', introducedIn: '0.1.5.1', settingsSection: 'Consumer' },
+  { id: 'light', introducedIn: '0.1.5.1', settingsSection: 'LightColor' },
+];
+
+const COMPONENTS_016_NEW: readonly ComponentSchema[] = [
+  {
+    id: 'dispenser',
+    introducedIn: '0.1.6',
+    settingsSection: 'Dispenser',
+    requires: ['storage'],
+    note: 'Ejects one random item from storage out of the front face on use.',
+  },
+  {
+    id: 'assembler',
+    introducedIn: '0.1.6',
+    settingsSection: 'Assembler',
+    note: 'Crafts crafting-table blueprints from input slots.',
+  },
+];
+
+// ---------- Declarative Field Metadata (0.1.5.1 + 0.1.6 Delta) ----------
+
+export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
+  // config.json
+  { name: 'ModId', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'ModName', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Description', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Author', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Version', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Extends', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'MinBaseVersion', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'MaxBaseVersion', entity: 'config', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Includes', entity: 'config', type: 'array', introducedIn: '0.1.5.1' },
+  { name: 'OxygenConsumeInterval', entity: 'config', type: 'number', introducedIn: '0.1.5.1' },
+  { name: 'ItemsOnStart', entity: 'config', type: 'array', introducedIn: '0.1.5.1' },
+  {
+    name: 'OptionalIncludes',
+    entity: 'config',
+    type: 'array',
+    introducedIn: '0.1.6',
+    note: 'Soft extension dependencies paired with conditional With/<id>/ folders.',
+  },
+
+  // Block JSON: 0.1.5.1 baseline + 0.1.6 additions/deprecations
+  { name: 'ID', entity: 'block', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Name', entity: 'block', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Description', entity: 'block', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Type', entity: 'block', type: 'enum', introducedIn: '0.1.5.1' },
+  { name: 'Category', entity: 'block', type: 'string', introducedIn: '0.1.5.1' },
+  { name: 'Components', entity: 'block', type: 'array', introducedIn: '0.1.5.1' },
+  { name: 'Textures.Active', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
+  { name: 'Textures.Inactive', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
+  { name: 'Textures.Empty', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Tank and oxygen generator empty-state texture.' },
+  { name: 'Textures.Full', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Tank full-state texture.' },
+  { name: 'Textures.EmptyInactive', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Oxygen generator empty & unpowered texture.' },
+  { name: 'Rotatable', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Allows free placement rotation.' },
+  { name: 'Upright', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Keeps block upright on placement.' },
+  { name: 'FacesPlayer', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Orients front face toward placing player.' },
+  { name: 'Steps', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Stair step-up collision behaviour.' },
+  { name: 'Climbable', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Ladder-style climbable surface.' },
+  { name: 'Seat', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Interactive seat placement offset/direction.' },
+  { name: 'SenseColor', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Scanner / radar color tint.' },
+  { name: 'GlowsWhenDropped', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Dropped block item emits glow.' },
+  {
+    name: 'Door.AutoClose',
+    entity: 'block',
+    type: 'boolean',
+    introducedIn: '0.1.5.1',
+    deprecatedIn: '0.1.6',
+    replacedBy: 'Door.AutoCloseMode',
+    note: 'In 0.1.6, AutoClose: false means powered-only; use AutoCloseMode: "never" to disable auto-close.',
+  },
+  {
+    name: 'Door.AutoCloseMode',
+    entity: 'block',
+    type: 'enum',
+    introducedIn: '0.1.6',
+    enumValues: ['powered', 'never', 'always'], // TODO: verify against 0.1.6 binary
+    note: 'Explicit door auto-close policy.',
+  },
+  { name: 'OxygenGenerator.Volume', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Air volume budget (default 137000 blocks).' },
+  { name: 'Gravity.InsideOnly', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Gravity.PlayerGravityScale', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Default 2.5 in 0.1.6.' },
+  { name: 'Gravity.BlackHole', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Explosive.OreDropChance', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Explosive.RockDropChance', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Pipe.FilterSlots', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Replaces single filter slot.' },
+  { name: 'Thruster.MaxSpeed', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Per-thruster speed cap.' },
+  // New 0.1.6 block type sections (TODO: verify against 0.1.6 binary for exact sub-field bounds)
+  { name: 'Gyroscope', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Tank', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'FuelPort', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Spotlight', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Airlock', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Vent', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Sorter', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Assembler', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'RepairBench', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Charger', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'NeonSign', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'WaypointBeacon', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Repellent', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Dispenser', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+
+  // Item JSON: 0.1.6 additions
+  { name: 'Durability', entity: 'item', type: 'number', introducedIn: '0.1.6', note: 'Items with Durability wear out and stack to 1.' },
+  { name: 'RepairMaterials', entity: 'item', type: 'array', introducedIn: '0.1.6' },
+  { name: 'BindsToOwner', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Charge', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Homing', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'ClickToFire', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'ClickFireRateBonus', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Silent', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Boost', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'SoundVolume', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+  { name: 'ShotProtection', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+
+  // Projectile JSON: 0.1.6 additions
+  { name: 'Look', entity: 'projectile', type: 'string', introducedIn: '0.1.6' },
+  { name: 'LookScale', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'ImpactSound', entity: 'projectile', type: 'string', introducedIn: '0.1.6' },
+  { name: 'BreaksOnly', entity: 'projectile', type: 'array', introducedIn: '0.1.6' },
+  { name: 'AfterDestroyBlockDeviation', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Emp', entity: 'projectile', type: 'object', introducedIn: '0.1.6' },
+
+  // Mob JSON: 0.1.6 additions
+  { name: 'Gun', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Combat', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Beam', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Glow', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Parts', entity: 'mob', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Variants', entity: 'mob', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Launcher', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Homing', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'BaitBlocks', entity: 'mob', type: 'array', introducedIn: '0.1.6' },
+  { name: 'HostileMobs', entity: 'mob', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Electronic', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'IgnoresGravity', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'SneakNoticeRange', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+
+  // ships.json / disassembly.json / loot / tutorials 0.1.6 additions
+  { name: 'FuelPerThrust', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
+  { name: 'FuelPerTorque', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
+  { name: 'AngularDrag', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
+  { name: 'UncraftableTimeMultiplier', entity: 'disassembly', type: 'number', introducedIn: '0.1.6' },
+  { name: 'MaxPerStructure', entity: 'loot', type: 'number', introducedIn: '0.1.6' },
+];
+
+export const DEFAULT_ID_RENAMES_016: readonly IdRenameEntry[] = [
+  { oldId: 'safe', newId: 'armored_titanium_crate', kind: 'block', introducedIn: '0.1.6' },
+  { oldId: 'cobalt_bomb', newId: 'thulium_bomb', kind: 'block+item', introducedIn: '0.1.6' },
+  { oldId: 'cobalt_flashlight', newId: 'iron_flashlight', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_mystic_eye', newId: 'picture_ringed_planet', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_moon_ladder', newId: 'picture_retro_rocket', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_snail_city', newId: 'picture_synth_highway', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_book_tree', newId: 'picture_spiral_galaxy', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'revolver', newId: null, kind: 'item', introducedIn: '0.1.6' },
+];
+
+// ---------- Registered Version Profiles ----------
+
+const PROFILE_0151: VersionProfile = {
+  id: '0.1.5.1',
+  label: 'Spacebox 0.1.5.1',
+  minGameVersion: '0.1.5',
+  blockTypes: BLOCK_TYPES_015,
+  itemTypes: ITEM_TYPES_015,
+  mobBehaviours: MOB_BEHAVIOURS_015,
+  components: COMPONENTS_015,
+  fields: ALL_SCHEMA_FIELDS.filter((f) => compareVersions(f.introducedIn, '0.1.5.1') <= 0),
+  defaultIdRenames: [],
+  defaultConfigTemplate: (opts) => ({
+    ModId: opts.modId,
+    ModName: opts.modName,
+    Description: opts.description ?? 'Custom Spacebox extension mod.',
+    Author: opts.author ?? 'olekkut',
+    Version: '0.1.0',
+    Extends: opts.extendsMod ?? 'default',
+    MinBaseVersion: '0.1.5',
+    Includes: [],
+    ItemsOnStart: [],
+  }),
+};
+
+const PROFILE_016: VersionProfile = {
+  id: '0.1.6',
+  label: 'Spacebox 0.1.6',
+  minGameVersion: '0.1.6',
+  blockTypes: [...BLOCK_TYPES_015, ...BLOCK_TYPES_016_NEW],
+  itemTypes: [...ITEM_TYPES_015, ...ITEM_TYPES_016_NEW],
+  mobBehaviours: [...MOB_BEHAVIOURS_015, ...MOB_BEHAVIOURS_016_NEW],
+  components: [...COMPONENTS_015, ...COMPONENTS_016_NEW],
+  fields: ALL_SCHEMA_FIELDS.filter((f) => compareVersions(f.introducedIn, '0.1.6') <= 0),
+  defaultIdRenames: DEFAULT_ID_RENAMES_016,
+  defaultConfigTemplate: (opts) => ({
+    ModId: opts.modId,
+    ModName: opts.modName,
+    Description: opts.description ?? 'Custom Spacebox 0.1.6 extension mod.',
+    Author: opts.author ?? 'olekkut',
+    Version: '0.1.0',
+    Extends: opts.extendsMod ?? 'default',
+    MinBaseVersion: '0.1.6',
+    Includes: [],
+    OptionalIncludes: [],
+    ItemsOnStart: [],
+  }),
+};
+
+export const VERSION_PROFILES: Record<SpaceboxVersionId, VersionProfile> = {
+  '0.1.5.1': PROFILE_0151,
+  '0.1.6': PROFILE_016,
+};
+
+export const SUPPORTED_VERSIONS: readonly VersionProfile[] = [PROFILE_0151, PROFILE_016];
+
+export function isSupportedVersionId(v: string): v is SpaceboxVersionId {
+  return v === '0.1.5.1' || v === '0.1.6';
+}
+
+export function getVersionProfile(id: SpaceboxVersionId): VersionProfile {
+  return VERSION_PROFILES[id] ?? PROFILE_0151;
+}
+
+/** Returns true if a declared field is introduced at or before `versionId` and not removed in `versionId`. */
+export function isFieldAvailableInVersion(
+  fieldName: string,
+  entity: SchemaEntityKind,
+  versionId: SpaceboxVersionId,
+): boolean {
+  const lower = fieldName.toLowerCase();
+  const meta = ALL_SCHEMA_FIELDS.find((f) => f.entity === entity && f.name.toLowerCase() === lower);
+  if (!meta) return true;
+  if (compareVersions(meta.introducedIn, versionId) > 0) return false;
+  if (meta.removedIn && compareVersions(meta.removedIn, versionId) <= 0) return false;
+  return true;
+}
+
+/** Looks up a field's metadata (case-insensitive) across all registered versions. */
+export function getFieldMeta(fieldName: string, entity: SchemaEntityKind): FieldMeta | undefined {
+  const lower = fieldName.toLowerCase();
+  return ALL_SCHEMA_FIELDS.find((f) => f.entity === entity && f.name.toLowerCase() === lower);
+}
+
+export interface VersionDetectionResult {
+  versionId: SpaceboxVersionId;
+  detected: boolean;
+  rawVersion?: string;
+  reason: string;
+}
+
+function readCi(obj: Record<string, unknown>, key: string): unknown {
+  const lk = key.toLowerCase();
+  for (const [k, v] of Object.entries(obj)) {
+    if (k.toLowerCase() === lk) return v;
+  }
+  return undefined;
+}
+
+function mapGameVersionString(raw: string): SpaceboxVersionId | null {
+  const cleaned = raw.trim().replace(/^v/i, '');
+  if (!/^\d+(\.\d+)+$/.test(cleaned)) return null;
+  if (compareVersions(cleaned, '0.1.6') >= 0 && compareVersions(cleaned, '0.2.0') < 0) return '0.1.6';
+  if (compareVersions(cleaned, '0.1.5') >= 0 && compareVersions(cleaned, '0.1.6') < 0) return '0.1.5.1';
+  return null;
+}
+
+/**
+ * Auto-detects the target Spacebox schema version from a mod's `config.json` (or `pack.json`).
+ * Falls back to `'0.1.5.1'` with `detected: false` when no Spacebox version signal is present.
+ */
+export function detectTargetVersionFromConfig(
+  config: Record<string, unknown> | null | undefined,
+): VersionDetectionResult {
+  if (!config || typeof config !== 'object') {
+    return {
+      versionId: DEFAULT_VERSION_ID,
+      detected: false,
+      reason: 'No config.json found; defaulting to Spacebox 0.1.5.1.',
+    };
+  }
+
+  // 1. Explicit MinBaseVersion (standard 0.1.5 / 0.1.6 extension version indicator)
+  const minBase = readCi(config, 'MinBaseVersion');
+  if (typeof minBase === 'string' && minBase.trim()) {
+    const mapped = mapGameVersionString(minBase);
+    if (mapped) {
+      return {
+        versionId: mapped,
+        detected: true,
+        rawVersion: minBase.trim(),
+        reason: `Detected from config.json MinBaseVersion "${minBase.trim()}".`,
+      };
+    }
+    return {
+      versionId: DEFAULT_VERSION_ID,
+      detected: false,
+      rawVersion: minBase.trim(),
+      reason: `Unrecognized MinBaseVersion "${minBase.trim()}"; defaulting to Spacebox 0.1.5.1.`,
+    };
+  }
+
+  // 2. Presence of 0.1.6-only config fields (e.g. OptionalIncludes)
+  if (readCi(config, 'OptionalIncludes') !== undefined) {
+    return {
+      versionId: '0.1.6',
+      detected: true,
+      rawVersion: '0.1.6',
+      reason: 'Detected Spacebox 0.1.6 from config.json OptionalIncludes.',
+    };
+  }
+
+  // 3. Base GameSet Version field (e.g. Default GameSet has Extends: "empty", Version: "0.1.6" or "0.1.5.1")
+  const extRaw = readCi(config, 'Extends');
+  const extStr = typeof extRaw === 'string' ? extRaw.trim().toLowerCase() : '';
+  const isBaseGameSet = !extStr || extStr === 'empty';
+  const ver = readCi(config, 'Version');
+  if (typeof ver === 'string' && ver.trim()) {
+    const mapped = mapGameVersionString(ver);
+    if (mapped && (isBaseGameSet || /^0\.1\.[56]/.test(ver.trim().replace(/^v/i, '')))) {
+      return {
+        versionId: mapped,
+        detected: true,
+        rawVersion: ver.trim(),
+        reason: `Detected from config.json Version "${ver.trim()}".`,
+      };
+    }
+  }
+
+  return {
+    versionId: DEFAULT_VERSION_ID,
+    detected: false,
+    rawVersion: typeof ver === 'string' ? ver.trim() : undefined,
+    reason: 'No target Spacebox version specified in config.json; defaulting to Spacebox 0.1.5.1.',
+  };
+}
