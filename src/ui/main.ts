@@ -45,6 +45,7 @@ import { isGlassBlock } from '../core/block-shapes';
 import { WelcomeModal, rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from './components/welcome-modal';
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
+import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -1146,6 +1147,34 @@ function syncModToShipBuilder(refit = false) {
   modShipsStale = false;
 }
 
+let staleUpdateShownAt = 0;
+function notifyStaleDeploy(context: string): void {
+  const now = Date.now();
+  if (now - staleUpdateShownAt < 4000) return;
+  staleUpdateShownAt = now;
+  if (studioStore.hasActiveSession && studioStore.dirty) {
+    void studioStore.autosaveNow();
+  }
+  status(`Update deployed on server; reload to open ${context}`);
+  showInfoModal(
+    'App Update Available',
+    `<p style="margin:0 0 10px">A newer version of <b>${esc(APP_BRAND.name)}</b> was deployed while this tab was open, so <code>${esc(context)}</code> could not load from the previous build.</p>
+     <p style="margin:0 0 12px;color:var(--dim)">Your open session is untouched and a browser recovery snapshot (<code>File &gt; Recover</code>) has been saved if you have unsaved edits. Save or export any local changes first if needed, then reload.</p>
+     <div style="display:flex;justify-content:flex-end;gap:8px">
+       <button type="button" id="app-stale-dismiss">Keep Working</button>
+       <button type="button" id="app-stale-reload" class="primary">Reload Now</button>
+     </div>`,
+  );
+  document.getElementById('app-stale-dismiss')?.addEventListener('click', () => document.getElementById('app-info-modal')?.remove());
+  document.getElementById('app-stale-reload')?.addEventListener('click', () => location.reload());
+}
+
+installChunkRecovery({ onStaleChunk: notifyStaleDeploy });
+scheduleChunkWarmup([
+  () => import('./mod-hub-panel'),
+  () => import('./studio-panel'),
+]);
+
 async function ensureModHub(sec?: ModHubSection): Promise<ModPackHubPanel> {
   if (modHubPanel) return modHubPanel;
   if (!modHubLoading) {
@@ -1163,6 +1192,13 @@ async function ensureModHub(sec?: ModHubSection): Promise<ModPackHubPanel> {
       modHubPanel = p;
       p.mount(sec);
       return p;
+    }).catch((err) => {
+      modHubLoading = null;
+      if (handleDynamicImportFailure(err, 'Mod IDE', notifyStaleDeploy)) {
+        throw err;
+      }
+      fail(err instanceof Error ? err.message : String(err));
+      throw err;
     });
   }
   return modHubLoading;
@@ -1198,6 +1234,13 @@ async function ensureStudioPanel(): Promise<ModelStudioPanel> {
       });
       studioPanel = p;
       return p;
+    }).catch((err) => {
+      studioLoading = null;
+      if (handleDynamicImportFailure(err, '3D Design Studio', notifyStaleDeploy)) {
+        throw err;
+      }
+      fail(err instanceof Error ? err.message : String(err));
+      throw err;
     });
   }
   return studioLoading;
@@ -1233,13 +1276,21 @@ async function switchWorkspace(
   if (studioPanel && tab !== 'studio') studioPanel.setActive(false);
 
   if (tab === 'mod') {
-    const p = await ensureModHub(opts?.modSection);
-    if (activeWs === 'mod') p.setActive(true, opts?.modSection);
+    try {
+      const p = await ensureModHub(opts?.modSection);
+      if (activeWs === 'mod') p.setActive(true, opts?.modSection);
+    } catch {
+      return;
+    }
   } else if (tab === 'studio') {
-    const p = await ensureStudioPanel();
-    if (activeWs === 'studio') p.setActive(true);
-    if (opts?.paintMode) p.enterPaintMode(opts.layer);
-    mountStudioChrome();
+    try {
+      const p = await ensureStudioPanel();
+      if (activeWs === 'studio') p.setActive(true);
+      if (opts?.paintMode) p.enterPaintMode(opts.layer);
+      mountStudioChrome();
+    } catch {
+      return;
+    }
   } else if (tab === 'ships') {
     mountShipsChrome();
     if (modShipsStale) syncModToShipBuilder(false);
