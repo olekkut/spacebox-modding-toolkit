@@ -376,4 +376,26 @@ describe('MobsPanel Component Unit Tests', () => {
 
     panel.destroy();
   });
+
+  it('falls back to full procedural mob rig (with head & legs attached) when OBJ is missing or HTML fallback', async () => {
+    const { MobPreview } = await import('../src/ui/preview/mob-preview');
+    const preview = new MobPreview(container as any);
+    const mob = store.entities.mobs.get('crawler_drone')!;
+
+    // Simulate SPA host (Cloudflare Pages) returning index.html for /__dev/file
+    preview.setMob(mob, '<!doctype html><html><body>SPA fallback</body></html>');
+    const internal = preview as unknown as {
+      modelRoot: unknown;
+      bodyGroup: { children: unknown[] };
+      headGroup: { parent: unknown; children: unknown[] };
+      limbsGroup: { parent: unknown; children: unknown[] };
+    };
+    expect(internal.modelRoot).toBeNull();
+    expect(internal.headGroup.parent).toBe(internal.bodyGroup);
+    expect(internal.limbsGroup.parent).toBe(internal.bodyGroup);
+    expect(internal.headGroup.children.length).toBeGreaterThan(0);
+    expect(internal.limbsGroup.children.length).toBe(6);
+
+    preview.dispose();
+  });
 });

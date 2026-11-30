@@ -374,10 +374,12 @@ export class MobPreview {
   }
 
   private rebuildMobHierarchy(objText?: string, textureBytes?: Uint8Array): void {
-    // Clear old children
+    // Clear old children and keep headGroup / limbsGroup attached to bodyGroup for procedural rigs.
     this.clearGroup(this.bodyGroup);
     this.clearGroup(this.headGroup);
     this.clearGroup(this.limbsGroup);
+    this.bodyGroup.add(this.headGroup);
+    this.bodyGroup.add(this.limbsGroup);
     this.mandibles = [];
     this.legs = [];
     this.modelRoot = null;
@@ -402,15 +404,11 @@ export class MobPreview {
         }
 
         const bbox = new THREE.Box3().setFromObject(obj);
-        const center = new THREE.Vector3();
-        bbox.getCenter(center);
-        // Centred on x/z, lowest point exactly on the floor (y = 0), same floor as the 1m reference cube.
-        obj.position.set(-center.x, -bbox.min.y, -center.z);
-        this.modelMinY = bbox.min.y;
-        this.modelHeight = bbox.max.y - bbox.min.y;
-
+        let meshCount = 0;
+        const mats: THREE.MeshStandardMaterial[] = [];
         obj.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
+          if (child instanceof THREE.Mesh && (child.geometry?.attributes?.position?.count ?? 0) > 0) {
+            meshCount++;
             const mat = new THREE.MeshStandardMaterial({
               map: texture,
               color: texture ? 0xffffff : 0x7c3aed,
@@ -418,12 +416,25 @@ export class MobPreview {
               metalness: 0.1,
             });
             child.material = mat;
-            this.mobMaterials.push(mat);
+            mats.push(mat);
           }
         });
-        this.bodyGroup.add(obj);
-        this.modelRoot = obj;
-        return;
+
+        // Guard against empty / malformed OBJ (e.g. HTML error page parsed silently by OBJLoader).
+        if (meshCount > 0 && !bbox.isEmpty()) {
+          const center = new THREE.Vector3();
+          bbox.getCenter(center);
+          // Centred on x/z, lowest point exactly on the floor (y = 0), same floor as the 1m reference cube.
+          obj.position.set(-center.x, -bbox.min.y, -center.z);
+          this.modelMinY = bbox.min.y;
+          this.modelHeight = bbox.max.y - bbox.min.y;
+          this.mobMaterials.push(...mats);
+          this.bodyGroup.add(obj);
+          this.modelRoot = obj;
+          return;
+        }
+        mats.forEach((m) => m.dispose());
+        texture?.dispose();
       } catch {
         // Fall back to procedural insectoid rig
       }

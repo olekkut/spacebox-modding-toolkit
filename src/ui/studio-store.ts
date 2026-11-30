@@ -1706,6 +1706,7 @@ export class StudioStore {
    * folder. With the dev server running, fetch whichever of them the opened GameSet needs and is missing.
    */
   async hydrateInstallResources(): Promise<void> {
+    if (!import.meta.env?.DEV) return;
     if (typeof fetch === 'undefined' || typeof location === 'undefined') return;
     const need: string[] = [];
     for (const m of this.entities.mobs.values()) {
@@ -1723,10 +1724,20 @@ export class StudioStore {
       try {
         const res = await fetch(`/__dev/file?p=${encodeURIComponent(p)}`);
         if (!res.ok) return;
+        // SPA hosts (e.g. Cloudflare Pages) return 200 OK with text/html (index.html) for unknown paths; never treat HTML as an asset.
+        const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
+        if (ctype.includes('text/html')) return;
         const bytes = new Uint8Array(await res.arrayBuffer());
+        if (bytes.length === 0) return;
+        if (p.toLowerCase().endsWith('.png') && !(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
+          return;
+        }
         if (p.endsWith('field-help.json')) {
           this.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
         } else {
+          if (p.toLowerCase().endsWith('.obj') && /^\s*<(!doctype|html)/i.test(new TextDecoder().decode(bytes.slice(0, 64)))) {
+            return;
+          }
           this.entities.mobAssets.set(p, bytes);
         }
         changed = true;
