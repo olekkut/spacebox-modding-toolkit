@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { zipSync, unzipSync } from 'fflate';
 import { Tag, nbt, readNbt, writeNbt } from '../src/core/nbt';
 import { countBlocks, createGrid, decodeOrient, encodeOrient, paletteIndex } from '../src/core/grid';
 import { applyEdits } from '../src/core/edits';
 import { chunkCount, readSbs, writeSbs } from '../src/core/sbs';
+import { validateFilePath } from '../src/core/all-files';
+import { buildMemoryFileSourceFromZip, parseRemoteManifest } from '../src/core/remote-gamesets';
+import { resolveMobAsset } from '../src/core/mobs';
+import { parseProfile } from '../src/core/profiles';
+import {
+  buildWorkspaceFiles,
+  buildWorkspaceZip,
+  createBlankWorkspace,
+  importWorkspaceFromFiles,
+  writeWorkspaceFilesToDirectory,
+  type DirectoryWritable,
+} from '../src/core/studio-workspace';
 
 describe('Core & Schema Regressions — SBS, NBT, Grid & Edits', () => {
   it('rejects NBT strings exceeding 65535 UTF-8 bytes instead of silently wrapping u16 length', () => {
@@ -156,5 +169,152 @@ describe('Core & Schema Regressions — SBS, NBT, Grid & Edits', () => {
     const erased = applyEdits(placed, [{ type: 'erase', pos: beamOtherPos! }], sizeOf);
     expect(countBlocks(erased)).toBe(1);
     expect(erased.offsets.size).toBe(0);
+  });
+});
+
+describe('Core & Schema Regressions — Workspace, Loose JSON, Path Safety & Mobs', () => {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  it('handles non-object JSON roots (null, arrays, primitives) and non-string texture refs in importWorkspaceFromFiles without crashing', () => {
+    const ws = importWorkspaceFromFiles({
+      'config.json': enc.encode('null'),
+      'Blocks/Custom/bad_tex/bad_tex.json': enc.encode(JSON.stringify({
+        ID: 'bad_tex',
+        Name: 'Bad Tex',
+        Textures: { Active: { All: 12345 }, Inactive: ['not_a_map'] },
+        FrontDirection: { x: 'nan', y: 1, z: 0 },
+        Sounds: ['not_an_object'],
+      })),
+      'Player/spawn_parameters.json': enc.encode('42'),
+      'GameModes/game_modes.json': enc.encode('"not_array"'),
+      'Items/order.json': enc.encode('{"not":"array"}'),
+      'Items/Materials/null_item.json': enc.encode('null'),
+    });
+
+    expect(ws.modId).toBe('imported_mod');
+    expect(ws.projects.length).toBe(1);
+    expect(ws.projects[0]!.meta.frontDirection).toEqual({ x: 0, y: 1, z: 0 });
+    expect(ws.player).toBeUndefined();
+    expect(ws.gameModes).toBeUndefined();
+    expect(ws.itemOrder).toBeUndefined();
+
+    const out = buildWorkspaceFiles(ws);
+    const cfgOut = JSON.parse(dec.decode(out['config.json']!)) as Record<string, unknown>;
+    expect(cfgOut['0']).toBeUndefined();
+    expect(cfgOut.ModId).toBe('imported_mod');
+  });
+
+  it('excludes install-root Resources/ files (including Resources/Sounds/, lowercase resources/, and backslash/slash variants) from exported mod files', () => {
+    const ws = importWorkspaceFromFiles({
+      'config.json': enc.encode(JSON.stringify({ ModId: 'clean_mod', ModName: 'Clean Mod' })),
+      'Resources/Sounds/ui_click.ogg': new Uint8Array([1, 2, 3]),
+      'Sounds/custom_hum.ogg': new Uint8Array([4, 5, 6]),
+      'resources/Editor/extra_note.txt': enc.encode('install note'),
+      'Resources/Models/Mobs/parasite.obj': enc.encode('v 0 0 0\n'),
+    });
+    const mobMap = ws.mobAssets instanceof Map ? ws.mobAssets : new Map<string, Uint8Array>();
+    mobMap.set('\\Resources\\Textures\\Mobs\\parasite.png', new Uint8Array([9, 9]));
+    mobMap.set('/Resources/Models/Mobs/other.obj', new Uint8Array([8, 8]));
+    ws.mobAssets = mobMap;
+
+    const exported = buildWorkspaceFiles(ws);
+    const keys = Object.keys(exported);
+    expect(keys).toContain('Sounds/custom_hum.ogg');
+    expect(keys.some((k) => /(^|\/)resources\//i.test(k))).toBe(false);
+  });
+
+  it('prevents zip-slip and path traversal across buildWorkspaceZip, buildWorkspaceFiles, writeWorkspaceFilesToDirectory, validateFilePath, and remote-gamesets', async () => {
+    // 1. validateFilePath control characters & trailing dot segments
+    expect(validateFilePath('Blocks/foo\nbar.json').valid).toBe(false);
+    expect(validateFilePath('Blocks/foo\x1fbar.json').valid).toBe(false);
+    expect(validateFilePath('Blocks/trailing./bar.json').valid).toBe(false);
+
+    // 2. buildWorkspaceZip with ".." modName / modId
+    const ws = createBlankWorkspace();
+    ws.modName = '..';
+    ws.modId = '../escape';
+    ws.extraFiles = new Map([
+      ['../../etc/passwd', enc.encode('nope')],
+      ['Notes/readme.txt', enc.encode('ok')],
+    ]);
+    ws.soundFiles = new Map([['Sounds/../../leak.ogg', new Uint8Array([1, 2])]]);
+    const zipEntries = Object.keys(unzipSync(buildWorkspaceZip(ws)));
+    expect(zipEntries.length).toBeGreaterThan(0);
+    for (const entry of zipEntries) {
+      expect(entry.split('/').includes('..')).toBe(false);
+      expect(entry.startsWith('/')).toBe(false);
+    }
+    expect(zipEntries.some((e) => e.endsWith('/Notes/readme.txt'))).toBe(true);
+
+    // 3. writeWorkspaceFilesToDirectory direct call guard
+    const mockDir: DirectoryWritable = {
+      name: 'root',
+      async getDirectoryHandle(name) {
+        return { ...mockDir, name };
+      },
+      async getFileHandle() {
+        return {
+          async createWritable() {
+            return { async write() {}, async close() {} };
+          },
+        };
+      },
+    };
+    await expect(
+      writeWorkspaceFilesToDirectory(mockDir, { '../outside.json': enc.encode('{}') }),
+    ).rejects.toThrow(/unsafe|invalid|traversal/i);
+
+    // 4. remote-gamesets manifest NaN / negative pack counts & zip-slip archive entries
+    expect(
+      parseRemoteManifest({
+        schemaVersion: 1,
+        latest: '0.1.5.1',
+        versions: [
+          {
+            version: '0.1.5.1',
+            defaultPack: { path: 'packs/default.zip', sha256: 'abc', bytes: Number.NaN, files: 10 },
+          },
+          {
+            version: '0.1.6',
+            defaultPack: { path: 'packs/neg.zip', sha256: 'def', bytes: -5, files: Number.POSITIVE_INFINITY },
+          },
+        ],
+      }),
+    ).toBeNull();
+
+    const maliciousZip = zipSync({
+      '../escaped.json': enc.encode('{}'),
+      'Mods/GameSets/Default/../../outside.txt': enc.encode('bad'),
+      'Mods/GameSets/Default/config.json': enc.encode('{"ModId":"default"}'),
+    });
+    const unpacked = buildMemoryFileSourceFromZip(maliciousZip);
+    expect(unpacked.src.list()).toEqual(['config.json']);
+  });
+
+  it('keeps .obj geometry and .png texture stems isolated in resolveMobAsset and rejects directory-only refs', () => {
+    const objBytes = enc.encode('v 0 0 0\n');
+    const pngBytes = new Uint8Array([137, 80, 78, 71]);
+    const onlyObj = new Map<string, Uint8Array>([['Resources/Models/Mobs/mineral_parasite.obj', objBytes]]);
+    expect(resolveMobAsset(onlyObj, 'Resources/Textures/Mobs/mineral_parasite.png')).toBeUndefined();
+    expect(resolveMobAsset(onlyObj, 'Resources/Models/Mobs/mineral_parasite.obj')).toBe(objBytes);
+    expect(resolveMobAsset(onlyObj, 'Resources/Models/Mobs/')).toBeUndefined();
+
+    const both = new Map<string, Uint8Array>([
+      ['Resources/Models/Mobs/mineral_parasite.obj', objBytes],
+      ['Resources/Textures/Mobs/mineral_parasite.png', pngBytes],
+    ]);
+    expect(resolveMobAsset(both, 'mineral_parasite.png')).toBe(pngBytes);
+    expect(resolveMobAsset(both, 'mineral_parasite.obj')).toBe(objBytes);
+  });
+
+  it('validates root object and preserves default pool arrays when parseProfile receives null or partial pools', () => {
+    expect(() => parseProfile('null')).toThrow(/object/i);
+    expect(() => parseProfile('[1, 2, 3]')).toThrow(/object/i);
+
+    const partial = parseProfile(JSON.stringify({ pools: { solid: { categories: ['MetalBlocks'] } } }));
+    expect(partial.pools.solid.categories).toEqual(['MetalBlocks']);
+    expect(partial.pools.solid.exclude).toEqual([]);
+    expect(partial.pools.glass.categories).toEqual(['Windows']);
   });
 });

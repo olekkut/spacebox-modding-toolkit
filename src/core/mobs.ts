@@ -87,17 +87,29 @@ export function resolveMobAsset(assets: Map<string, Uint8Array>, ref: string | u
   if (!ref) return undefined;
   const norm = (v: string) => v.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   const stripExt = (v: string) => v.replace(/\.(obj|png|jpe?g)$/i, '');
+  const extFamily = (v: string): 'mesh' | 'image' | '' => {
+    if (/\.obj$/i.test(v)) return 'mesh';
+    if (/\.(png|jpe?g)$/i.test(v)) return 'image';
+    return '';
+  };
   const want = norm(ref);
+  if (!want || want.endsWith('/')) return undefined;
   const wantBase = want.split('/').pop()!;
   const wantStem = stripExt(wantBase);
+  if (!wantStem) return undefined;
+  const wantFam = extFamily(wantBase);
   let byBase: Uint8Array | undefined;
   let byStem: Uint8Array | undefined;
   for (const [k, v] of assets) {
     const key = norm(k);
+    if (!key || key.endsWith('/')) continue;
     if (key === want || key.endsWith(`/${want}`) || want.endsWith(`/${key}`)) return v;
     const keyBase = key.split('/').pop()!;
     if (!byBase && keyBase === wantBase) byBase = v;
-    if (!byStem && stripExt(keyBase) === wantStem) byStem = v;
+    if (!byStem && stripExt(keyBase) === wantStem) {
+      const keyFam = extFamily(keyBase);
+      if (!wantFam || !keyFam || wantFam === keyFam) byStem = v;
+    }
   }
   return byBase ?? byStem;
 }

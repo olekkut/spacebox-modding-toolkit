@@ -82,6 +82,9 @@ export function validateFilePath(filePath: string): { valid: boolean; error?: st
   if (filePath.includes('\0') || /[\x00]/.test(filePath)) {
     return { valid: false, error: 'Path cannot contain null bytes' };
   }
+  if (/[\x01-\x1f\x7f]/.test(filePath)) {
+    return { valid: false, error: 'Path cannot contain control characters' };
+  }
   if (/^[a-zA-Z]:/.test(filePath)) {
     return { valid: false, error: 'Path cannot contain Windows drive letters' };
   }
@@ -98,7 +101,7 @@ export function validateFilePath(filePath: string): { valid: boolean; error?: st
         decoded.includes('..') ||
         decoded.includes('/') ||
         decoded.includes('\\') ||
-        decoded.includes('\0') ||
+        /[\x00-\x1f\x7f]/.test(decoded) ||
         decoded.includes(':')
       ) {
         return { valid: false, error: 'Path cannot contain percent-encoded traversals or separators' };
@@ -118,6 +121,9 @@ export function validateFilePath(filePath: string): { valid: boolean; error?: st
   const segments = clean.split('/');
   if (segments.some((seg) => seg === '..' || seg === '.' || seg.startsWith('.'))) {
     return { valid: false, error: 'Path cannot contain directory traversal segments (.. or .)' };
+  }
+  if (segments.some((seg) => seg.endsWith('.') || seg.endsWith(' '))) {
+    return { valid: false, error: 'Path segments cannot end with dots or spaces' };
   }
   const dosDeviceRegex = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
   if (segments.some((seg) => dosDeviceRegex.test(seg))) {

@@ -39,13 +39,54 @@ export function serializeProfile(p: MappingProfile): string { return JSON.string
 
 /** Parses and validates a profile saved as JSON; missing fields fall back to the ship profile. */
 export function parseProfile(text: string): MappingProfile {
-  const raw = JSON.parse(text) as Partial<MappingProfile>;
+  const parsed: unknown = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid mapping profile: root must be a JSON object');
+  }
+  const raw = parsed as Partial<MappingProfile> & Record<string, unknown>;
   const base = cloneProfile(SHIP_PROFILE);
+  const mergePool = (
+    fallback: MappingProfile['pools']['solid'],
+    candidate: unknown,
+  ): MappingProfile['pools']['solid'] => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return fallback;
+    const c = candidate as Record<string, unknown>;
+    return {
+      categories: Array.isArray(c.categories)
+        ? c.categories.filter((x): x is string => typeof x === 'string')
+        : fallback.categories,
+      exclude: Array.isArray(c.exclude)
+        ? c.exclude.filter((x): x is string => typeof x === 'string')
+        : fallback.exclude,
+    };
+  };
+  const rawPools = raw.pools && typeof raw.pools === 'object' && !Array.isArray(raw.pools)
+    ? (raw.pools as Record<string, unknown>)
+    : {};
+  const rawShapes = raw.shapes && typeof raw.shapes === 'object' && !Array.isArray(raw.shapes)
+    ? raw.shapes
+    : {};
+  const rawHollow = raw.hollow && typeof raw.hollow === 'object' && !Array.isArray(raw.hollow)
+    ? (raw.hollow as Record<string, unknown>)
+    : {};
   return {
-    ...base, ...raw,
-    pools: { ...base.pools, ...raw.pools },
-    shapes: { ...base.shapes, ...raw.shapes },
+    ...base,
+    ...raw,
+    name: typeof raw.name === 'string' ? raw.name : base.name,
+    description: typeof raw.description === 'string' ? raw.description : base.description,
+    pools: {
+      solid: mergePool(base.pools.solid, rawPools.solid),
+      glass: mergePool(base.pools.glass, rawPools.glass),
+      light: mergePool(base.pools.light, rawPools.light),
+    },
+    shapes: { ...base.shapes, ...rawShapes },
     rules: Array.isArray(raw.rules) ? raw.rules.filter((r) => typeof r?.match === 'string' && typeof r?.target === 'string') : [],
-    hollow: { ...base.hollow, ...raw.hollow },
+    hollow: {
+      enabled: typeof rawHollow.enabled === 'boolean' ? rawHollow.enabled : base.hollow.enabled,
+      thickness: typeof rawHollow.thickness === 'number' && Number.isFinite(rawHollow.thickness)
+        ? rawHollow.thickness
+        : base.hollow.thickness,
+    },
+    flipZ: typeof raw.flipZ === 'boolean' ? raw.flipZ : base.flipZ,
   };
 }

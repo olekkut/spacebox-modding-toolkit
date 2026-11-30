@@ -29,15 +29,19 @@ export interface RemoteGameSetManifest {
 }
 
 function isValidPack(v: unknown): v is RemotePackInfo {
-  if (!v || typeof v !== 'object') return false;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const r = v as Record<string, unknown>;
+  if (typeof r.path !== 'string' || r.path.length === 0 || /[\x00-\x1f\x7f:]/.test(r.path)) return false;
+  const segs = r.path.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (segs.length === 0 || segs.some((s) => s === '.' || s === '..')) return false;
   return (
-    typeof r.path === 'string' &&
-    r.path.length > 0 &&
-    !r.path.includes('..') &&
     typeof r.sha256 === 'string' &&
     typeof r.bytes === 'number' &&
-    typeof r.files === 'number'
+    Number.isFinite(r.bytes) &&
+    r.bytes >= 0 &&
+    typeof r.files === 'number' &&
+    Number.isFinite(r.files) &&
+    r.files >= 0
   );
 }
 
@@ -115,7 +119,9 @@ export function buildMemoryFileSourceFromZip(zipBytes: Uint8Array): {
   for (const [origKey, bytes] of Object.entries(raw)) {
     if (!bytes || bytes.byteLength === 0) continue;
     const norm = origKey.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (norm.endsWith('/')) continue;
+    if (!norm || norm.endsWith('/') || /[\x00-\x1f\x7f:]/.test(norm)) continue;
+    const segs = norm.split('/');
+    if (segs.some((s) => !s || s === '.' || s === '..')) continue;
 
     if (defaultPrefixRe.test(norm)) {
       const rel = norm.replace(defaultPrefixRe, '');

@@ -369,10 +369,51 @@ const SPACEBOX_TOP_DIRS = new Set([
   'Mobs', 'Generation', 'Recipes', 'Crafting', 'Tutorials', 'Sounds', 'GameModes',
 ]);
 
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function toStringFaceMap(raw: unknown): Record<string, string> {
+  if (typeof raw === 'string') return { All: raw };
+  if (!isPlainRecord(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
+
+function sanitizeWorkspacePath(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const norm = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm || norm.endsWith('/') || /[\x00-\x1f\x7f:]/.test(norm)) return null;
+  const segs = norm.split('/');
+  if (segs.some((s) => !s || s === '.' || s === '..')) return null;
+  return norm;
+}
+
+function sanitizeWorkspaceSegment(raw: string, fallback: string): string {
+  const cleaned = String(raw ?? '')
+    .replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '_')
+    .trim()
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  return cleaned;
+}
+
+function isExternalResourcePath(raw: string): boolean {
+  const norm = raw.replace(/\\/g, '/').replace(/^\/+/, '');
+  return /^resources(\/|$)/i.test(norm);
+}
+
 /** Imports an unpacked Spacebox Extension/GameSet folder (for example Mods/Extensions/olekkut's MechWorks or Mods/GameSets/Default). */
 export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): StudioWorkspace {
   const files: Record<string, Uint8Array> = {};
-  for (const [k, v] of Object.entries(rawFiles)) files[k.replace(/\\/g, '/').replace(/^\/+/, '')] = v;
+  for (const [k, v] of Object.entries(rawFiles)) {
+    const cleanKey = sanitizeWorkspacePath(k);
+    if (cleanKey) files[cleanKey] = v;
+  }
 
   // Find root prefix if user picked a parent folder containing config.json or common top-level directory
   let rootPrefix = '';
@@ -414,7 +455,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
 
   let cfg: Record<string, unknown> = {};
   if (byRel['config.json']) {
-    try { cfg = parseLooseJson(dec.decode(byRel['config.json'])) as Record<string, unknown>; } catch { cfg = {}; }
+    try {
+      const parsed = parseLooseJson(dec.decode(byRel['config.json']));
+      if (isPlainRecord(parsed)) cfg = parsed;
+    } catch { cfg = {}; }
   }
   const modId = String(cfg.ModId ?? cfg.Id ?? 'imported_mod').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'imported_mod';
   const modName = String(cfg.ModName ?? cfg.Name ?? modId);
@@ -460,8 +504,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     }
   }
 
-  const resolveTexName = (raw: string): string => {
-    if (!raw) return '';
+  const resolveTexName = (raw: unknown): string => {
+    if (typeof raw !== 'string' || !raw) return '';
     const norm = raw.replace(/\\/g, '/');
     const stem = (norm.includes('/') ? norm.slice(norm.lastIndexOf('/') + 1) : norm).replace(/\.png$/i, '');
     return stem;
@@ -491,17 +535,15 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     const modelRaw = rawModelStr.includes('/') ? rawModelStr.slice(rawModelStr.lastIndexOf('/') + 1) : rawModelStr;
     const isPatch = p.startsWith('Blocks/Patches/');
 
-    const texturesObj = (j.Textures as Record<string, unknown> | undefined) ?? {};
+    const texturesObj = isPlainRecord(j.Textures) ? j.Textures : {};
     const activeRaw = texturesObj.Active;
     const inactiveRaw = texturesObj.Inactive;
+    const activeParsed = toStringFaceMap(activeRaw);
     const activeMap: Record<string, string> =
-      typeof activeRaw === 'string'
-        ? { All: activeRaw }
-        : (activeRaw as Record<string, string> | undefined) ?? (typeof j.Texture === 'string' ? { All: j.Texture } : {});
-    const inactiveMap: Record<string, string> =
-      typeof inactiveRaw === 'string'
-        ? { All: inactiveRaw }
-        : (inactiveRaw as Record<string, string> | undefined) ?? {};
+      Object.keys(activeParsed).length > 0
+        ? activeParsed
+        : (typeof j.Texture === 'string' ? { All: j.Texture } : {});
+    const inactiveMap: Record<string, string> = toStringFaceMap(inactiveRaw);
 
     const texActiveName = resolveTexName(activeMap.All ?? activeMap.Forward ?? activeMap.Up ?? Object.values(activeMap)[0] ?? '');
     const objText = objByBase.get(rawModelStr) ?? objByBase.get(modelRaw);
@@ -668,13 +710,17 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       if (isMech) uvRegions = MECHWORKS_UV_TILES.map((t, i) => ({ elementId: `atlas_${i}`, label: t.label, uv: t.uv }));
     }
 
-    const fd = j.FrontDirection as { x?: number; y?: number; z?: number } | undefined;
+    const fd = isPlainRecord(j.FrontDirection) ? j.FrontDirection : undefined;
+    const finiteOr = (v: unknown, fallback: number): number => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
     const rawDesc = String(j.Description ?? 'Imported block from Spacebox Extension.').replace(/\d+/g, '').slice(0, 72);
     const inferredCategory =
       parts.length >= 3 && parts[1] !== 'Patches' && parts[1] !== 'Custom'
         ? parts[1]!.toLowerCase()
         : 'machines';
-    const soundsObj = j.Sounds as { Place?: string; [k: string]: unknown } | undefined;
+    const soundsObj = isPlainRecord(j.Sounds) ? j.Sounds : undefined;
     projects.push({
       meta: {
         modId,
@@ -691,8 +737,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         powerToDrill: clamp(Number(j.PowerToDrill ?? 2) || 0, 0, 255),
         efficiency: typeof j.Efficiency === 'number' && j.Efficiency > 0 ? j.Efficiency : 1,
         isTransparent: j.IsTransparent === true || !!objText,
-        frontDirection: { x: Number(fd?.x ?? 0), y: Number(fd?.y ?? 0), z: Number(fd?.z ?? 1) },
-        sound: typeof j.Sound === 'string' ? j.Sound : (soundsObj?.Place ?? 'placeMetal'),
+        frontDirection: { x: finiteOr(fd?.x, 0), y: finiteOr(fd?.y, 0), z: finiteOr(fd?.z, 1) },
+        sound: typeof j.Sound === 'string' ? j.Sound : (typeof soundsObj?.Place === 'string' ? soundsObj.Place : 'placeMetal'),
         makes: 1,
         ingredients: [{ item: 'iron_panels', qty: 4 }],
         isPatch,
@@ -700,26 +746,26 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         modelName: modelRaw || blockId,
         ...(objText ? { modelObj: objText } : {}),
         texName: texActiveName || `${blockId}Tex`,
-        ...(j.Textures && typeof j.Textures === 'object' ? { textures: j.Textures as Record<string, unknown> } : {}),
-        ...(j.Size && typeof j.Size === 'object' ? { size: j.Size as { x: number; y: number; z: number } } : {}),
+        ...(isPlainRecord(j.Textures) ? { textures: j.Textures } : {}),
+        ...(isPlainRecord(j.Size) ? { size: j.Size as { x: number; y: number; z: number } } : {}),
         ...(typeof j.Rotation === 'string' ? { rotation: j.Rotation } : {}),
         ...(typeof j.ThrusterForce === 'number' ? { thrusterForce: j.ThrusterForce } : {}),
-        ...(j.Torques && typeof j.Torques === 'object' ? { torques: j.Torques as { x: number; y: number; z: number } } : {}),
-        ...(j.Cannon && typeof j.Cannon === 'object' ? { cannon: j.Cannon as Record<string, unknown> } : {}),
-        ...(j.Explosive && typeof j.Explosive === 'object' ? { explosive: j.Explosive as Record<string, unknown> } : {}),
-        ...(j.Generator && typeof j.Generator === 'object' ? { generator: j.Generator as Record<string, unknown> } : {}),
+        ...(isPlainRecord(j.Torques) ? { torques: j.Torques as { x: number; y: number; z: number } } : {}),
+        ...(isPlainRecord(j.Cannon) ? { cannon: j.Cannon } : {}),
+        ...(isPlainRecord(j.Explosive) ? { explosive: j.Explosive } : {}),
+        ...(isPlainRecord(j.Generator) ? { generator: j.Generator } : {}),
         ...(sizeBaked ? { sizeBaked: true } : {}),
         ...(typeof j.Type === 'string' ? { rawType: j.Type } : {}),
         ...(typeof j.TextureFit === 'boolean' ? { textureFit: j.TextureFit } : {}),
         ...(typeof j.CellPixels === 'number' ? { cellPixels: j.CellPixels } : {}),
-        ...(j.Frame && typeof j.Frame === 'object' ? { frame: j.Frame as Record<string, unknown> } : {}),
-        ...(j.Sign && typeof j.Sign === 'object' ? { sign: j.Sign as Record<string, unknown> } : {}),
-        ...(j.Door && typeof j.Door === 'object' ? { door: j.Door as Record<string, unknown> } : {}),
+        ...(isPlainRecord(j.Frame) ? { frame: j.Frame } : {}),
+        ...(isPlainRecord(j.Sign) ? { sign: j.Sign } : {}),
+        ...(isPlainRecord(j.Door) ? { door: j.Door } : {}),
         ...(j.LightColor !== undefined ? { lightColor: j.LightColor } : {}),
-        ...(soundsObj && typeof soundsObj === 'object' ? { sounds: soundsObj as never } : {}),
+        ...(soundsObj ? { sounds: soundsObj } : {}),
         rawBlockJson: j,
-        ...(j.StorageSize && typeof j.StorageSize === 'object' ? { storageSize: j.StorageSize as { x: number; y: number } } : {}),
-        ...(j.Disassembler && typeof j.Disassembler === 'object' ? { disassembler: j.Disassembler as Record<string, unknown> } : {}),
+        ...(isPlainRecord(j.StorageSize) ? { storageSize: j.StorageSize as { x: number; y: number } } : {}),
+        ...(isPlainRecord(j.Disassembler) ? { disassembler: j.Disassembler } : {}),
         ...(typeof j.Drop === 'string' ? { drop: j.Drop } : {}),
         ...(typeof j.DropQuantity === 'number' ? { dropQuantity: j.DropQuantity } : {}),
       },
@@ -735,14 +781,18 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   let player: PlayerSpawnParameters | undefined;
   if (byRel['Player/spawn_parameters.json']) {
     try {
-      player = parseLooseJson(dec.decode(byRel['Player/spawn_parameters.json'])) as PlayerSpawnParameters;
+      const parsed = parseLooseJson(dec.decode(byRel['Player/spawn_parameters.json']));
+      if (isPlainRecord(parsed)) player = parsed as unknown as PlayerSpawnParameters;
     } catch {}
   }
 
   let gameModes: GameMode[] | undefined;
   if (byRel['GameModes/game_modes.json']) {
     try {
-      gameModes = parseLooseJson(dec.decode(byRel['GameModes/game_modes.json'])) as GameMode[];
+      const parsed = parseLooseJson(dec.decode(byRel['GameModes/game_modes.json']));
+      if (Array.isArray(parsed)) {
+        gameModes = parsed.filter((m): m is GameMode => isPlainRecord(m) as boolean);
+      }
     } catch {}
   }
 
@@ -753,8 +803,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   for (const [path, bytes] of Object.entries(byRel)) {
     if (path.startsWith('Items/') && path.endsWith('.json') && !path.endsWith('order.json')) {
       try {
-        const it = parseLooseJson(dec.decode(bytes)) as ItemJSON;
-        if (it && it.ID) items.push(it);
+        const it = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(it) && typeof it.ID === 'string' && it.ID.trim()) {
+          items.push(it as unknown as ItemJSON);
+        }
       } catch {}
     } else if ((path.startsWith('Items/') || path.startsWith('Resources/Textures/Items/')) && /\.png$/i.test(path)) {
       const filename = path.split('/').pop()?.replace(/\.png$/i, '');
@@ -793,7 +845,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   let itemOrder: string[] | undefined;
   if (byRel['Items/order.json']) {
     try {
-      itemOrder = parseLooseJson(dec.decode(byRel['Items/order.json'])) as string[];
+      const parsed = parseLooseJson(dec.decode(byRel['Items/order.json']));
+      if (Array.isArray(parsed)) {
+        itemOrder = parsed.filter((x): x is string => typeof x === 'string');
+      }
     } catch {}
   }
 
@@ -802,8 +857,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     if (path.startsWith('Projectiles/') && path.endsWith('.json')) {
       const id = path.slice('Projectiles/'.length).replace(/\.json$/i, '');
       try {
-        const pr = parseLooseJson(dec.decode(bytes)) as ProjectileJSON;
-        if (pr) projectiles[id] = pr;
+        const pr = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(pr)) projectiles[id] = pr as unknown as ProjectileJSON;
       } catch {}
     }
   }
@@ -814,11 +869,11 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     if (path.startsWith('Mobs/') && path.endsWith('.json')) {
       const id = path.slice('Mobs/'.length).replace(/\.json$/i, '');
       try {
-        const mb = parseLooseJson(dec.decode(bytes)) as MobJSON;
-        if (mb) mobs[id] = mb;
+        const mb = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(mb)) mobs[id] = mb as unknown as MobJSON;
       } catch {}
     } else if (
-      (path.startsWith('Mobs/') || path.startsWith('Resources/Models/Mobs/') || path.startsWith('Resources/Textures/Mobs/')) &&
+      (path.startsWith('Mobs/') || /^resources\/(models|textures)\/mobs\//i.test(path)) &&
       !path.endsWith('.json')
     ) {
       mobAssets.set(path, bytes);
@@ -830,10 +885,15 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   const disassemblyItems = new Map<string, DisassemblyItemJSON>();
   if (byRel['disassembly.json']) {
     try {
-      disassemblyConfig = parseLooseJson(dec.decode(byRel['disassembly.json'])) as DisassemblyConfig;
-      if (disassemblyConfig?.Items && Array.isArray(disassemblyConfig.Items)) {
-        for (const it of disassemblyConfig.Items) {
-          if (it && it.Item) disassemblyItems.set(it.Item, it);
+      const parsed = parseLooseJson(dec.decode(byRel['disassembly.json']));
+      if (isPlainRecord(parsed)) {
+        disassemblyConfig = parsed as unknown as DisassemblyConfig;
+        if (Array.isArray(disassemblyConfig.Items)) {
+          for (const it of disassemblyConfig.Items) {
+            if (isPlainRecord(it) && typeof it.Item === 'string' && it.Item) {
+              disassemblyItems.set(it.Item, it as unknown as DisassemblyItemJSON);
+            }
+          }
         }
       }
     } catch {}
@@ -848,11 +908,11 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     if (path.startsWith('Recipes/') && path.endsWith('.json')) {
       const filename = path.slice('Recipes/'.length).replace(/\.json$/i, '');
       try {
-        const parsed = parseLooseJson(dec.decode(bytes)) as Record<string, unknown>;
-        if (parsed && Array.isArray(parsed.Recipes)) {
+        const parsed = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(parsed) && Array.isArray(parsed.Recipes)) {
           const type = String(parsed.Type || filename);
           machineRecipes.set(type, parsed as unknown as MachineRecipeCatalog);
-        } else if (parsed && (parsed.Product || parsed.Ingredients)) {
+        } else if (isPlainRecord(parsed) && (parsed.Product || parsed.Ingredients)) {
           blueprints.set(filename, parsed as unknown as BlueprintJSON);
         }
       } catch {}
@@ -862,12 +922,13 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       (path.startsWith('Crafting/') && lower.endsWith('.json') && !lower.endsWith('categories.json'))
     ) {
       try {
-        const bp = parseLooseJson(dec.decode(bytes)) as BlueprintJSON;
-        if (bp && (bp.Product || bp.Ingredients)) {
+        const rawBp = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(rawBp) && (rawBp.Product || rawBp.Ingredients)) {
+          const bp = rawBp as unknown as BlueprintJSON;
           const folderParts = path.split('/');
           const parentFolder = folderParts[folderParts.length - 2];
           const fileBase = folderParts[folderParts.length - 1]!.replace(/\.json$/i, '');
-          const id = bp.Product?.Item || (fileBase !== 'blueprint' ? fileBase : parentFolder) || 'blueprint';
+          const id = (isPlainRecord(rawBp.Product) && typeof rawBp.Product.Item === 'string' ? rawBp.Product.Item : '') || (fileBase !== 'blueprint' ? fileBase : parentFolder) || 'blueprint';
           if (id) blueprints.set(id, bp);
         }
       } catch {}
@@ -879,7 +940,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   const catBytes = byRel['Crafting/categories.json'] ?? byRel['categories.json'];
   if (catBytes) {
     try {
-      categories = parseLooseJson(dec.decode(catBytes)) as CraftingCategories;
+      const parsed = parseLooseJson(dec.decode(catBytes));
+      if (isPlainRecord(parsed) || Array.isArray(parsed)) {
+        categories = parsed as unknown as CraftingCategories;
+      }
     } catch {}
   }
 
@@ -901,8 +965,11 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     if (path.startsWith('Tutorials/') && path.endsWith('.json')) {
       const id = path.slice('Tutorials/'.length).replace(/\.json$/i, '');
       try {
-        const tut = parseLooseJson(dec.decode(bytes)) as TutorialJSON;
-        if (tut) tutorials.set(tut.Id || id, tut);
+        const rawTut = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(rawTut)) {
+          const tut = rawTut as unknown as TutorialJSON;
+          tutorials.set(typeof tut.Id === 'string' && tut.Id ? tut.Id : id, tut);
+        }
       } catch {}
     }
   }
@@ -915,18 +982,25 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     if (path.startsWith('Generation/Asteroids/') && path.endsWith('.json')) {
       const id = path.slice('Generation/Asteroids/'.length).replace(/\.json$/i, '');
       try {
-        const ast = parseLooseJson(dec.decode(bytes)) as AsteroidConfig;
-        if (ast) asteroids.set(ast.Id || id, ast);
+        const rawAst = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(rawAst)) {
+          const ast = rawAst as unknown as AsteroidConfig;
+          asteroids.set(typeof ast.Id === 'string' && ast.Id ? ast.Id : id, ast);
+        }
       } catch {}
     } else if (path.startsWith('Generation/Biomes/') && path.endsWith('.json')) {
       const id = path.slice('Generation/Biomes/'.length).replace(/\.json$/i, '');
       try {
-        const b = parseLooseJson(dec.decode(bytes)) as BiomeConfig;
-        if (b) biomes.set(b.Id || id, b);
+        const rawBiome = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(rawBiome)) {
+          const b = rawBiome as unknown as BiomeConfig;
+          biomes.set(typeof b.Id === 'string' && b.Id ? b.Id : id, b);
+        }
       } catch {}
     } else if (path.toLowerCase() === 'generation/generator.json') {
       try {
-        generatorSettings = parseLooseJson(dec.decode(bytes)) as GeneratorSettings;
+        const rawGen = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(rawGen)) generatorSettings = rawGen as unknown as GeneratorSettings;
       } catch {}
     }
   }
@@ -934,7 +1008,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   // Deserialization: Sounds (Sounds/**/*.{ogg,wav,mp3} or Resources/Sounds/**/*.{ogg,wav,mp3})
   const soundFiles = new Map<string, Uint8Array>();
   for (const [path, bytes] of Object.entries(byRel)) {
-    if ((path.startsWith('Sounds/') || path.startsWith('Resources/Sounds/')) && /\.(ogg|wav|mp3)$/i.test(path)) {
+    if ((path.startsWith('Sounds/') || /^resources\/sounds\//i.test(path)) && /\.(ogg|wav|mp3)$/i.test(path)) {
       soundFiles.set(path, bytes);
     }
   }
@@ -953,8 +1027,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       !path.startsWith('Generation/') &&
       !path.startsWith('Sounds/') &&
       !path.startsWith('Models/Blocks/') &&
-      // Install-level resources (mob models, help file) are read for preview/help but are not part of the GameSet.
-      !path.startsWith('Resources/') &&
+      // Install-level resources (mob models, help file, sounds) are read for preview/help but are not part of the GameSet.
+      !isExternalResourcePath(path) &&
       path !== 'config.json' &&
       path !== 'icon.png' &&
       path !== 'disassembly.json' &&
@@ -1007,6 +1081,11 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
 /** Compiles an entire multi-block Workspace (patches and/or custom blocks) into Spacebox Extension files. */
 export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
+  const putSafeFile = (rawPath: string, data: Uint8Array): void => {
+    if (isExternalResourcePath(rawPath)) return;
+    const clean = sanitizeWorkspacePath(rawPath);
+    if (clean) files[clean] = data;
+  };
   const cfgPayload: Record<string, unknown> = {
     ModId: ws.modId,
     ModName: ws.modName,
@@ -1016,7 +1095,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
     Extends: ws.extendsMod || 'default',
     Includes: [],
     ItemsOnStart: [],
-    ...(ws.config ?? {}),
+    ...(isPlainRecord(ws.config) ? ws.config : {}),
   };
   cfgPayload.ModId = ws.modId;
   cfgPayload.ModName = ws.modName;
@@ -1121,7 +1200,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
   for (const item of itemList) {
     if (item && item.ID) {
       const cat = item.Category || 'Materials';
-      files[`Items/${cat}/${item.ID}/${item.ID}.json`] = jsonBytes(item);
+      putSafeFile(`Items/${cat}/${item.ID}/${item.ID}.json`, jsonBytes(item));
     }
   }
   if (ws.itemOrder && ws.itemOrder.length > 0) {
@@ -1137,7 +1216,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       if (bytes && bytes.length > 0) {
         const matched = itemList.find((it) => it.ID === id);
         const cat = matched?.Category || 'Materials';
-        files[`Items/${cat}/${id}/${id}.png`] = bytes;
+        putSafeFile(`Items/${cat}/${id}/${id}.png`, bytes);
       }
     }
   }
@@ -1150,7 +1229,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
     : [];
   for (const [id, proj] of projEntries) {
     if (id && proj) {
-      files[`Projectiles/${id}.json`] = jsonBytes(proj);
+      putSafeFile(`Projectiles/${id}.json`, jsonBytes(proj));
     }
   }
 
@@ -1162,7 +1241,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
     : [];
   for (const [id, mob] of mobEntries) {
     if (id && mob) {
-      files[`Mobs/${id}.json`] = jsonBytes(mob);
+      putSafeFile(`Mobs/${id}.json`, jsonBytes(mob));
     }
   }
   if (ws.mobAssets) {
@@ -1170,8 +1249,9 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       ? Array.from(ws.mobAssets.entries())
       : Object.entries(ws.mobAssets);
     for (const [relPath, bytes] of mobAssetEntries) {
-      if (bytes && bytes.length > 0 && !/^Resources\//i.test(relPath)) {
-        files[relPath.startsWith('Mobs/') ? relPath : `Mobs/${relPath}`] = bytes;
+      if (bytes && bytes.length > 0 && !isExternalResourcePath(relPath)) {
+        const clean = sanitizeWorkspacePath(relPath);
+        if (clean) putSafeFile(clean.startsWith('Mobs/') ? clean : `Mobs/${clean}`, bytes);
       }
     }
   }
@@ -1184,7 +1264,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
     files['disassembly.json'] = jsonBytes({
       DefaultReturnPercent: ws.disassemblyConfig?.DefaultReturnPercent ?? 50,
       DefaultDurationSec: ws.disassemblyConfig?.DefaultDurationSec ?? 10,
-      ...(ws.disassemblyConfig ?? {}),
+      ...(isPlainRecord(ws.disassemblyConfig) ? ws.disassemblyConfig : {}),
       Items: items,
     });
   }
@@ -1196,7 +1276,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       : Object.entries(ws.machineRecipes);
     for (const [type, catalog] of mrEntries) {
       if (type && catalog) {
-        files[`Recipes/${type}.json`] = jsonBytes(catalog);
+        putSafeFile(`Recipes/${type}.json`, jsonBytes(catalog));
       }
     }
   }
@@ -1217,9 +1297,9 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
         const item = itemList.find((it) => it.ID === id);
         if (item) {
           const cat = item.Category || 'Materials';
-          files[`Items/${cat}/${id}/blueprint.json`] = jsonBytes(bp);
+          putSafeFile(`Items/${cat}/${id}/blueprint.json`, jsonBytes(bp));
         } else {
-          files[`Crafting/${id}.json`] = jsonBytes(bp);
+          putSafeFile(`Crafting/${id}.json`, jsonBytes(bp));
         }
       }
     }
@@ -1232,7 +1312,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       : Object.entries(ws.lootTables);
     for (const [id, table] of ltEntries) {
       if (id && table) {
-        files[`Generation/Loot/${id}.json`] = jsonBytes(table);
+        putSafeFile(`Generation/Loot/${id}.json`, jsonBytes(table));
       }
     }
   }
@@ -1244,7 +1324,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       : Object.entries(ws.tutorials);
     for (const [id, tut] of tutEntries) {
       if (id && tut) {
-        files[`Tutorials/${id}.json`] = jsonBytes(tut);
+        putSafeFile(`Tutorials/${id}.json`, jsonBytes(tut));
       }
     }
   }
@@ -1256,7 +1336,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       : Object.entries(ws.asteroids);
     for (const [id, ast] of astEntries) {
       if (id && ast) {
-        files[`Generation/Asteroids/${id}.json`] = jsonBytes(ast);
+        putSafeFile(`Generation/Asteroids/${id}.json`, jsonBytes(ast));
       }
     }
   }
@@ -1268,7 +1348,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       : Object.entries(ws.biomes);
     for (const [id, biome] of biomeEntries) {
       if (id && biome) {
-        files[`Generation/Biomes/${id}.json`] = jsonBytes(biome);
+        putSafeFile(`Generation/Biomes/${id}.json`, jsonBytes(biome));
       }
     }
   }
@@ -1284,9 +1364,9 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       ? Array.from(ws.soundFiles.entries())
       : Object.entries(ws.soundFiles);
     for (const [path, bytes] of soundEntries) {
-      if (bytes && bytes.length > 0) {
-        const norm = path.startsWith('Sounds/') ? path : `Sounds/${path}`;
-        files[norm] = bytes;
+      if (bytes && bytes.length > 0 && !isExternalResourcePath(path)) {
+        const clean = sanitizeWorkspacePath(path);
+        if (clean) putSafeFile(clean.startsWith('Sounds/') ? clean : `Sounds/${clean}`, bytes);
       }
     }
   }
@@ -1298,8 +1378,9 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       ? Array.from(extra.entries())
       : Object.entries(extra);
     for (const [path, bytes] of extraEntries) {
-      if (!files[path] && bytes && bytes.length > 0) {
-        files[path] = bytes;
+      if (bytes && bytes.length > 0 && !isExternalResourcePath(path)) {
+        const clean = sanitizeWorkspacePath(path);
+        if (clean && !files[clean]) files[clean] = bytes;
       }
     }
   }
@@ -1309,9 +1390,13 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
 
 export function buildWorkspaceZip(ws: StudioWorkspace): Uint8Array {
   const raw = buildWorkspaceFiles(ws);
-  const folder = ws.modName.replace(/[\\/:*?"<>|]/g, '_').trim() || ws.modId;
+  const safeId = sanitizeWorkspaceSegment(ws.modId, 'mod');
+  const folder = sanitizeWorkspaceSegment(ws.modName, safeId);
   const wrapped: Record<string, Uint8Array> = {};
-  for (const [rel, bytes] of Object.entries(raw)) wrapped[`${folder}/${rel}`] = bytes;
+  for (const [rel, bytes] of Object.entries(raw)) {
+    const cleanRel = sanitizeWorkspacePath(rel);
+    if (cleanRel) wrapped[`${folder}/${cleanRel}`] = bytes;
+  }
   return zipSync(wrapped);
 }
 
@@ -1584,9 +1669,13 @@ export async function writeWorkspaceFilesToDirectory(
   };
 
   for (const [relPath, bytes] of entries) {
-    const slash = relPath.lastIndexOf('/');
-    const dirPath = slash >= 0 ? relPath.slice(0, slash) : '';
-    const fileName = slash >= 0 ? relPath.slice(slash + 1) : relPath;
+    const cleanRel = sanitizeWorkspacePath(relPath);
+    if (!cleanRel) {
+      throw new Error(`Refusing to write unsafe or traversal workspace path: ${relPath}`);
+    }
+    const slash = cleanRel.lastIndexOf('/');
+    const dirPath = slash >= 0 ? cleanRel.slice(0, slash) : '';
+    const fileName = slash >= 0 ? cleanRel.slice(slash + 1) : cleanRel;
     const dir = await ensureDir(dirPath);
     const fileHandle = await dir.getFileHandle(fileName, { create: true });
     const writable = await fileHandle.createWritable();
