@@ -7,6 +7,7 @@ import { ItemPickerModal } from '../components/item-picker-modal';
 import { MobPreview, type MobAnimationState } from '../preview/mob-preview';
 import { iconSvg } from '../components/icons';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+import { openMobWikiModal } from '../components/wiki-modal';
 
 export class MobsPanel {
   private container: HTMLElement;
@@ -171,6 +172,7 @@ export class MobsPanel {
               </label>
               <button type="button" id="mo-reset-cam-btn" class="dcc-icon-btn">Reset</button>
               <button type="button" id="mo-raw-json-btn" class="dcc-icon-btn" title="Edit Raw Mob JSON">{ } JSON</button>
+              <button type="button" id="mo-wiki-btn" class="dcc-icon-btn" title="Generate MediaWiki MobInfobox source &amp; 3D PNG">Wiki</button>
             </div>
           </div>
           <div id="mo-preview-mount" style="flex:1;position:relative;overflow:hidden;background:var(--bg);"></div>
@@ -639,7 +641,15 @@ export class MobsPanel {
       this.render();
     });
 
-    // Raw JSON Modal
+    // Raw JSON & Wiki Modals
+    const wikiBtn = this.container.querySelector('#mo-wiki-btn') as HTMLElement | null;
+    wikiBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const m = this.store.entities.mobs.get(this.selectedId);
+      if (!m) return;
+      const canvas = this.container.querySelector<HTMLCanvasElement>('#mo-preview-mount canvas');
+      openMobWikiModal(this.store, this.selectedId, m, canvas, (msg) => this.cb.onStatus(msg));
+    });
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
     rawBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;

@@ -41,6 +41,7 @@ export type MenuActionId =
   // Tools
   | 'tools:generate-sdf'
   | 'tools:compile-atlas'
+  | 'tools:export-wiki-pack'
   | 'tools:toggle-sync-mod'
   // Help
   | 'help:shortcuts'
@@ -128,6 +129,7 @@ export const STUDIO_MENUS: MenuGroupDef[] = [
     items: [
       { id: 'tools:generate-sdf', label: 'Procedural SDF Hull Generator' },
       { id: 'tools:compile-atlas', label: 'Recompile Texture Atlases' },
+      { id: 'tools:export-wiki-pack', label: 'Export MediaWiki Pack (.zip: Blocks, Items, Mobs + PNGs)' },
       { separator: true },
       { id: 'tools:toggle-sync-mod', label: 'Sync Mod to Ships (merge mod blocks into the ship palette)' },
     ],

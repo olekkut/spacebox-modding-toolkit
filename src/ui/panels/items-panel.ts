@@ -21,6 +21,7 @@ import { ItemPickerModal } from '../components/item-picker-modal';
 import { TexturePainterModal } from '../components/texture-painter-modal';
 import { decodeTileBytesToRgba } from './atlases-panel';
 import { ItemPreview } from '../preview/item-preview';
+import { openItemWikiModal } from '../components/wiki-modal';
 
 export class ItemsPanel {
   private container: HTMLElement;
@@ -159,6 +160,7 @@ export class ItemsPanel {
               <span>3D Item Depth &amp; Model</span>
               <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
                 <button type="button" id="it-paint-sprite-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Paint 2D Item Sprite &amp; Glow Mask">${iconSvg('brush', 11)} Paint Sprite</button>
+                <button type="button" id="it-wiki-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Generate MediaWiki ItemInfobox source &amp; Sprite PNG">Wiki</button>
                 <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
                   <input type="checkbox" id="it-prev-spin" checked /> Spin
                 </label>
@@ -783,6 +785,14 @@ export class ItemsPanel {
     const resetCamBtn = this.container.querySelector('#it-prev-reset') as HTMLElement | null;
     resetCamBtn?.addEventListener('click', () => {
       this.preview?.resetCamera();
+    });
+
+    const wikiBtn = this.container.querySelector('#it-wiki-btn') as HTMLElement | null;
+    wikiBtn?.addEventListener('click', () => {
+      if (!this.selectedId) return;
+      const item = this.store.entities.items.get(this.selectedId);
+      if (!item) return;
+      openItemWikiModal(this.store, this.selectedId, item, (msg) => this.cb.onStatus(msg));
     });
 
     const paintSpriteBtn = this.container.querySelector('#it-paint-sprite-btn') as HTMLElement | null;

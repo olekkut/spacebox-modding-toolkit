@@ -205,6 +205,72 @@ class BlockThumbCache {
     return url;
   }
 
+  /**
+   * Renders a crisp high-resolution transparent PNG (default 600x600) for Wiki Infoboxes / documentation.
+   * Restores the offscreen renderer to 64x64 immediately afterwards.
+   */
+  renderHighResPng(pIn: StudioProject, size = 600): string | null {
+    const p = flattenTextureSlots(pIn);
+    const r = this.ensureRenderer();
+    if (!r) return null;
+    r.setSize(size, size, false);
+    try {
+      const isCube = !p.meta.modelObj && (flatPanelSize(p.meta) !== null || (p.elements.length === 1 && p.elements[0]?.kind === 'box'));
+      if (isCube) {
+        const cubeUrl = this.renderCubeThumb(p, r);
+        if (cubeUrl) return cubeUrl;
+      }
+
+      const { width, height, on, em } = p.texture;
+      const texOn = new THREE.DataTexture(on, width, height, THREE.RGBAFormat);
+      texOn.magFilter = THREE.NearestFilter;
+      texOn.minFilter = THREE.NearestFilter;
+      texOn.flipY = true;
+      texOn.colorSpace = THREE.SRGBColorSpace;
+      texOn.needsUpdate = true;
+
+      const hasEm = layerHasPixels(p.texture, 'em');
+      let texEm: THREE.DataTexture | null = null;
+      if (hasEm) {
+        texEm = new THREE.DataTexture(em, width, height, THREE.RGBAFormat);
+        texEm.magFilter = THREE.NearestFilter;
+        texEm.minFilter = THREE.NearestFilter;
+        texEm.flipY = true;
+        texEm.colorSpace = THREE.SRGBColorSpace;
+        texEm.needsUpdate = true;
+      }
+
+      const compiled = compileProjectMeshData(p);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(compiled.positions, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(compiled.normals, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(compiled.uvs, 2));
+
+      const mat = new THREE.MeshStandardMaterial({
+        map: texOn,
+        emissiveMap: texEm,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: texEm ? 1.0 : 0,
+        roughness: 0.78,
+        metalness: 0.14,
+        alphaTest: 0.15,
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      this.scene.add(mesh);
+      r.render(this.scene, this.camera);
+      const url = r.domElement.toDataURL('image/png');
+      this.scene.remove(mesh);
+      geo.dispose();
+      mat.dispose();
+      texOn.dispose();
+      texEm?.dispose();
+      return url;
+    } finally {
+      r.setSize(64, 64, false);
+    }
+  }
+
   private remember(key: string, url: string): void {
     this.cache.set(key, url);
     if (this.cache.size > 600) this.cache.delete(this.cache.keys().next().value as string);

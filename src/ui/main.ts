@@ -54,6 +54,7 @@ import {
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
+import { exportWikiPackZip } from './components/wiki-modal';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -1658,6 +1659,13 @@ let shipsRightSplitter: Splitter | null = null;
           studioStore.getAtlas();
           status('Compiled texture atlases (Active, Emissions, Items)');
         });
+        break;
+      case 'tools:export-wiki-pack':
+        try {
+          status(exportWikiPackZip(studioStore, true));
+        } catch (err) {
+          fail(err instanceof Error ? err.message : String(err));
+        }
         break;
       case 'tools:toggle-sync-mod': {
         const chk = $('chk-sync-mod') as HTMLInputElement;

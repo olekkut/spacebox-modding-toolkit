@@ -16,6 +16,7 @@ import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtra
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
 import { validateBlockForVersion } from '../../schema/validator';
+import { openBlockWikiModal } from '../components/wiki-modal';
 
 export class BlocksPanel {
   private container: HTMLElement;
@@ -286,6 +287,7 @@ export class BlocksPanel {
               <button type="button" id="blk-open-studio-btn" class="dcc-icon-btn rb-hook" title="Open in 3D Model &amp; Paint Studio">Edit 3D Mesh</button>
               ${project.meta.door || String(project.meta.rawType ?? project.meta.type).toLowerCase() === 'door' ? '<button type="button" id="blk-door-test" class="dcc-icon-btn rb-hook" title="Slide the door open and closed along its MoveDirection">Test Open / Close</button>' : ''}
               <button type="button" id="blk-raw-json-btn" class="dcc-icon-btn rb-hook" title="Inspect Raw Block JSON">{ } JSON</button>
+              <button type="button" id="blk-wiki-btn" class="dcc-icon-btn rb-hook" title="Generate MediaWiki BlockInfobox source &amp; 600px 3D PNG">Wiki</button>
             </div>
           </div>
 
@@ -1021,6 +1023,10 @@ export class BlocksPanel {
 
     // Raw JSON Modal
     const rawJsonBtn = this.container.querySelector('#blk-raw-json-btn') as HTMLButtonElement | null;
+    const wikiBtn = this.container.querySelector('#blk-wiki-btn') as HTMLButtonElement | null;
+    wikiBtn?.addEventListener('click', () => {
+      openBlockWikiModal(this.store, project, (msg) => this.callbacks?.onStatus(msg));
+    });
     rawJsonBtn?.addEventListener('click', () => {
       if (this.rawJsonModal) {
         this.rawJsonModal.destroy();
