@@ -66,6 +66,12 @@ export function validatePackConfig(raw: unknown): ValidationResult<PackConfig> {
   };
 }
 
+function ownStringValue(map: Record<string, string> | undefined, key: string): string | undefined {
+  if (!map || !Object.hasOwn(map, key)) return undefined;
+  const val = map[key];
+  return typeof val === 'string' && val.length > 0 ? val : undefined;
+}
+
 /**
  * Computes side-by-side override diff between base GameSet texture paths and Texture Pack paths.
  */
@@ -78,8 +84,8 @@ export function diffTexturePack(
   const allNames = new Set([...Object.keys(baseTextures), ...Object.keys(packTextures)]);
 
   for (const name of Array.from(allNames).sort()) {
-    const gamePath = baseTextures[name];
-    const packPath = packTextures[name];
+    const gamePath = ownStringValue(baseTextures, name);
+    const packPath = ownStringValue(packTextures, name);
 
     if (gamePath && packPath) {
       diffs.push({
@@ -118,7 +124,7 @@ export function resolveTexture(
   packTextures?: Record<string, string>,
   category: TextureCategory = 'Blocks'
 ): ResolvedTexture | null {
-  const packPath = packTextures?.[textureName];
+  const packPath = ownStringValue(packTextures, textureName);
   if (packPath) {
     return {
       path: packPath,
@@ -128,7 +134,7 @@ export function resolveTexture(
     };
   }
 
-  const basePath = baseTextures[textureName];
+  const basePath = ownStringValue(baseTextures, textureName);
   if (basePath) {
     return {
       path: basePath,
