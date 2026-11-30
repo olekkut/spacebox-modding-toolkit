@@ -1,0 +1,574 @@
+// 2D & 3D pixel painting, unfolded 6-face cross sessions, CompactColorPicker & brush/layer/cubemap
+// controls, 2D canvas zoom/pan/stroke/shape/shift handlers, and procedural UV stamps.
+
+import type * as THREE from 'three';
+import {
+  activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt,
+  detectCubeMapping, dimGlowColor, elementUvRects, readPixel, resizeProjectTexture,
+  stampBevel, stampHazardStripes, stampRivets, switchCubeMapping,
+  type CubeMappingMode, type StudioTexSize, type StudioTexture, type TextureLayer, type UVRectPx,
+} from '../../core/model-studio';
+import {
+  applyShapeTool, bucketFill, shiftTexturePixels, stampBrushDab, strokeBrushLine,
+  type PixelPaintOpts, type PixelTool, type SymmetryMode,
+} from '../../core/pixel-paint';
+import { blockThumbCache } from '../block-thumb-renderer';
+import { CompactColorPicker } from '../components/color-picker';
+import {
+  captureCompareSnap, effectiveZoom, ensureCompareSnap, findFaceClipRect2d,
+  findFaceClipRect3d, getCanvasTexDims, getCurrentPaletteRgba, renderCanvas2d, renderMini3dCanvas,
+} from './canvas-2d-renderer';
+import {
+  ZOOM_STEPS, emitStoreChange, hexToRgba, isCrossMode, pushStudioUndo, q,
+  refreshActiveBlockThumb, rgbaToHex, selectedElement, syncLayerButtons,
+  type DrawTool, type StudioContext, type ViewLayoutMode,
+} from './studio-state-and-shell';
+import { selectTextureSlot, uvHoverCursor, uvPointerDown, uvPointerMove, uvPointerUp } from './uv-editor-2d';
+import { allocateGpuTextures, raycastMain, resizeViewport, syncGpuTextures } from './viewport-3d';
+import { setEditMode } from './viewport-gizmos';
+
+export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
+  ctx.viewLayout = mode;
+  const main = ctx.root.querySelector<HTMLElement>('.st-main');
+  if (main) {
+    main.classList.toggle('layout-2d', mode === '2d');
+    main.classList.toggle('layout-3d', mode === '3d');
+  }
+  ctx.root.querySelectorAll('#st-view-layout button[data-view]').forEach((b) =>
+    b.classList.toggle('on', (b as HTMLButtonElement).dataset.view === mode),
+  );
+  if (mode === '3d' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
+  resizeViewport(ctx);
+  renderCanvas2d(ctx);
+  renderMini3dCanvas(ctx);
+}
+
+export function setActiveColor(ctx: StudioContext, hex: string, opacity?: number): void {
+  ctx.colorHex = hex;
+  const colIn = ctx.root.querySelector<HTMLInputElement>('#st-color');
+  if (colIn) colIn.value = hex;
+  ctx.colorPicker?.setColor(hex, opacity, true);
+  if (opacity !== undefined) {
+    ctx.brushOpacity = Math.max(0.05, Math.min(1, opacity));
+    const opPct = String(Math.round(ctx.brushOpacity * 100));
+    const opRange = ctx.root.querySelector<HTMLInputElement>('#st-opacity');
+    if (opRange) opRange.value = opPct;
+    const opLbl = ctx.root.querySelector<HTMLElement>('#st-opacity-val');
+    if (opLbl) opLbl.textContent = `${opPct}%`;
+    ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
+      b.classList.toggle('on', Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
+    );
+  }
+}
+
+export function setBrushSize(ctx: StudioContext, sz: number): void {
+  const next = Math.max(1, Math.min(16, Math.round(sz) || 1));
+  ctx.brushSize = next;
+  const pxIn = ctx.root.querySelector<HTMLInputElement>('#st-brush-px');
+  if (pxIn) pxIn.value = String(next);
+  const sel = ctx.root.querySelector<HTMLSelectElement>('#st-brush');
+  if (sel) sel.value = String(next);
+  ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qsize]').forEach((b) =>
+    b.classList.toggle('on', Number(b.dataset.qsize) === next),
+  );
+}
+
+export function paintOptsFor(
+  ctx: StudioContext,
+  tool: DrawTool,
+  clipRect?: UVRectPx,
+  symmetryBounds?: UVRectPx,
+): PixelPaintOpts {
+  const pxTool: PixelTool = tool === 'pencil' ? 'brush' : tool;
+  return {
+    tool: pxTool,
+    color: hexToRgba(ctx.colorHex),
+    size: ctx.brushSize,
+    opacity: ctx.brushOpacity,
+    strength: ctx.toolStrength,
+    shadeDir: ctx.shadeDir,
+    fillShapes: ctx.fillShapes,
+    lockAlpha: ctx.lockAlpha,
+    symmetry: ctx.symmetryMode,
+    symmetryBounds,
+    clipRect,
+    layer: ctx.store.activeLayer,
+    eraseAllLayers: tool === 'eraser',
+  };
+}
+
+export function setDrawTool(ctx: StudioContext, tool: DrawTool): void {
+  ctx.drawTool = tool;
+  if (ctx.editMode === 'edit') setEditMode(ctx, 'paint');
+  ctx.root.querySelectorAll('#st-draw-tools button').forEach((b) =>
+    b.classList.toggle('on', (b as HTMLButtonElement).dataset.dtool === tool),
+  );
+  const strWrap = ctx.root.querySelector<HTMLElement>('#st-strength-wrap');
+  if (strWrap) strWrap.style.display = tool === 'shade' || tool === 'noise' ? '' : 'none';
+  const shadeBtn = ctx.root.querySelector<HTMLElement>('#st-shade-dir');
+  if (shadeBtn) shadeBtn.style.display = tool === 'shade' ? '' : 'none';
+  const fillWrap = ctx.root.querySelector<HTMLElement>('#st-shape-fill-wrap');
+  if (fillWrap) fillWrap.style.display = tool === 'rect' || tool === 'circle' ? '' : 'none';
+}
+
+export function setActiveLayer(ctx: StudioContext, layer: TextureLayer): void {
+  ctx.store.activeLayer = layer;
+  syncLayerButtons(ctx);
+  ctx.colorPicker?.setCurrentTexture(getCurrentPaletteRgba(ctx));
+  renderCanvas2d(ctx);
+  renderMini3dCanvas(ctx);
+}
+
+export function openCrossSession(
+  ctx: StudioContext,
+  clipAt?: [number, number],
+): { faceSize: number; tex: StudioTexture; clipRect?: UVRectPx } {
+  const proj = ctx.store.project;
+  const onC = composeCubeCross(proj, 'on');
+  const offC = composeCubeCross(proj, 'off');
+  const emC = composeCubeCross(proj, 'em');
+  const tex: StudioTexture = { width: onC.width, height: onC.height, on: onC.rgba, off: offC.rgba, em: emC.rgba };
+  const clipRect = ctx.clipToFace && clipAt ? cubeCrossCellAt(clipAt[0], clipAt[1], onC.faceSize)?.cellRect : undefined;
+  ctx.activeCrossSession = { faceSize: onC.faceSize, tex, clipRect };
+  return ctx.activeCrossSession;
+}
+
+export function flushCrossSession(ctx: StudioContext, allLayers: boolean): void {
+  const sess = ctx.activeCrossSession;
+  if (!sess) return;
+  const layers: TextureLayer[] = allLayers ? ['on', 'off', 'em'] : [ctx.store.activeLayer];
+  for (const l of layers) applyCrossBufferToSlots(ctx.store.project, l, sess.tex[l], sess.faceSize);
+  syncGpuTextures(ctx);
+  renderCanvas2d(ctx);
+  renderMini3dCanvas(ctx);
+}
+
+export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THREE.Intersection | null): void {
+  const hit = preHit ?? raycastMain(ctx, e);
+  if (!hit || !hit.uv) return;
+  const proj = ctx.store.project;
+  const triTex = hit.faceIndex != null ? ctx.triTextureIds[hit.faceIndex] : '';
+  if (triTex && triTex !== activeTextureSlotId(proj)) {
+    selectTextureSlot(ctx, triTex);
+    ctx.last3dPx = null;
+  }
+  const u = hit.uv.x - Math.floor(hit.uv.x), v = hit.uv.y - Math.floor(hit.uv.y);
+  const px = Math.min(proj.texture.width - 1, Math.max(0, Math.floor(u * proj.texture.width)));
+  const py = Math.min(proj.texture.height - 1, Math.max(0, Math.floor((1 - v) * proj.texture.height)));
+  if (ctx.drawTool === 'eyedropper') {
+    setActiveColor(ctx, rgbaToHex(readPixel(proj.texture, ctx.store.activeLayer, px, py)));
+    return;
+  }
+  const clipRect = findFaceClipRect3d(ctx, hit);
+  const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
+  const toolFor3d: DrawTool =
+    ctx.drawTool === 'shift' || ctx.drawTool === 'line' || ctx.drawTool === 'rect' || ctx.drawTool === 'circle'
+      ? 'pencil'
+      : ctx.drawTool;
+  const opts = paintOptsFor(ctx, toolFor3d, clipRect, symBounds);
+  if (ctx.drawTool === 'fill') {
+    bucketFill(proj.texture, px, py, opts);
+  } else {
+    if (ctx.last3dPx && Math.hypot(px - ctx.last3dPx[0], py - ctx.last3dPx[1]) <= 24) {
+      strokeBrushLine(proj.texture, ctx.last3dPx[0], ctx.last3dPx[1], px, py, opts, ctx.paintVisited ?? undefined);
+    } else {
+      stampBrushDab(proj.texture, px, py, opts, ctx.paintVisited ?? undefined);
+    }
+    ctx.last3dPx = [px, py];
+  }
+  syncGpuTextures(ctx);
+  renderCanvas2d(ctx);
+  renderMini3dCanvas(ctx);
+  q(ctx, '#st-px-readout').textContent = `3D Surface Px ${px}, ${py} (${ctx.store.activeLayer})`;
+}
+
+export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
+  q(ctx, '#st-view-layout').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-view]');
+    if (btn) setViewLayout(ctx, btn.dataset.view as ViewLayoutMode);
+  });
+  q(ctx, '#st-3d-back-split').addEventListener('click', () => setViewLayout(ctx, 'split'));
+
+  ctx.colorPicker = new CompactColorPicker({
+    host: q(ctx, '#st-color-picker-host'),
+    initialColor: ctx.colorHex,
+    initialOpacity: ctx.brushOpacity,
+    onChange: (hex, op) => setActiveColor(ctx, hex, op),
+    onPickTool: () => setDrawTool(ctx, 'eyedropper'),
+  });
+
+  q(ctx, '#st-cubemap-seg').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cubemap]');
+    if (!btn) return;
+    const mode = btn.dataset.cubemap as CubeMappingMode;
+    const proj = ctx.store.project;
+    if (mode === detectCubeMapping(proj)) return;
+    pushStudioUndo(ctx);
+    if (mode === 'custom') {
+      proj.meta.cubeMapping = 'custom';
+    } else {
+      switchCubeMapping(proj, mode);
+      if (mode === 'six_face' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
+    }
+    captureCompareSnap(ctx, true);
+    allocateGpuTextures(ctx);
+    ctx.syncAll();
+    refreshActiveBlockThumb(ctx);
+    emitStoreChange(ctx, 'paint');
+    ctx.cb.onStatus(
+      mode === 'six_face'
+        ? 'Switched to 6-Face Unfolded Cross (Up/Down/Left/Right/Forward/Back)'
+        : mode === 'single'
+        ? 'Switched to 1-Face (All) native block mapping'
+        : 'Switched to Custom per-face UV mapping',
+    );
+  });
+
+  q(ctx, '#st-tex-size').addEventListener('change', (e) => {
+    const nextSize = Number((e.target as HTMLSelectElement).value) as StudioTexSize;
+    const proj = ctx.store.project;
+    if (isCrossMode(ctx)) {
+      if (nextSize === composeCubeCross(proj, 'on').faceSize) return;
+      pushStudioUndo(ctx);
+      switchCubeMapping(proj, 'six_face', nextSize);
+    } else {
+      if (nextSize === proj.texture.width && nextSize === proj.texture.height) return;
+      pushStudioUndo(ctx);
+      resizeProjectTexture(proj, nextSize, nextSize);
+    }
+    captureCompareSnap(ctx, true);
+    blockThumbCache.invalidate(proj.meta.blockId);
+    allocateGpuTextures(ctx);
+    ctx.syncAll();
+    emitStoreChange(ctx, 'paint');
+  });
+
+  for (const sel of ['#st-layers', '#st-uv-layer-pills']) {
+    q(ctx, sel).addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-layer]');
+      if (btn) setActiveLayer(ctx, btn.dataset.layer as TextureLayer);
+    });
+  }
+  q(ctx, '#st-draw-tools').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-dtool]');
+    if (btn) setDrawTool(ctx, btn.dataset.dtool as DrawTool);
+  });
+  q(ctx, '#st-color').addEventListener('input', (e) => setActiveColor(ctx, (e.target as HTMLInputElement).value));
+  ctx.root.querySelectorAll<HTMLButtonElement>('.st-swatch').forEach((b) => {
+    b.addEventListener('click', () => setActiveColor(ctx, b.dataset.col!));
+  });
+  q(ctx, '#st-brush').addEventListener('change', (e) => setBrushSize(ctx, Number((e.target as HTMLSelectElement).value) || 1));
+  q(ctx, '#st-brush-px').addEventListener('input', (e) => setBrushSize(ctx, Number((e.target as HTMLInputElement).value) || 1));
+  q(ctx, '#st-opacity').addEventListener('input', (e) => {
+    const pct = Math.max(5, Math.min(100, Number((e.target as HTMLInputElement).value) || 100));
+    ctx.brushOpacity = pct / 100;
+    q(ctx, '#st-opacity-val').textContent = `${pct}%`;
+    ctx.colorPicker?.setOpacity(ctx.brushOpacity, true);
+    ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
+      b.classList.toggle('on', Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
+    );
+  });
+  q(ctx, '#st-strength').addEventListener('input', (e) => {
+    ctx.toolStrength = Math.max(0.05, Math.min(1, (Number((e.target as HTMLInputElement).value) || 25) / 100));
+  });
+  q(ctx, '#st-shade-dir').addEventListener('click', (e) => {
+    ctx.shadeDir = ctx.shadeDir === 'lighten' ? 'darken' : 'lighten';
+    (e.target as HTMLButtonElement).textContent = ctx.shadeDir === 'lighten' ? 'Lighten' : 'Darken';
+  });
+  q(ctx, '#st-shape-fill').addEventListener('change', (e) => { ctx.fillShapes = (e.target as HTMLInputElement).checked; });
+  q(ctx, '#st-sym-mode').addEventListener('change', (e) => { ctx.symmetryMode = (e.target as HTMLSelectElement).value as SymmetryMode; renderCanvas2d(ctx); });
+  q(ctx, '#st-lock-alpha').addEventListener('change', (e) => { ctx.lockAlpha = (e.target as HTMLInputElement).checked; });
+  q(ctx, '#st-clip-face').addEventListener('change', (e) => { ctx.clipToFace = (e.target as HTMLInputElement).checked; });
+  q(ctx, '#st-uv-vis').addEventListener('change', (e) => { ctx.showUvOverlay = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+  q(ctx, '#st-tiles-vis').addEventListener('change', (e) => { ctx.showTileGuides = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+  q(ctx, '#st-grid2d-toggle').addEventListener('change', (e) => { ctx.showPixelGrid = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+
+  const compareBtn = q(ctx, '#st-compare-btn');
+  const endCompare = () => {
+    if (!ctx.compareHeld) return;
+    ctx.compareHeld = false;
+    compareBtn.classList.remove('on');
+    renderCanvas2d(ctx);
+  };
+  compareBtn.addEventListener('pointerdown', () => {
+    ensureCompareSnap(ctx);
+    ctx.compareHeld = true;
+    compareBtn.classList.add('on');
+    renderCanvas2d(ctx);
+  });
+  compareBtn.addEventListener('pointerup', endCompare);
+  compareBtn.addEventListener('pointerleave', endCompare);
+  compareBtn.addEventListener('pointercancel', endCompare);
+
+  q(ctx, '#st-3d-quickbar').addEventListener('click', (e) => {
+    const sb = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qsize]');
+    if (sb) { setBrushSize(ctx, Number(sb.dataset.qsize) || 1); return; }
+    const ob = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qop]');
+    if (ob) setActiveColor(ctx, ctx.colorHex, Number(ob.dataset.qop) || 1);
+  });
+  q(ctx, '#st-zoom').addEventListener('change', (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    ctx.canvasZoom = v === 'fit' ? 'fit' : Number(v) || 3;
+    renderCanvas2d(ctx);
+  });
+
+  q(ctx, '#st-auto-off').addEventListener('click', () => {
+    const proj = ctx.store.project;
+    ensureCompareSnap(ctx);
+    pushStudioUndo(ctx);
+    const targets = isCrossMode(ctx) && proj.textures?.length ? proj.textures : [proj.texture];
+    for (const tex of targets) {
+      const { width, height, on, off } = tex;
+      for (let i = 0; i < width * height * 4; i += 4) {
+        const a = on[i + 3]!;
+        if (a === 0) {
+          off[i] = off[i + 1] = off[i + 2] = off[i + 3] = 0;
+        } else {
+          const d = dimGlowColor([on[i]!, on[i + 1]!, on[i + 2]!, a]);
+          off[i] = d[0]; off[i + 1] = d[1]; off[i + 2] = d[2]; off[i + 3] = d[3];
+        }
+      }
+    }
+    syncGpuTextures(ctx);
+    renderCanvas2d(ctx);
+    renderMini3dCanvas(ctx);
+    refreshActiveBlockThumb(ctx);
+    emitStoreChange(ctx, 'paint');
+    ctx.cb.onStatus('Generated dimmed Inactive texture from Active layer');
+  });
+
+  const c2dWrap = q<HTMLElement>(ctx, '#st-canvas-wrap');
+  c2dWrap.addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || (e.button === 0 && ctx.spaceHeld)) {
+      e.preventDefault();
+      ctx.panning2d = { startX: e.clientX, startY: e.clientY, scrollLeft: c2dWrap.scrollLeft, scrollTop: c2dWrap.scrollTop };
+      c2dWrap.style.cursor = 'grabbing';
+    }
+  });
+
+  const c2d = q<HTMLCanvasElement>(ctx, '#st-canvas');
+  c2d.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const cur = effectiveZoom(ctx);
+    const idx = ZOOM_STEPS.findIndex((z) => z >= cur);
+    const nextIdx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, (idx < 0 ? 1 : idx) + (e.deltaY < 0 ? 1 : -1)));
+    ctx.canvasZoom = ZOOM_STEPS[nextIdx]!;
+    q<HTMLSelectElement>(ctx, '#st-zoom').value = String(ctx.canvasZoom);
+    renderCanvas2d(ctx);
+  }, { passive: false });
+
+  const pxAt = (ev: PointerEvent): [number, number] => {
+    const dims = getCanvasTexDims(ctx);
+    const r = c2d.getBoundingClientRect();
+    const x = Math.floor(((ev.clientX - r.left) / Math.max(1, r.width)) * dims.width);
+    const y = Math.floor(((ev.clientY - r.top) / Math.max(1, r.height)) * dims.height);
+    return [Math.max(0, Math.min(dims.width - 1, x)), Math.max(0, Math.min(dims.height - 1, y))];
+  };
+  const isStrokeTool = (t: DrawTool): boolean => t === 'pencil' || t === 'glow' || t === 'eraser' || t === 'shade' || t === 'noise';
+  const isShapeTool = (t: DrawTool): boolean => t === 'line' || t === 'rect' || t === 'circle';
+
+  c2d.addEventListener('pointerdown', (e) => {
+    if (e.button === 1 || (e.button === 0 && ctx.spaceHeld) || e.button !== 0) return;
+    if (ctx.editMode === 'edit') { uvPointerDown(ctx, e); return; }
+    const [px, py] = pxAt(e);
+    const proj = ctx.store.project;
+    const crossMode = isCrossMode(ctx);
+    if (ctx.drawTool === 'eyedropper') {
+      if (crossMode) {
+        const cross = composeCubeCross(proj, ctx.store.activeLayer);
+        const idx = (py * cross.width + px) * 4;
+        setActiveColor(ctx, rgbaToHex([cross.rgba[idx]!, cross.rgba[idx + 1]!, cross.rgba[idx + 2]!, cross.rgba[idx + 3]!]));
+      } else {
+        setActiveColor(ctx, rgbaToHex(readPixel(proj.texture, ctx.store.activeLayer, px, py)));
+      }
+      return;
+    }
+    ensureCompareSnap(ctx);
+    pushStudioUndo(ctx);
+    ctx.pendingPaintUndo = true;
+    ctx.paintVisited = new Set();
+
+    if (crossMode) {
+      const sess = openCrossSession(ctx, [px, py]);
+      const cell = cubeCrossCellAt(px, py, sess.faceSize);
+      const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
+      if (ctx.drawTool === 'fill') {
+        if (cell) bucketFill(sess.tex, px, py, paintOptsFor(ctx, 'fill', cell.cellRect, symBounds));
+        flushCrossSession(ctx, false);
+        return;
+      }
+      ctx.painting2d = true;
+      ctx.shapeStartPx = [px, py];
+      ctx.lastPaintPx = [px, py];
+      if (isStrokeTool(ctx.drawTool)) {
+        stampBrushDab(sess.tex, px, py, paintOptsFor(ctx, ctx.drawTool, sess.clipRect, symBounds), ctx.paintVisited);
+        flushCrossSession(ctx, ctx.drawTool === 'glow' || ctx.drawTool === 'eraser');
+      }
+      return;
+    }
+
+    const clipRect = findFaceClipRect2d(ctx, px, py);
+    const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
+    if (ctx.drawTool === 'fill') {
+      bucketFill(proj.texture, px, py, paintOptsFor(ctx, 'fill', clipRect, symBounds));
+      syncGpuTextures(ctx);
+      renderCanvas2d(ctx);
+      renderMini3dCanvas(ctx);
+      return;
+    }
+    ctx.painting2d = true;
+    ctx.shapeStartPx = [px, py];
+    ctx.lastPaintPx = [px, py];
+    if (isStrokeTool(ctx.drawTool)) {
+      stampBrushDab(proj.texture, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds), ctx.paintVisited);
+      syncGpuTextures(ctx);
+      renderCanvas2d(ctx);
+      renderMini3dCanvas(ctx);
+    }
+  });
+
+  c2d.addEventListener('pointermove', (e) => {
+    const [px, py] = pxAt(e);
+    ctx.hover2dPx = [px, py];
+    const proj = ctx.store.project;
+    const layer = ctx.store.activeLayer;
+    const dims = getCanvasTexDims(ctx);
+    if (dims.crossFaceSize > 0) {
+      const cell = cubeCrossCellAt(px, py, dims.crossFaceSize);
+      q(ctx, '#st-px-readout').textContent = cell
+        ? `Px ${cell.localX}, ${cell.localY} (${layer}) • ${cell.spaceboxFace}`
+        : `Px ${px}, ${py} (empty cross margin)`;
+    } else {
+      const regions = elementUvRects(proj);
+      const tileHit = regions.find(
+        (r) => r.elementId.startsWith('atlas_') &&
+          px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
+          py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
+      );
+      const elHit = regions.find(
+        (r) => !r.elementId.startsWith('atlas_') &&
+          px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
+          py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
+      );
+      const tag = [tileHit?.label, elHit?.label].filter(Boolean).join(', ');
+      q(ctx, '#st-px-readout').textContent = `Px ${px}, ${py} (${layer})${tag ? `, ${tag}` : ''}`;
+    }
+
+    if (ctx.editMode === 'edit') {
+      if (ctx.uvDrag) uvPointerMove(ctx, e);
+      else c2d.style.cursor = uvHoverCursor(ctx, e);
+      return;
+    }
+    c2d.style.cursor = ctx.spaceHeld ? 'grab' : 'crosshair';
+    if (!ctx.painting2d) { renderCanvas2d(ctx); return; }
+
+    if (ctx.drawTool === 'shift' && ctx.shapeStartPx) {
+      const dx = px - ctx.shapeStartPx[0], dy = py - ctx.shapeStartPx[1];
+      if (dx !== 0 || dy !== 0) {
+        ctx.shapeStartPx = [px, py];
+        if (ctx.activeCrossSession) {
+          const cell = cubeCrossCellAt(px, py, ctx.activeCrossSession.faceSize);
+          if (cell) shiftTexturePixels(ctx.activeCrossSession.tex, dx, dy, 'all', cell.cellRect, true);
+          flushCrossSession(ctx, true);
+        } else {
+          shiftTexturePixels(proj.texture, dx, dy, 'all', findFaceClipRect2d(ctx, px, py), true);
+          syncGpuTextures(ctx);
+          renderCanvas2d(ctx);
+          renderMini3dCanvas(ctx);
+        }
+      }
+      return;
+    }
+
+    if (isShapeTool(ctx.drawTool)) { ctx.lastPaintPx = [px, py]; renderCanvas2d(ctx); return; }
+
+    if (isStrokeTool(ctx.drawTool)) {
+      const [lx, ly] = ctx.lastPaintPx ?? [px, py];
+      if (ctx.activeCrossSession) {
+        const sess = ctx.activeCrossSession;
+        const cell = cubeCrossCellAt(px, py, sess.faceSize);
+        const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
+        strokeBrushLine(sess.tex, lx, ly, px, py, paintOptsFor(ctx, ctx.drawTool, sess.clipRect, symBounds), ctx.paintVisited ?? undefined);
+        ctx.lastPaintPx = [px, py];
+        flushCrossSession(ctx, ctx.drawTool === 'glow' || ctx.drawTool === 'eraser');
+      } else {
+        const clipRect = findFaceClipRect2d(ctx, px, py);
+        const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
+        strokeBrushLine(proj.texture, lx, ly, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds), ctx.paintVisited ?? undefined);
+        ctx.lastPaintPx = [px, py];
+        syncGpuTextures(ctx);
+        renderCanvas2d(ctx);
+        renderMini3dCanvas(ctx);
+      }
+    }
+  });
+  c2d.addEventListener('pointerleave', () => {
+    ctx.hover2dPx = null;
+    q(ctx, '#st-px-readout').textContent = '';
+    if (!ctx.painting2d && ctx.editMode === 'paint') renderCanvas2d(ctx);
+  });
+  c2d.addEventListener('pointerup', (e) => {
+    if (ctx.uvDrag) { uvPointerUp(ctx); return; }
+    if (!ctx.painting2d || !ctx.shapeStartPx) return;
+    const [px, py] = pxAt(e);
+    const [sx, sy] = ctx.shapeStartPx;
+    const proj = ctx.store.project;
+    if (ctx.drawTool === 'line' || ctx.drawTool === 'rect' || ctx.drawTool === 'circle') {
+      if (ctx.activeCrossSession) {
+        const sess = ctx.activeCrossSession;
+        const cell = cubeCrossCellAt(sx, sy, sess.faceSize);
+        const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
+        applyShapeTool(sess.tex, ctx.drawTool, sx, sy, px, py, paintOptsFor(ctx, ctx.drawTool, sess.clipRect, symBounds));
+        flushCrossSession(ctx, false);
+      } else {
+        const clipRect = findFaceClipRect2d(ctx, sx, sy);
+        const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
+        applyShapeTool(proj.texture, ctx.drawTool, sx, sy, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds));
+        syncGpuTextures(ctx);
+        renderCanvas2d(ctx);
+        renderMini3dCanvas(ctx);
+      }
+    }
+    ctx.painting2d = false;
+    ctx.activeCrossSession = null;
+    ctx.paintVisited = null;
+    ctx.shapeStartPx = null;
+    ctx.lastPaintPx = null;
+  });
+
+  const applyStamp = (fn: (tex: StudioTexture, rect?: UVRectPx) => void, label: string) => {
+    const proj = ctx.store.project;
+    ensureCompareSnap(ctx);
+    pushStudioUndo(ctx);
+    if (isCrossMode(ctx) && proj.textures?.length) {
+      const seen = new Set<string>();
+      let count = 0;
+      for (const slot of proj.textures) {
+        if (seen.has(slot.id)) continue;
+        seen.add(slot.id);
+        fn(slot, [0, 0, slot.width, slot.height]);
+        count++;
+      }
+      syncGpuTextures(ctx);
+      renderCanvas2d(ctx);
+      renderMini3dCanvas(ctx);
+      refreshActiveBlockThumb(ctx);
+      emitStoreChange(ctx, 'paint');
+      ctx.cb.onStatus(`Stamped ${label} (${count} faces)`);
+      return;
+    }
+    const sel = selectedElement(ctx);
+    const rects = sel ? elementUvRects({ ...proj, uvRegions: undefined, elements: [sel] }).map((r) => r.uv) : [undefined];
+    const targets = rects.length ? rects : [undefined];
+    for (const r of targets) fn(proj.texture, r);
+    syncGpuTextures(ctx);
+    renderCanvas2d(ctx);
+    renderMini3dCanvas(ctx);
+    refreshActiveBlockThumb(ctx);
+    emitStoreChange(ctx, 'paint');
+    ctx.cb.onStatus(`Stamped ${label} (${targets.length} UV region${targets.length === 1 ? '' : 's'})`);
+  };
+  q(ctx, '#st-stamp-bevel').addEventListener('click', () => applyStamp((t, r) => stampBevel(t, r, ctx.store.activeLayer), 'Bevel'));
+  q(ctx, '#st-stamp-rivets').addEventListener('click', () => applyStamp((t, r) => stampRivets(t, r, hexToRgba(ctx.colorHex), ctx.store.activeLayer), 'Rivets'));
+  q(ctx, '#st-stamp-hazard').addEventListener('click', () => applyStamp((t, r) => stampHazardStripes(t, r, [242, 186, 28, 255], [32, 34, 40, 255], ctx.store.activeLayer), 'Hazard Stripes'));
+}

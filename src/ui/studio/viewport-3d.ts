@@ -1,0 +1,501 @@
+// Three.js WebGL viewport initialization, lighting/grid/bounds setup, door slide test gizmo,
+// GPU DataTexture & multi-slot material sync, mesh compilation, raycasting, and WebGL disposal.
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import { blockCellSize, doorMoveVector, doorTravel } from '../../core/block-shapes';
+import {
+  activeTextureSlotId,
+  compileProjectMeshData,
+  findTextureSlot,
+  getElementWorldCenter,
+  layerHasPixels,
+} from '../../core/model-studio';
+import { graphicsAntialias, trackRenderer } from '../components/graphics-prefs';
+import { createFadingBlockGrid } from '../preview/preview-utils';
+import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
+import { hasTranslucentAlpha, q, selectedElement, type StudioContext } from './studio-state-and-shell';
+
+export function initThreeViewport(ctx: StudioContext): void {
+  const wrap = q<HTMLElement>(ctx, '#st-vp-wrap');
+  ctx.renderer = new THREE.WebGLRenderer({ antialias: graphicsAntialias(), preserveDrawingBuffer: true });
+  trackRenderer(ctx.renderer);
+  wrap.insertBefore(ctx.renderer.domElement, wrap.firstChild);
+
+  ctx.scene.background = new THREE.Color(0x141416);
+  ctx.camera.position.set(1.3, 1.05, 1.55);
+
+  ctx.scene.add(new THREE.AmbientLight(0xffffff, 1.45));
+  const key = new THREE.DirectionalLight(0xffffff, 1.85);
+  key.position.set(2, 3, 2);
+  ctx.scene.add(key);
+  const fill = new THREE.DirectionalLight(0xc8c8d4, 0.75);
+  fill.position.set(-2, -1, -2);
+  ctx.scene.add(fill);
+
+  const bounds = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+    new THREE.LineBasicMaterial({ color: 0x484854, transparent: true, opacity: 0.85 }),
+  );
+  const fading = createFadingBlockGrid({ radius: 5, pixelSubdivisions: true });
+  const grid = fading.mesh;
+  grid.position.y = -0.5005;
+  ctx.floorGrid = grid;
+  const axes = new THREE.AxesHelper(0.55);
+  axes.position.set(-0.5, -0.5, -0.5);
+  const frontArrow = new THREE.ArrowHelper(
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(0, -0.5, 0.52),
+    0.35,
+    0xe8a321,
+    0.11,
+    0.07,
+  );
+  ctx.boundsGroup.add(bounds, grid, axes, frontArrow);
+  ctx.originHelpers = [axes, frontArrow];
+  ctx.scene.add(ctx.boundsGroup);
+
+  ctx.pivotMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 12, 8),
+    new THREE.MeshBasicMaterial({ color: 0x30e0ff, depthTest: false, transparent: true, opacity: 0.92 }),
+  );
+  ctx.pivotMarker.renderOrder = 20;
+  ctx.scene.add(ctx.pivotMarker);
+
+  ctx.transformProxy.rotation.order = 'ZYX';
+  ctx.scene.add(ctx.meshGroup);
+  ctx.scene.add(ctx.transformProxy);
+
+  ctx.axisGuideGroup = new THREE.Group();
+  ctx.axisGuideGroup.visible = false;
+  ctx.scene.add(ctx.axisGuideGroup);
+
+  ctx.orbit = new OrbitControls(ctx.camera, ctx.renderer.domElement);
+  ctx.orbit.enableDamping = false;
+  ctx.orbit.autoRotateSpeed = 2.2;
+
+  ctx.transform = new TransformControls(ctx.camera, ctx.renderer.domElement);
+  ctx.transform.setSize(0.75);
+  ctx.scene.add(ctx.transform.getHelper());
+
+  allocateGpuTextures(ctx);
+  ctx.mat = new THREE.MeshStandardMaterial({
+    map: ctx.texOn,
+    emissiveMap: ctx.texEm,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 1.0,
+    roughness: 0.78,
+    metalness: 0.14,
+    transparent: false,
+    alphaTest: 0.5,
+  });
+
+  const curGeo = new THREE.BufferGeometry();
+  curGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
+  );
+  ctx.cursor3dMesh = new THREE.LineLoop(
+    curGeo,
+    new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.95 }),
+  );
+  ctx.cursor3dMesh.renderOrder = 25;
+  ctx.cursor3dMesh.visible = false;
+  ctx.scene.add(ctx.cursor3dMesh);
+
+  if (typeof ResizeObserver !== 'undefined') {
+    ctx.resizeObs = new ResizeObserver(() => resizeViewport(ctx));
+    ctx.resizeObs.observe(wrap);
+  }
+}
+
+export function refreshDoorGizmo(ctx: StudioContext): void {
+  if (ctx.doorGizmo) {
+    ctx.boundsGroup.remove(ctx.doorGizmo);
+    ctx.doorGizmo.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose?.();
+      (m.material as THREE.Material | undefined)?.dispose?.();
+    });
+    ctx.doorGizmo = null;
+  }
+  ctx.doorVec = null;
+  ctx.doorProgress = 0;
+  ctx.doorTarget = 0;
+  ctx.meshGroup.position.set(0, 0, 0);
+  const meta = ctx.store.project.meta;
+  const isDoor = !!meta.door || (meta.rawType ?? '').toLowerCase() === 'door' || meta.type === 'door';
+  const btn = ctx.root.querySelector('#st-door-test') as HTMLElement | null;
+  if (btn) btn.style.display = isDoor ? '' : 'none';
+  if (!isDoor) return;
+  const door = (meta.door ?? {}) as Record<string, unknown>;
+  const vec = doorMoveVector(String(door.MoveDirection ?? 'Right'), meta.frontDirection);
+  const cells = blockCellSize(meta);
+  const dir = new THREE.Vector3(vec[0], vec[1], vec[2]).normalize();
+  const travel = doorTravel(cells, vec);
+  const g = new THREE.Group();
+  const half = (Math.abs(vec[0]) * cells.x + Math.abs(vec[1]) * cells.y + Math.abs(vec[2]) * cells.z) / 2;
+  g.add(new THREE.ArrowHelper(dir, new THREE.Vector3(0, 0, 0), half + travel * 0.6 + 0.3, 0xe8a321, 0.18, 0.12));
+  const box = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(cells.x, cells.y, cells.z)),
+    new THREE.LineDashedMaterial({ color: 0xe8a321, dashSize: 0.08, gapSize: 0.06 }),
+  );
+  box.computeLineDistances();
+  box.position.copy(dir).multiplyScalar(travel);
+  g.add(box);
+  ctx.boundsGroup.add(g);
+  ctx.doorGizmo = g;
+  ctx.doorVec = dir;
+  ctx.doorTravelBlocks = travel;
+  ctx.doorSpeed = Math.max(0.1, Number(door.Speed ?? 1.5) || 1.5);
+}
+
+export function toggleDoorTest(ctx: StudioContext): void {
+  if (!ctx.doorVec) return;
+  ctx.doorTarget = ctx.doorTarget > 0.5 ? 0 : 1;
+  const d = (ctx.store.project.meta.door ?? {}) as Record<string, unknown>;
+  const snd = ctx.doorTarget === 1 ? d.OpenSound : d.CloseSound;
+  if (typeof snd === 'string' && snd) void ctx.store.playSoundKey(snd);
+}
+
+export function updateDoorTest(ctx: StudioContext): void {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - (ctx.doorLast || now)) / 1000);
+  ctx.doorLast = now;
+  if (!ctx.doorVec) return;
+  const step = (ctx.doorSpeed / ctx.doorTravelBlocks) * dt;
+  if (ctx.doorProgress < ctx.doorTarget) ctx.doorProgress = Math.min(ctx.doorTarget, ctx.doorProgress + step);
+  else if (ctx.doorProgress > ctx.doorTarget) ctx.doorProgress = Math.max(ctx.doorTarget, ctx.doorProgress - step);
+  ctx.meshGroup.position.copy(ctx.doorVec).multiplyScalar(ctx.doorTravelBlocks * ctx.doorProgress);
+}
+
+export function rebuildSlotGpu(ctx: StudioContext): void {
+  for (const g of ctx.slotGpu.values()) {
+    g.on.dispose();
+    g.off.dispose();
+    g.em.dispose();
+    g.mat.dispose();
+  }
+  ctx.slotGpu.clear();
+  const proj = ctx.store.project;
+  for (const slot of proj.textures ?? []) {
+    if (slot === proj.texture) continue;
+    const make = (buf: Uint8Array) => {
+      const t = new THREE.DataTexture(buf, slot.width, slot.height, THREE.RGBAFormat);
+      t.magFilter = THREE.NearestFilter;
+      t.minFilter = THREE.NearestFilter;
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.flipY = true;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      return t;
+    };
+    const on = make(slot.on), off = make(slot.off), em = make(slot.em);
+    const inactive = ctx.previewInactive && layerHasPixels(slot, 'off');
+    const mat = new THREE.MeshStandardMaterial({
+      map: inactive ? off : on,
+      emissiveMap: inactive ? null : em,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: inactive ? 0 : 1,
+      roughness: 0.78,
+      metalness: 0.14,
+      alphaTest: 0.5,
+    });
+    ctx.slotGpu.set(slot.id, { mat, on, off, em });
+  }
+}
+
+export function syncMaterialPreview(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  const inactive = ctx.previewInactive && layerHasPixels(proj.texture, 'off');
+  const activeBuf = inactive ? proj.texture.off : proj.texture.on;
+  const semi = hasTranslucentAlpha(activeBuf);
+  ctx.mat.map = inactive ? ctx.texOff : ctx.texOn;
+  ctx.mat.emissiveMap = inactive ? null : ctx.texEm;
+  ctx.mat.emissiveIntensity = inactive ? 0 : 1.0;
+  ctx.mat.transparent = semi;
+  ctx.mat.alphaTest = semi ? 0.02 : 0.5;
+  ctx.mat.needsUpdate = true;
+  for (const slot of proj.textures ?? []) {
+    const g = ctx.slotGpu.get(slot.id);
+    if (!g) continue;
+    const off = ctx.previewInactive && layerHasPixels(slot, 'off');
+    g.mat.map = off ? g.off : g.on;
+    g.mat.emissiveMap = off ? null : g.em;
+    g.mat.emissiveIntensity = off ? 0 : 1;
+    g.mat.needsUpdate = true;
+  }
+}
+
+export function allocateGpuTextures(ctx: StudioContext): void {
+  const { width, height, on, off, em } = ctx.store.project.texture;
+  ctx.texOn?.dispose();
+  ctx.texOff?.dispose();
+  ctx.texEm?.dispose();
+  const make = (buf: Uint8Array) => {
+    const t = new THREE.DataTexture(buf, width, height, THREE.RGBAFormat);
+    t.magFilter = THREE.NearestFilter;
+    t.minFilter = THREE.NearestFilter;
+    t.flipY = true;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  ctx.texOn = make(on);
+  ctx.texOff = make(off);
+  ctx.texEm = make(em);
+  for (const t of [ctx.texOn, ctx.texOff, ctx.texEm]) {
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+  }
+  rebuildSlotGpu(ctx);
+  if (ctx.mat) syncMaterialPreview(ctx);
+}
+
+export function syncGpuTextures(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  const p = proj.texture;
+  if (ctx.texOn.image.width !== p.width || ctx.texOn.image.height !== p.height) {
+    allocateGpuTextures(ctx);
+    return;
+  }
+  (ctx.texOn.image as { data: Uint8Array }).data = p.on;
+  (ctx.texOff.image as { data: Uint8Array }).data = p.off;
+  (ctx.texEm.image as { data: Uint8Array }).data = p.em;
+  ctx.texOn.needsUpdate = true;
+  ctx.texOff.needsUpdate = true;
+  ctx.texEm.needsUpdate = true;
+  for (const slot of proj.textures ?? []) {
+    if (slot === p) continue;
+    const g = ctx.slotGpu.get(slot.id);
+    if (!g || g.on.image.width !== slot.width || g.on.image.height !== slot.height) {
+      allocateGpuTextures(ctx);
+      return;
+    }
+    (g.on.image as { data: Uint8Array }).data = slot.on;
+    (g.off.image as { data: Uint8Array }).data = slot.off;
+    (g.em.image as { data: Uint8Array }).data = slot.em;
+    g.on.needsUpdate = true;
+    g.off.needsUpdate = true;
+    g.em.needsUpdate = true;
+  }
+  syncMaterialPreview(ctx);
+}
+
+export function meshMaterials(
+  ctx: StudioContext,
+  geo: THREE.BufferGeometry,
+  triTextureIds: string[],
+): THREE.Material | THREE.Material[] {
+  const proj = ctx.store.project;
+  const slots = proj.textures;
+  if (!slots || slots.length < 2) return ctx.mat;
+  const mats = slots.map((s) => (s === proj.texture ? ctx.mat : ctx.slotGpu.get(s.id)?.mat ?? ctx.mat));
+  const indexOf = new Map(slots.map((s, i) => [s.id, i]));
+  let start = 0;
+  for (let t = 1; t <= triTextureIds.length; t++) {
+    if (t === triTextureIds.length || triTextureIds[t] !== triTextureIds[start]) {
+      geo.addGroup(start * 3, (t - start) * 3, indexOf.get(triTextureIds[start]!) ?? 0);
+      start = t;
+    }
+  }
+  return mats;
+}
+
+export function resizeViewport(ctx: StudioContext): void {
+  const wrap = q<HTMLElement>(ctx, '#st-vp-wrap');
+  if (!wrap || !ctx.renderer) return;
+  const w = Math.max(100, wrap.clientWidth);
+  const h = Math.max(100, wrap.clientHeight);
+  ctx.camera.aspect = w / h;
+  ctx.camera.updateProjectionMatrix();
+  ctx.renderer.setSize(w, h);
+  if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
+}
+
+export function rebuildMeshOnly(ctx: StudioContext): void {
+  if (ctx.mainMesh) {
+    ctx.meshGroup.remove(ctx.mainMesh);
+    ctx.mainMesh.geometry.dispose();
+    ctx.mainMesh = null;
+  }
+  if (ctx.modelWire) {
+    ctx.meshGroup.remove(ctx.modelWire);
+    ctx.modelWire.geometry.dispose();
+    (ctx.modelWire.material as THREE.Material).dispose();
+    ctx.modelWire = null;
+  }
+  if (ctx.selWire) {
+    ctx.meshGroup.remove(ctx.selWire);
+    ctx.selWire.geometry.dispose();
+    (ctx.selWire.material as THREE.Material).dispose();
+    ctx.selWire = null;
+  }
+
+  const proj = ctx.store.project;
+  const compiled = compileProjectMeshData(proj);
+  ctx.triElementIds = compiled.triElementIds;
+  ctx.triTextureIds = compiled.triTextureIds;
+  ctx.triFaceNames = compiled.triFaceNames;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(compiled.positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(compiled.normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(compiled.uvs, 2));
+  ctx.mainMesh = new THREE.Mesh(geo, meshMaterials(ctx, geo, compiled.triTextureIds));
+  ctx.meshGroup.add(ctx.mainMesh);
+
+  if (ctx.showMeshWire) {
+    ctx.modelWire = new THREE.LineSegments(
+      new THREE.WireframeGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x59c2ff, transparent: true, opacity: 0.35 }),
+    );
+    ctx.meshGroup.add(ctx.modelWire);
+  }
+
+  const sel = selectedElement(ctx);
+  if (sel && sel.visible !== false) {
+    const subData = compileProjectMeshData({ ...proj, elements: [sel] });
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.Float32BufferAttribute(subData.positions, 3));
+    ctx.selWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(sGeo, 14),
+      new THREE.LineBasicMaterial({ color: 0xe8a321 }),
+    );
+    sGeo.dispose();
+    ctx.meshGroup.add(ctx.selWire);
+  }
+}
+
+export function syncTransformGizmo(ctx: StudioContext): void {
+  const sel = selectedElement(ctx);
+  ctx.pivotMarker.visible = !!sel;
+  if (!sel) {
+    ctx.transform.detach();
+    return;
+  }
+  ctx.pivotMarker.position.set(sel.pivot[0], sel.pivot[1], sel.pivot[2]);
+  if (ctx.vpTool === 'paint3d' || sel.locked) {
+    ctx.transform.detach();
+    return;
+  }
+
+  const d2r = Math.PI / 180;
+  const attachAt = ctx.vpTool === 'rotate' || ctx.vpTool === 'pivot'
+    ? sel.pivot
+    : getElementWorldCenter(sel);
+  ctx.transformProxy.position.set(attachAt[0], attachAt[1], attachAt[2]);
+  ctx.transformProxy.rotation.set(sel.rotation[0] * d2r, sel.rotation[1] * d2r, sel.rotation[2] * d2r);
+  ctx.transformProxy.scale.set(1, 1, 1);
+
+  const mode = ctx.vpTool === 'pivot' ? 'translate' : ctx.vpTool;
+  ctx.transform.setMode(mode);
+  ctx.transform.setSpace(ctx.vpTool === 'scale' ? 'local' : ctx.gizmoSpace);
+  ctx.transform.attach(ctx.transformProxy);
+}
+
+export function raycastMain(ctx: StudioContext, e: PointerEvent): THREE.Intersection | null {
+  if (!ctx.mainMesh) return null;
+  const rect = ctx.renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((e.clientX - rect.left) / rect.width) * 2 - 1,
+    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  ctx.raycaster.setFromCamera(ndc, ctx.camera);
+  return ctx.raycaster.intersectObject(ctx.mainMesh, false)[0] ?? null;
+}
+
+export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection | null): void {
+  const mesh = ctx.cursor3dMesh;
+  if (!mesh || !hit || !hit.uv || hit.faceIndex == null || !ctx.mainMesh) {
+    if (mesh) mesh.visible = false;
+    if (ctx.hover3dTexel) {
+      ctx.hover3dTexel = null;
+      renderMini3dCanvas(ctx);
+    }
+    return;
+  }
+  const proj = ctx.store.project;
+  const slotId = ctx.triTextureIds[hit.faceIndex] ?? activeTextureSlotId(proj);
+  const slot = findTextureSlot(proj, slotId);
+  const u = hit.uv.x - Math.floor(hit.uv.x);
+  const v = hit.uv.y - Math.floor(hit.uv.y);
+  const px = Math.min(slot.width - 1, Math.max(0, Math.floor(u * slot.width)));
+  const py = Math.min(slot.height - 1, Math.max(0, Math.floor((1 - v) * slot.height)));
+
+  const worldNormal = (hit.face?.normal ?? new THREE.Vector3(0, 1, 0))
+    .clone()
+    .applyMatrix3(new THREE.Matrix3().getNormalMatrix(ctx.mainMesh.matrixWorld))
+    .normalize();
+  const upRef = Math.abs(worldNormal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  const tangent = new THREE.Vector3().crossVectors(upRef, worldNormal).normalize();
+  const bitangent = new THREE.Vector3().crossVectors(worldNormal, tangent).normalize();
+  const basis = new THREE.Matrix4().makeBasis(tangent, bitangent, worldNormal);
+  mesh.quaternion.setFromRotationMatrix(basis);
+  mesh.position.copy(hit.point).addScaledVector(worldNormal, 0.0025);
+
+  let worldPerPx = 1 / Math.max(16, slot.width);
+  const geo = ctx.mainMesh.geometry;
+  const posAttr = geo.getAttribute('position');
+  const uvAttr = geo.getAttribute('uv');
+  const i0 = hit.faceIndex * 3;
+  if (posAttr && uvAttr && i0 + 2 < posAttr.count) {
+    const p0 = new THREE.Vector3().fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
+    const p1 = new THREE.Vector3().fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
+    const p2 = new THREE.Vector3().fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
+    const du0 = (uvAttr.getX(i0 + 1) - uvAttr.getX(i0)) * slot.width;
+    const dv0 = (uvAttr.getY(i0 + 1) - uvAttr.getY(i0)) * slot.height;
+    const du1 = (uvAttr.getX(i0 + 2) - uvAttr.getX(i0)) * slot.width;
+    const dv1 = (uvAttr.getY(i0 + 2) - uvAttr.getY(i0)) * slot.height;
+    const e0 = p1.distanceTo(p0);
+    const e1 = p2.distanceTo(p0);
+    const pe0 = Math.hypot(du0, dv0);
+    const pe1 = Math.hypot(du1, dv1);
+    const ratio = pe0 >= pe1 && pe0 > 0.2 ? e0 / pe0 : pe1 > 0.2 ? e1 / pe1 : worldPerPx;
+    worldPerPx = Math.max(1 / 1024, Math.min(0.25, ratio));
+  }
+  const sz = Math.max(0.004, ctx.brushSize * worldPerPx);
+  mesh.scale.set(sz, sz, 1);
+  mesh.visible = true;
+
+  ctx.hover3dTexel = { slotId, px, py, face: ctx.triFaceNames[hit.faceIndex] ?? '' };
+  renderMini3dCanvas(ctx);
+}
+
+export function disposeThreeViewport(ctx: StudioContext): void {
+  for (const gpu of ctx.slotGpu.values()) {
+    gpu.on.dispose();
+    gpu.off.dispose();
+    gpu.em.dispose();
+    gpu.mat.dispose();
+  }
+  ctx.slotGpu.clear();
+  ctx.texOn?.dispose();
+  ctx.texOff?.dispose();
+  ctx.texEm?.dispose();
+  ctx.mat?.dispose();
+  ctx.orbit?.dispose();
+  ctx.transform?.dispose();
+  ctx.scene.traverse((obj) => {
+    if ('dispose' in obj && typeof (obj as { dispose?: unknown }).dispose === 'function' && obj !== (ctx.scene as unknown)) {
+      (obj as unknown as { dispose: () => void }).dispose();
+      return;
+    }
+    if (
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.LineSegments ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.LineLoop
+    ) {
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) m?.dispose();
+    }
+  });
+  ctx.scene.clear();
+  if (ctx.renderer) {
+    ctx.renderer.dispose();
+    ctx.renderer.forceContextLoss?.();
+  }
+}

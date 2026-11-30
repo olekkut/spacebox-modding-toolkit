@@ -1,0 +1,443 @@
+// 3D viewport TransformControls gizmos, Edit/Paint mode switching, Blender modal transforms
+// (Grab/Rotate/Scale + axis guides/HUD), camera presets/framing, 3D part picking, and viewport toolbar.
+
+import * as THREE from 'three';
+import {
+  getElementBounds,
+  getElementWorldCenter,
+  setElementPivot,
+  setElementSize,
+  snapBlock,
+  translateElementBy,
+  type StudioElement,
+  type StudioFaceName,
+  type V3,
+} from '../../core/model-studio';
+import {
+  onStudioKeymapChange,
+  type BlenderCameraView,
+  type ElementTransformSnapshot,
+  type ModalTransformDelta,
+} from '../../studio/keymap';
+import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
+import { renderElementProps, renderOutliner } from './outliner-and-inspector';
+import {
+  cloneElement,
+  emitStoreChange,
+  pushStudioUndo,
+  q,
+  selectedElement,
+  type StudioContext,
+  type ViewportTool,
+} from './studio-state-and-shell';
+import { selectFace, syncUvEditBar } from './uv-editor-2d';
+import {
+  raycastMain,
+  rebuildMeshOnly,
+  syncMaterialPreview,
+  syncTransformGizmo,
+  toggleDoorTest,
+} from './viewport-3d';
+
+export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
+  if (!ctx.orbit) return;
+  if (ctx.modalTransform.active) {
+    ctx.orbit.enabled = false;
+    return;
+  }
+  if (ctx.keymapPreset === 'blender') {
+    ctx.orbit.mouseButtons = {
+      LEFT: null as unknown as THREE.MOUSE,
+      MIDDLE: shiftHeld ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+      RIGHT: null as unknown as THREE.MOUSE,
+    };
+    ctx.orbit.enabled = !ctx.transform?.dragging;
+    return;
+  }
+  if (ctx.vpTool === 'paint3d') {
+    ctx.orbit.mouseButtons = { LEFT: null as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+  } else {
+    ctx.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  }
+  ctx.orbit.enabled = !ctx.transform?.dragging;
+}
+
+export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
+  ctx.editMode = mode;
+  ctx.root.querySelectorAll('#st-mode button').forEach((b) =>
+    b.classList.toggle('on', (b as HTMLButtonElement).dataset.mode === mode),
+  );
+  if (mode === 'paint' && ctx.vpTool !== 'paint3d') setViewportTool(ctx, 'paint3d');
+  if (mode === 'edit' && ctx.vpTool === 'paint3d') setViewportTool(ctx, 'translate');
+  const drawTools = ctx.root.querySelector<HTMLElement>('#st-draw-tools');
+  if (drawTools) drawTools.style.opacity = mode === 'paint' ? '1' : '0.45';
+  ctx.uvDrag = null;
+  ctx.activeCrossSession = null;
+  syncUvEditBar(ctx);
+  renderCanvas2d(ctx);
+  renderMini3dCanvas(ctx);
+  ctx.cb.onStatus(mode === 'edit' ? 'Edit mode: drag UV rectangles, click faces' : 'Paint mode: brush on the texture or the 3D model');
+}
+
+export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
+  if (ctx.modalTransform.active) cancelModalTransform(ctx);
+  ctx.vpTool = tool;
+  if (tool === 'paint3d' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
+  ctx.root.querySelectorAll('#st-vp-tools button').forEach((b) =>
+    b.classList.toggle('on', (b as HTMLButtonElement).dataset.vptool === tool),
+  );
+  if (tool !== 'paint3d') {
+    if (ctx.cursor3dMesh) ctx.cursor3dMesh.visible = false;
+    ctx.hover3dTexel = null;
+  }
+  applyOrbitKeymap(ctx, false);
+  q(ctx, '#st-vp-wrap').classList.toggle('painting', tool === 'paint3d');
+  syncTransformGizmo(ctx);
+}
+
+export function applyTransformDrag(ctx: StudioContext): void {
+  const base = ctx.dragBaseElement;
+  const target = selectedElement(ctx);
+  if (!base || !target) return;
+  const step = ctx.snapGrid ? 32 : 1000;
+
+  if (ctx.dragPivotSnapshot) {
+    const dx = snapBlock(ctx.transformProxy.position.x - ctx.dragStartPos.x, step);
+    const dy = snapBlock(ctx.transformProxy.position.y - ctx.dragStartPos.y, step);
+    const dz = snapBlock(ctx.transformProxy.position.z - ctx.dragStartPos.z, step);
+    const restored = cloneElement(base);
+    setElementPivot(restored, [base.pivot[0] + dx, base.pivot[1] + dy, base.pivot[2] + dz], true);
+    Object.assign(target, restored);
+    rebuildMeshOnly(ctx);
+    ctx.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
+    return;
+  }
+
+  if (ctx.vpTool === 'translate') {
+    const dx = snapBlock(ctx.transformProxy.position.x - ctx.dragStartPos.x, step);
+    const dy = snapBlock(ctx.transformProxy.position.y - ctx.dragStartPos.y, step);
+    const dz = snapBlock(ctx.transformProxy.position.z - ctx.dragStartPos.z, step);
+    const restored = cloneElement(base);
+    translateElementBy(restored, [dx, dy, dz]);
+    Object.assign(target, restored);
+    rebuildMeshOnly(ctx);
+    ctx.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
+  } else if (ctx.vpTool === 'scale') {
+    const sx = Math.max(0.05, ctx.transformProxy.scale.x);
+    const sy = Math.max(0.05, ctx.transformProxy.scale.y);
+    const sz = Math.max(0.05, ctx.transformProxy.scale.z);
+    const nextSize: V3 = [
+      Math.max(1 / 64, snapBlock(ctx.dragStartSize[0] * sx, step)),
+      Math.max(1 / 64, snapBlock(ctx.dragStartSize[1] * sy, step)),
+      Math.max(1 / 64, snapBlock(ctx.dragStartSize[2] * sz, step)),
+    ];
+    const restored = cloneElement(base);
+    setElementSize(restored, nextSize);
+    Object.assign(target, restored);
+    rebuildMeshOnly(ctx);
+  } else if (ctx.vpTool === 'rotate') {
+    const r2d = 180 / Math.PI;
+    const inc = ctx.snapGrid ? 5 : 1;
+    const snapDeg = (d: number) => Math.round(d / inc) * inc;
+    target.rotation = [
+      snapDeg(ctx.transformProxy.rotation.x * r2d),
+      snapDeg(ctx.transformProxy.rotation.y * r2d),
+      snapDeg(ctx.transformProxy.rotation.z * r2d),
+    ];
+    rebuildMeshOnly(ctx);
+  }
+}
+
+export function setBlenderCameraView(ctx: StudioContext, view: BlenderCameraView): void {
+  const dist = Math.max(1.2, ctx.camera.position.distanceTo(ctx.orbit.target) || 2.1);
+  const target = ctx.orbit.target.clone();
+  const offset = new THREE.Vector3(0, 0, dist);
+  if (view === 'back') offset.set(0, 0, -dist);
+  else if (view === 'right') offset.set(dist, 0, 0);
+  else if (view === 'left') offset.set(-dist, 0, 0);
+  else if (view === 'top') offset.set(0, dist, 0.001);
+  else if (view === 'bottom') offset.set(0, -dist, -0.001);
+  ctx.camera.position.copy(target).add(offset);
+  ctx.orbit.update();
+  ctx.cb.onStatus(`Camera: ${view[0]!.toUpperCase()}${view.slice(1)}`);
+}
+
+export function frameSelectedPart(ctx: StudioContext): void {
+  const sel = selectedElement(ctx);
+  if (!sel) {
+    ctx.orbit.target.set(0, 0, 0);
+    ctx.camera.position.set(1.3, 1.05, 1.55);
+    ctx.orbit.update();
+    ctx.cb.onStatus('Framed origin');
+    return;
+  }
+  const center = getElementWorldCenter(sel);
+  const b = getElementBounds(sel);
+  const radius = Math.max(0.25, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
+  const dir = ctx.camera.position.clone().sub(ctx.orbit.target);
+  if (dir.lengthSq() < 1e-4) dir.set(0.6, 0.5, 0.7);
+  dir.normalize();
+  ctx.orbit.target.set(center[0], center[1], center[2]);
+  ctx.camera.position.copy(ctx.orbit.target).addScaledVector(dir, radius * 2.2);
+  ctx.orbit.update();
+  ctx.cb.onStatus(`Framed "${sel.name}"`);
+}
+
+export function captureElementSnapshot(el: StudioElement): ElementTransformSnapshot {
+  const b = getElementBounds(el);
+  const c = getElementWorldCenter(el);
+  return {
+    elementId: el.id,
+    originalElement: cloneElement(el),
+    position: [c[0] * 16, c[1] * 16, c[2] * 16],
+    size: [b.size[0] * 16, b.size[1] * 16, b.size[2] * 16],
+    rotation: [el.rotation[0], el.rotation[1], el.rotation[2]],
+  };
+}
+
+export function applyModalDeltaToSelected(
+  ctx: StudioContext,
+  snap: ElementTransformSnapshot,
+  delta: ModalTransformDelta,
+  mode: 'grab' | 'rotate' | 'scale',
+): void {
+  const target = ctx.store.project.elements.find((x) => x.id === snap.elementId);
+  if (!target) return;
+  const restored = cloneElement(snap.originalElement as StudioElement);
+  const step = ctx.snapGrid ? 32 : 1000;
+  if (mode === 'grab') {
+    const dx = snapBlock(delta.translate[0] / 16, step);
+    const dy = snapBlock(delta.translate[1] / 16, step);
+    const dz = snapBlock(delta.translate[2] / 16, step);
+    translateElementBy(restored, [dx, dy, dz]);
+  } else if (mode === 'rotate') {
+    const inc = ctx.snapGrid ? 5 : 1;
+    const snapDeg = (d: number) => Math.round(d / inc) * inc;
+    restored.rotation = [
+      snapDeg(snap.rotation[0] + delta.rotateDeg[0]),
+      snapDeg(snap.rotation[1] + delta.rotateDeg[1]),
+      snapDeg(snap.rotation[2] + delta.rotateDeg[2]),
+    ];
+  } else if (mode === 'scale') {
+    const baseSize: V3 = [snap.size[0] / 16, snap.size[1] / 16, snap.size[2] / 16];
+    const nextSize: V3 = [
+      Math.max(1 / 64, snapBlock(baseSize[0] * delta.scale[0], step)),
+      Math.max(1 / 64, snapBlock(baseSize[1] * delta.scale[1], step)),
+      Math.max(1 / 64, snapBlock(baseSize[2] * delta.scale[2], step)),
+    ];
+    setElementSize(restored, nextSize);
+  }
+  Object.assign(target, restored);
+  rebuildMeshOnly(ctx);
+  ctx.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
+  renderElementProps(ctx);
+}
+
+export function updateModalGuidesAndHud(ctx: StudioContext): void {
+  const ro = ctx.root.querySelector<HTMLElement>('#st-vp-readout');
+  if (ro) {
+    if (ctx.modalTransform.active) {
+      ro.textContent = ctx.modalTransform.formatHud();
+      ro.style.display = '';
+      ro.classList.add('modal-active');
+    } else {
+      ro.classList.remove('modal-active');
+      ro.style.display = 'none';
+    }
+  }
+  const grp = ctx.axisGuideGroup;
+  if (!grp) return;
+  while (grp.children.length > 0) {
+    const ch = grp.children.pop() as THREE.Line;
+    ch.geometry?.dispose?.();
+    (ch.material as THREE.Material | undefined)?.dispose?.();
+  }
+  const lock = ctx.modalTransform.axisLock;
+  if (!ctx.modalTransform.active || !lock) {
+    grp.visible = false;
+    return;
+  }
+  const sel = selectedElement(ctx);
+  const c = sel ? getElementWorldCenter(sel) : ([0, 0, 0] as V3);
+  const axes: Array<'x' | 'y' | 'z'> =
+    lock === 'x' || lock === 'y' || lock === 'z'
+      ? [lock]
+      : lock === 'yz'
+      ? ['y', 'z']
+      : lock === 'xz'
+      ? ['x', 'z']
+      : ['x', 'y'];
+  const colors: Record<'x' | 'y' | 'z', number> = { x: 0xef4444, y: 0x22c55e, z: 0x3b82f6 };
+  const halfLen = 4;
+  for (const ax of axes) {
+    const pts =
+      ax === 'x'
+        ? [new THREE.Vector3(c[0] - halfLen, c[1], c[2]), new THREE.Vector3(c[0] + halfLen, c[1], c[2])]
+        : ax === 'y'
+        ? [new THREE.Vector3(c[0], c[1] - halfLen, c[2]), new THREE.Vector3(c[0], c[1] + halfLen, c[2])]
+        : [new THREE.Vector3(c[0], c[1], c[2] - halfLen), new THREE.Vector3(c[0], c[1], c[2] + halfLen)];
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({ color: colors[ax], depthTest: false, transparent: true, opacity: 0.9 });
+    const line = new THREE.Line(geo, mat);
+    line.renderOrder = 30;
+    grp.add(line);
+  }
+  grp.visible = true;
+}
+
+export function startModalTransform(ctx: StudioContext, mode: 'grab' | 'rotate' | 'scale'): void {
+  const sel = selectedElement(ctx);
+  if (!sel || sel.locked) {
+    ctx.cb.onStatus(sel?.locked ? `"${sel.name}" is locked` : 'Select a 3D part first');
+    return;
+  }
+  if (ctx.modalTransform.active) cancelModalTransform(ctx);
+  ctx.modalTransform.start(mode, captureElementSnapshot(sel), ctx.lastClientPointer);
+  ctx.transform.detach();
+  applyOrbitKeymap(ctx, false);
+  updateModalGuidesAndHud(ctx);
+}
+
+export function confirmModalTransform(ctx: StudioContext): void {
+  const res = ctx.modalTransform.confirm();
+  if (!res) return;
+  const target = ctx.store.project.elements.find((x) => x.id === res.snapshot.elementId);
+  if (target) {
+    Object.assign(target, cloneElement(res.snapshot.originalElement as StudioElement));
+    pushStudioUndo(ctx);
+    applyModalDeltaToSelected(ctx, res.snapshot, res.delta, res.mode);
+  }
+  updateModalGuidesAndHud(ctx);
+  applyOrbitKeymap(ctx, false);
+  ctx.syncAll();
+  emitStoreChange(ctx, 'paint');
+}
+
+export function cancelModalTransform(ctx: StudioContext): void {
+  const snap = ctx.modalTransform.cancel();
+  if (!snap) return;
+  const target = ctx.store.project.elements.find((x) => x.id === snap.elementId);
+  if (target) {
+    Object.assign(target, cloneElement(snap.originalElement as StudioElement));
+  }
+  updateModalGuidesAndHud(ctx);
+  applyOrbitKeymap(ctx, false);
+  ctx.syncAll();
+}
+
+export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
+  const hit = raycastMain(ctx, e);
+  if (!hit || hit.faceIndex == null) return;
+  const elId = ctx.triElementIds[hit.faceIndex];
+  const face = ctx.triFaceNames[hit.faceIndex] ?? '';
+  const el = ctx.store.project.elements.find((x) => x.id === elId);
+  if (elId && elId !== ctx.store.selectedPartId) {
+    ctx.store.selectedPartId = elId;
+    renderOutliner(ctx);
+    renderElementProps(ctx);
+    rebuildMeshOnly(ctx);
+    syncTransformGizmo(ctx);
+    renderCanvas2d(ctx);
+  }
+  if (el?.kind === 'cylinder' && (face === 'side' || face === 'top' || face === 'bottom')) {
+    ctx.selectedCylSurface = face;
+    syncUvEditBar(ctx);
+    renderCanvas2d(ctx);
+  } else if (face && el?.kind === 'box') {
+    selectFace(ctx, face as StudioFaceName);
+  } else if (el?.kind === 'mesh') {
+    syncUvEditBar(ctx);
+    renderCanvas2d(ctx);
+  }
+}
+
+export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
+  applyOrbitKeymap(ctx, false);
+  ctx.unsubKeymap?.();
+  ctx.unsubKeymap = onStudioKeymapChange((preset) => {
+    ctx.keymapPreset = preset;
+    if (ctx.modalTransform.active) cancelModalTransform(ctx);
+    applyOrbitKeymap(ctx, false);
+  });
+
+  ctx.transform.addEventListener('dragging-changed', (ev) => {
+    const dragging = Boolean((ev as { value?: unknown }).value);
+    ctx.orbit.enabled = !dragging;
+    if (dragging) {
+      pushStudioUndo(ctx);
+      const el = selectedElement(ctx);
+      ctx.dragStartPos.copy(ctx.transformProxy.position);
+      ctx.dragBaseElement = el ? cloneElement(el) : null;
+      ctx.dragStartSize = el ? getElementBounds(el).size : [0, 0, 0];
+      ctx.dragPivotSnapshot = ctx.vpTool === 'pivot';
+      ctx.transformProxy.scale.set(1, 1, 1);
+    } else {
+      ctx.dragBaseElement = null;
+      ctx.dragPivotSnapshot = false;
+      ctx.transformProxy.scale.set(1, 1, 1);
+      syncTransformGizmo(ctx);
+      renderElementProps(ctx);
+      renderCanvas2d(ctx);
+      emitStoreChange(ctx, 'paint');
+    }
+  });
+  ctx.transform.addEventListener('objectChange', () => applyTransformDrag(ctx));
+
+  q(ctx, '#st-mode').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
+    if (b) setEditMode(ctx, b.dataset.mode as 'edit' | 'paint');
+  });
+  q(ctx, '#st-grid-vis').addEventListener('click', (e) => {
+    const on = (e.currentTarget as HTMLElement).classList.toggle('on');
+    if (ctx.floorGrid) ctx.floorGrid.visible = on;
+  });
+  q(ctx, '#st-vp-tools').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-vptool]');
+    if (btn) setViewportTool(ctx, btn.dataset.vptool as ViewportTool);
+  });
+  q(ctx, '#st-gizmo-space').addEventListener('click', (e) => {
+    ctx.gizmoSpace = ctx.gizmoSpace === 'world' ? 'local' : 'world';
+    const b = e.target as HTMLButtonElement;
+    b.textContent = ctx.gizmoSpace === 'world' ? 'World' : 'Local';
+    b.classList.toggle('on', ctx.gizmoSpace === 'local');
+    syncTransformGizmo(ctx);
+  });
+  q(ctx, '#st-snap-grid').addEventListener('click', (e) => {
+    ctx.snapGrid = !ctx.snapGrid;
+    (e.target as HTMLButtonElement).classList.toggle('on', ctx.snapGrid);
+  });
+  q(ctx, '#st-prev-state').addEventListener('click', (e) => {
+    ctx.previewInactive = !ctx.previewInactive;
+    const b = e.target as HTMLButtonElement;
+    b.classList.toggle('on', ctx.previewInactive);
+    b.textContent = ctx.previewInactive ? 'State: Inactive (Off)' : 'State: Active';
+    syncMaterialPreview(ctx);
+  });
+  q(ctx, '#st-wire-vis').addEventListener('click', (e) => {
+    ctx.showMeshWire = !ctx.showMeshWire;
+    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showMeshWire);
+    rebuildMeshOnly(ctx);
+  });
+  q(ctx, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
+  q(ctx, '#st-auto-rot').addEventListener('click', (e) => {
+    ctx.autoRotate = !ctx.autoRotate;
+    ctx.orbit.autoRotate = ctx.autoRotate;
+    (e.target as HTMLButtonElement).classList.toggle('on', ctx.autoRotate);
+  });
+  q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
+    ctx.showCellBounds = !ctx.showCellBounds;
+    ctx.boundsGroup.visible = ctx.showCellBounds;
+    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showCellBounds);
+  });
+  q(ctx, '#st-cam-btns').addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cam]');
+    if (!btn) return;
+    const c = btn.dataset.cam;
+    if (c === 'front') ctx.camera.position.set(0, 0.08, 2.0);
+    else if (c === 'top') ctx.camera.position.set(0, 2.1, 0.05);
+    else if (c === 'side') ctx.camera.position.set(2.0, 0.08, 0);
+    else ctx.camera.position.set(1.3, 1.05, 1.55);
+    ctx.orbit.target.set(0, 0, 0);
+    ctx.orbit.update();
+  });
+}
