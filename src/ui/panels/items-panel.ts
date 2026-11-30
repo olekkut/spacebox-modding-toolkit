@@ -140,7 +140,7 @@ export class ItemsPanel {
           <!-- Column 1: Items Outliner -->
           <div class="dcc-pane" style="border-right:1px solid var(--line);">
             <div style="padding:6px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px;background:var(--panel2);">
-              <input type="text" id="it-search-in" class="dcc-input" value="${this.esc(this.filterText)}" placeholder="Search items..." />
+              <input type="text" id="it-search-in" class="dcc-input" value="${escapeHtml(this.filterText)}" placeholder="Search items..." />
               <div style="display:flex;gap:4px;">
                 <select id="it-type-filter-sel" class="dcc-input" style="flex:1;">
                   <option value="all">All Types</option>
@@ -227,18 +227,18 @@ export class ItemsPanel {
         const displayName = item.Name || id;
         const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
         return `
-          <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(id)}" style="height:auto;padding:5px 8px;">
+          <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(id)}" style="height:auto;padding:5px 8px;">
             <div style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
               ${
                 this.store.getItemSpriteUrl(id)
-                  ? `<img src="${this.esc(this.store.getItemSpriteUrl(id))}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
+                  ? `<img src="${escapeHtml(this.store.getItemSpriteUrl(id))}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
                   : iconSvg('items', 12)
               }
             </div>
             <div style="flex:1;overflow:hidden;">
-              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${this.esc(id)})</span></div>
+              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${escapeHtml(id)})</span></div>
             </div>
-            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.esc(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -260,15 +260,15 @@ export class ItemsPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">ID (Identifier)</div>
-          <div class="dcc-prop-val"><input type="text" id="it-id-in" class="dcc-input mono" value="${this.esc(item.ID)}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="it-id-in" class="dcc-input mono" value="${escapeHtml(item.ID)}" /></div>
         </div>
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Name (Display)</div>
-          <div class="dcc-prop-val"><input type="text" id="it-name-in" class="dcc-input" value="${this.esc(item.Name)}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="it-name-in" class="dcc-input" value="${escapeHtml(item.Name)}" /></div>
         </div>
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Category</div>
-          <div class="dcc-prop-val"><input type="text" id="it-cat-in" class="dcc-input" value="${this.esc(item.Category ?? 'Materials')}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="it-cat-in" class="dcc-input" value="${escapeHtml(item.Category ?? 'Materials')}" /></div>
         </div>
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Item Type</div>
@@ -306,11 +306,11 @@ export class ItemsPanel {
         </div>
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Sprite Key / Path</div>
-          <div class="dcc-prop-val"><input type="text" id="it-sprite-in" class="dcc-input mono" value="${this.esc(item.Sprite ?? '')}" placeholder="e.g. iron_plate_sprite" /></div>
+          <div class="dcc-prop-val"><input type="text" id="it-sprite-in" class="dcc-input mono" value="${escapeHtml(item.Sprite ?? '')}" placeholder="e.g. iron_plate_sprite" /></div>
         </div>
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Description</div>
-          <div class="dcc-prop-val"><input type="text" id="it-desc-in" class="dcc-input" value="${this.esc(item.Description ?? '')}" placeholder="Item flavor text or utility..." /></div>
+          <div class="dcc-prop-val"><input type="text" id="it-desc-in" class="dcc-input" value="${escapeHtml(item.Description ?? '')}" placeholder="Item flavor text or utility..." /></div>
         </div>
       </div>
 
@@ -408,7 +408,7 @@ export class ItemsPanel {
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Projectile ID</div>
             <div class="dcc-prop-val">
-              <input type="text" id="it-w-proj-in" class="dcc-input mono" value="${this.esc(w.Projectile ?? '')}" style="flex:1;" />
+              <input type="text" id="it-w-proj-in" class="dcc-input mono" value="${escapeHtml(w.Projectile ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-proj-pick" style="padding:1px 6px;">Browse...</button>
             </div>
           </div>
@@ -423,7 +423,7 @@ export class ItemsPanel {
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Ammo Item</div>
             <div class="dcc-prop-val">
-              <input type="text" id="it-w-ammo-in" class="dcc-input mono" value="${this.esc(w.Ammo ?? '')}" style="flex:1;" />
+              <input type="text" id="it-w-ammo-in" class="dcc-input mono" value="${escapeHtml(w.Ammo ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-ammo-pick" style="padding:1px 6px;">Pick...</button>
             </div>
           </div>
@@ -446,7 +446,7 @@ export class ItemsPanel {
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">ShotSound</div>
             <div class="dcc-prop-val">
-              <input type="text" id="it-w-sound-in" class="dcc-input mono" value="${this.esc(w.ShotSound ?? '')}" style="flex:1;" />
+              <input type="text" id="it-w-sound-in" class="dcc-input mono" value="${escapeHtml(w.ShotSound ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-sound-pick" style="padding:1px 6px;">Sound...</button>
             </div>
           </div>
@@ -485,7 +485,7 @@ export class ItemsPanel {
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Sound</div>
             <div class="dcc-prop-val">
-              <input type="text" id="it-d-sound-in" class="dcc-input mono" value="${this.esc(d.Sound ?? '')}" style="flex:1;" />
+              <input type="text" id="it-d-sound-in" class="dcc-input mono" value="${escapeHtml(d.Sound ?? '')}" style="flex:1;" />
               <button type="button" id="it-d-sound-pick" style="padding:1px 6px;">Sound...</button>
             </div>
           </div>
@@ -513,7 +513,7 @@ export class ItemsPanel {
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Sound</div>
             <div class="dcc-prop-val">
-              <input type="text" id="it-c-sound-in" class="dcc-input mono" value="${this.esc(c.Sound ?? '')}" style="flex:1;" />
+              <input type="text" id="it-c-sound-in" class="dcc-input mono" value="${escapeHtml(c.Sound ?? '')}" style="flex:1;" />
               <button type="button" id="it-c-sound-pick" style="padding:1px 6px;">Sound...</button>
             </div>
           </div>
@@ -545,23 +545,23 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">ArmorModel</div>
-            <div class="dcc-prop-val"><input type="text" id="it-eq-model-in" class="dcc-input mono" value="${this.esc(eq.ArmorModel ?? '')}" placeholder="models/suits/eva_suit.obj" /></div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-model-in" class="dcc-input mono" value="${escapeHtml(eq.ArmorModel ?? '')}" placeholder="models/suits/eva_suit.obj" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">EquipSound</div>
-            <div class="dcc-prop-val"><input type="text" id="it-eq-sound-in" class="dcc-input mono" value="${this.esc(String((eq as Record<string, unknown>).EquipSound ?? ''))}" /></div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-sound-in" class="dcc-input mono" value="${escapeHtml(String((eq as Record<string, unknown>).EquipSound ?? ''))}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Flashlight (JSON)</div>
-            <div class="dcc-prop-val"><textarea id="it-eq-flash-in" class="dcc-input mono" rows="2" placeholder="{ }">${this.esc(this.jsonText((eq as Record<string, unknown>).Flashlight))}</textarea></div>
+            <div class="dcc-prop-val"><textarea id="it-eq-flash-in" class="dcc-input mono" rows="2" placeholder="{ }">${escapeHtml(this.jsonText((eq as Record<string, unknown>).Flashlight))}</textarea></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Radar (JSON)</div>
-            <div class="dcc-prop-val"><textarea id="it-eq-radar-in" class="dcc-input mono" rows="2" placeholder="{ }">${this.esc(this.jsonText((eq as Record<string, unknown>).Radar))}</textarea></div>
+            <div class="dcc-prop-val"><textarea id="it-eq-radar-in" class="dcc-input mono" rows="2" placeholder="{ }">${escapeHtml(this.jsonText((eq as Record<string, unknown>).Radar))}</textarea></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">ArmorTexture</div>
-            <div class="dcc-prop-val"><input type="text" id="it-eq-tex-in" class="dcc-input mono" value="${this.esc(eq.ArmorTexture ?? '')}" placeholder="textures/suits/eva_suit.png" /></div>
+            <div class="dcc-prop-val"><input type="text" id="it-eq-tex-in" class="dcc-input mono" value="${escapeHtml(eq.ArmorTexture ?? '')}" placeholder="textures/suits/eva_suit.png" /></div>
           </div>
         `;
       }
@@ -570,7 +570,7 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Mob ID to Spawn</div>
-            <div class="dcc-prop-val"><input type="text" id="it-ms-mob-in" class="dcc-input mono" value="${this.esc(ms.Mob ?? '')}" placeholder="e.g. parasite_crawler" /></div>
+            <div class="dcc-prop-val"><input type="text" id="it-ms-mob-in" class="dcc-input mono" value="${escapeHtml(ms.Mob ?? '')}" placeholder="e.g. parasite_crawler" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">UseCooldown (s)</div>
@@ -600,7 +600,7 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Picture File</div>
-            <div class="dcc-prop-val"><input type="text" id="it-pic-path-in" class="dcc-input mono" value="${this.esc(pic.Picture ?? '')}" placeholder="textures/pictures/orion.png" /></div>
+            <div class="dcc-prop-val"><input type="text" id="it-pic-path-in" class="dcc-input mono" value="${escapeHtml(pic.Picture ?? '')}" placeholder="textures/pictures/orion.png" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Width (1-4)</div>
@@ -928,13 +928,8 @@ export class ItemsPanel {
           return;
         }
         const oldId = item.ID;
-        item.ID = newId;
-        this.store.entities.items.delete(oldId);
-        this.store.entities.items.set(newId, item);
-        const orderIdx = this.store.entities.itemOrder.indexOf(oldId);
-        if (orderIdx >= 0) this.store.entities.itemOrder[orderIdx] = newId;
         this.selectedId = newId;
-        this.saveItemChanges(`Rename item ${oldId} to ${newId}`);
+        this.store.renameItem(oldId, newId, `Rename item ${oldId} to ${newId}`);
         this.render();
       }
     });
@@ -1254,9 +1249,5 @@ export class ItemsPanel {
       before: [...this.store.entities.itemOrder],
       after: [...this.store.entities.itemOrder],
     });
-  }
-
-  private esc(s: string): string {
-    return escapeHtml(String(s));
   }
 }

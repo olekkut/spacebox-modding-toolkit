@@ -12,6 +12,7 @@ import {
 } from '../core/model-studio';
 import {
   buildWorkspaceAtlas,
+  buildWorkspaceFileEntries,
   buildWorkspaceFiles,
   buildWorkspaceZip,
   createBlankWorkspace,
@@ -21,6 +22,7 @@ import {
   type DirectoryWritable,
   type StudioWorkspace,
   type WorkspaceAtlas,
+  type WorkspaceFileEntry,
 } from '../core/studio-workspace';
 
 import { createPresetProject } from '../core/model-studio';
@@ -1083,10 +1085,20 @@ export class StudioStore {
     if (!entry) return false;
     this.entityRedo.push(entry);
     if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
+      const prevOrderIdx = entry.kind === 'item' ? this.entities.itemOrder.indexOf(entry.entityId) : -1;
+      if (entry.kind === 'item' && Object.prototype.hasOwnProperty.call(this.entities.itemSpriteByItem, entry.entityId)) {
+        this.entities.itemSpriteByItem[entry.previousEntityId] = this.entities.itemSpriteByItem[entry.entityId]!;
+        delete this.entities.itemSpriteByItem[entry.entityId];
+      }
       this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, 'null');
       this.applyEntitySnapshot(entry.kind, entry.entityId, null);
       this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, JSON.stringify(entry.before ?? null));
       this.applyEntitySnapshot(entry.kind, entry.previousEntityId, entry.before);
+      if (prevOrderIdx >= 0) {
+        const curIdx = this.entities.itemOrder.indexOf(entry.previousEntityId);
+        if (curIdx >= 0) this.entities.itemOrder.splice(curIdx, 1);
+        this.entities.itemOrder.splice(prevOrderIdx, 0, entry.previousEntityId);
+      }
       this.notify(entry.kind, {
         entityId: entry.previousEntityId,
         filePath: entry.previousFilePath ?? entry.filePath,
@@ -1111,10 +1123,20 @@ export class StudioStore {
     if (!entry) return false;
     this.entityUndo.push(entry);
     if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
+      const prevOrderIdx = entry.kind === 'item' ? this.entities.itemOrder.indexOf(entry.previousEntityId) : -1;
+      if (entry.kind === 'item' && Object.prototype.hasOwnProperty.call(this.entities.itemSpriteByItem, entry.previousEntityId)) {
+        this.entities.itemSpriteByItem[entry.entityId] = this.entities.itemSpriteByItem[entry.previousEntityId]!;
+        delete this.entities.itemSpriteByItem[entry.previousEntityId];
+      }
       this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, 'null');
       this.applyEntitySnapshot(entry.kind, entry.previousEntityId, null);
       this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, JSON.stringify(entry.after ?? null));
       this.applyEntitySnapshot(entry.kind, entry.entityId, entry.after);
+      if (prevOrderIdx >= 0) {
+        const curIdx = this.entities.itemOrder.indexOf(entry.entityId);
+        if (curIdx >= 0) this.entities.itemOrder.splice(curIdx, 1);
+        this.entities.itemOrder.splice(prevOrderIdx, 0, entry.entityId);
+      }
       this.notify(entry.kind, {
         entityId: entry.entityId,
         filePath: entry.filePath,
@@ -1132,6 +1154,122 @@ export class StudioStore {
       payload: entry.after,
     });
     return true;
+  }
+
+  /** Renames an item ID across `entities.items`, `itemOrder`, and `itemSpriteByItem` with a reversible undo entry. */
+  renameItem(oldId: string, newId: string, description?: string): boolean {
+    const cur = this.entities.items.get(oldId);
+    if (!cur || !newId || oldId === newId || this.entities.items.has(newId)) return false;
+    const before = JSON.parse(JSON.stringify(cur)) as ItemJSON;
+    const after: ItemJSON = { ...(JSON.parse(JSON.stringify(cur)) as ItemJSON), ID: newId };
+    this.entities.items.delete(oldId);
+    this.entities.items.set(newId, after);
+    const orderIdx = this.entities.itemOrder.indexOf(oldId);
+    if (orderIdx >= 0) this.entities.itemOrder[orderIdx] = newId;
+    else this.entities.itemOrder.push(newId);
+    if (Object.prototype.hasOwnProperty.call(this.entities.itemSpriteByItem, oldId)) {
+      this.entities.itemSpriteByItem[newId] = this.entities.itemSpriteByItem[oldId]!;
+      delete this.entities.itemSpriteByItem[oldId];
+    }
+    this.invalidateIcon(oldId);
+    this.invalidateIcon(newId);
+    const cat = after.Category ?? 'Materials';
+    const prevCat = before.Category ?? 'Materials';
+    this.pushEntityChange({
+      kind: 'item',
+      entityId: newId,
+      previousEntityId: oldId,
+      filePath: `Items/${cat}/${newId}/${newId}.json`,
+      previousFilePath: `Items/${prevCat}/${oldId}/${oldId}.json`,
+      description: description ?? `Rename item ${oldId} to ${newId}`,
+      before,
+      after,
+    });
+    return true;
+  }
+
+  /** Stores or updates a sound file, invalidating any cached playback object URL for that path or stem. */
+  setSoundFile(path: string, bytes: Uint8Array): string {
+    const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
+    this.entities.soundFiles.set(norm, new Uint8Array(bytes));
+    const stemOf = (v: string) => (v.split('/').pop() ?? v).replace(/\.(ogg|wav|mp3)$/i, '').toLowerCase();
+    const wantStem = stemOf(norm);
+    for (const [k, url] of Array.from(this.sfxUrls.entries())) {
+      if (k === norm || stemOf(k) === wantStem) {
+        this.sfxUrls.delete(k);
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function' && url.startsWith('blob:')) {
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }, 1000);
+        }
+      }
+    }
+    this.markDirty(norm, 'sound');
+    return norm;
+  }
+
+  /** Stores or updates a raw file in `entities.rawFiles`, optionally marking it dirty and notifying subscribers. */
+  setRawFile(
+    path: string,
+    bytes: Uint8Array,
+    opts?: { notifyKind?: StudioChangeKind; markDirty?: boolean },
+  ): string {
+    const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
+    this.entities.rawFiles.set(norm, new Uint8Array(bytes));
+    this.generatedFilesCache = null;
+    if (opts?.markDirty !== false) {
+      this.markDirty(norm, opts?.notifyKind ?? 'file');
+    }
+    return norm;
+  }
+
+  /** Deletes a raw file from `entities.rawFiles` and marks the path dirty when an entry was removed. */
+  deleteRawFile(path: string, notifyKind: StudioChangeKind = 'workspace'): boolean {
+    const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
+    const removed = this.entities.rawFiles.delete(norm);
+    if (removed) {
+      this.generatedFilesCache = null;
+      this.markDirty(norm, notifyKind);
+    }
+    return removed;
+  }
+
+  /** Updates `entities.packConfig` and records a reversible `'pack'` undo entry for `pack.json`. */
+  updatePackConfig(nextConfig: PackConfig, description = 'Update pack.json'): void {
+    const prev = this.entities.packConfig
+      ? (JSON.parse(JSON.stringify(this.entities.packConfig)) as PackConfig)
+      : null;
+    if (prev && !this.entityBaseline.has('pack:config')) {
+      this.entityBaseline.set('pack:config', JSON.stringify(prev));
+    }
+    const after = JSON.parse(JSON.stringify(nextConfig)) as PackConfig;
+    this.entities.packConfig = after;
+    this.pushEntityChange({
+      kind: 'pack',
+      entityId: 'config',
+      filePath: 'pack.json',
+      description,
+      before: prev,
+      after,
+    });
+  }
+
+  /** Sets a Texture Pack PNG override and marks its relative path dirty. */
+  setPackOverride(relPath: string, bytes: Uint8Array, invalidateId?: string): string {
+    const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    this.entities.packOverrides.set(norm, new Uint8Array(bytes));
+    if (invalidateId) this.invalidateIcon(invalidateId);
+    this.markDirty(norm, 'paint');
+    return norm;
+  }
+
+  /** Removes a Texture Pack PNG override and marks its relative path dirty if present. */
+  removePackOverride(relPath: string, invalidateId?: string): boolean {
+    const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const removed = this.entities.packOverrides.delete(norm);
+    if (removed) {
+      if (invalidateId) this.invalidateIcon(invalidateId);
+      this.markDirty(norm, 'paint');
+    }
+    return removed;
   }
 
   // --- Block Selection & Editing ---
@@ -1727,30 +1865,38 @@ export class StudioStore {
     return { name: `${slug}_recovered_${new Date(snap.meta.at).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`, bytes: buildWorkspaceZip(snap.workspace) };
   }
 
-  private syncEntitiesToWorkspace(): void {
-    this.workspace.player = this.entities.player;
-    this.workspace.gameModes = this.entities.gameModes;
-    this.workspace.items = this.entities.items;
-    this.workspace.itemOrder = this.entities.itemOrder;
-    this.workspace.itemSprites = this.entities.itemSprites;
-    this.workspace.itemSpriteByItem = { ...this.entities.itemSpriteByItem };
-    this.workspace.projectiles = this.entities.projectiles;
-    this.workspace.mobs = this.entities.mobs;
-    this.workspace.mobAssets = this.entities.mobAssets;
-    this.workspace.blueprints = this.entities.blueprints;
-    this.workspace.machineRecipes = this.entities.machineRecipes;
-    this.workspace.categories = this.entities.categories;
-    this.workspace.craftingCategories = this.entities.categories;
-    this.workspace.disassemblyConfig = this.entities.disassemblyConfig;
-    this.workspace.disassemblyItems = this.entities.disassemblyItems;
-    this.workspace.lootTables = this.entities.lootTables;
-    this.workspace.tutorials = this.entities.tutorials;
-    this.workspace.asteroids = this.entities.asteroids;
-    this.workspace.biomes = this.entities.biomes;
-    this.workspace.generatorSettings = this.entities.generatorSettings;
-    this.workspace.soundFiles = this.entities.soundFiles;
-    this.workspace.blockTextures = this.entities.blockTextures;
-    this.workspace.emissionTextures = this.entities.emissionTextures;
+  /** Builds the workspace file manifest entries after synchronizing all live GameSet entities. */
+  getWorkspaceFileEntries(): WorkspaceFileEntry[] {
+    this.syncEntitiesToWorkspace();
+    return buildWorkspaceFileEntries(this.workspace);
+  }
+
+  /** Synchronizes live GameSet entities onto `base` (defaults to `this.workspace`) and returns a shallow snapshot. */
+  syncWorkspaceSnapshot(base: StudioWorkspace = this.workspace): StudioWorkspace {
+    const target = base === this.workspace ? this.workspace : { ...base };
+    target.player = this.entities.player;
+    target.gameModes = this.entities.gameModes;
+    target.items = this.entities.items;
+    target.itemOrder = this.entities.itemOrder;
+    target.itemSprites = this.entities.itemSprites;
+    target.itemSpriteByItem = { ...this.entities.itemSpriteByItem };
+    target.projectiles = this.entities.projectiles;
+    target.mobs = this.entities.mobs;
+    target.mobAssets = this.entities.mobAssets;
+    target.blueprints = this.entities.blueprints;
+    target.machineRecipes = this.entities.machineRecipes;
+    target.categories = this.entities.categories;
+    target.craftingCategories = this.entities.categories;
+    target.disassemblyConfig = this.entities.disassemblyConfig;
+    target.disassemblyItems = this.entities.disassemblyItems;
+    target.lootTables = this.entities.lootTables;
+    target.tutorials = this.entities.tutorials;
+    target.asteroids = this.entities.asteroids;
+    target.biomes = this.entities.biomes;
+    target.generatorSettings = this.entities.generatorSettings;
+    target.soundFiles = this.entities.soundFiles;
+    target.blockTextures = this.entities.blockTextures;
+    target.emissionTextures = this.entities.emissionTextures;
     const mergedRaw = new Map(this.entities.rawFiles);
     if (
       this.entities.packConfig &&
@@ -1761,8 +1907,13 @@ export class StudioStore {
     for (const [relPath, bytes] of this.entities.packOverrides) {
       mergedRaw.set(relPath, bytes);
     }
-    this.workspace.rawFiles = mergedRaw;
-    this.workspace.extraFiles = mergedRaw;
+    target.rawFiles = mergedRaw;
+    target.extraFiles = mergedRaw;
+    return { ...target };
+  }
+
+  private syncEntitiesToWorkspace(): void {
+    this.syncWorkspaceSnapshot(this.workspace);
   }
 
   async openFromFileList(list: FileList): Promise<string> {

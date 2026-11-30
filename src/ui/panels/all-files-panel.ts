@@ -59,7 +59,7 @@ export class AllFilesPanel {
         null,
         2,
       );
-      rawFiles.set('config.json', new TextEncoder().encode(configStr));
+      this.store.setRawFile('config.json', new TextEncoder().encode(configStr), { markDirty: false });
     }
   }
 
@@ -216,9 +216,9 @@ export class AllFilesPanel {
           <div class="dcc-pane-hdr" style="background:var(--panel);">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
               ${iconForExtension(fileType.extension)}
-              <code id="fil-selected-path" style="font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(this.selectedPath)}</code>
+              <code id="fil-selected-path" style="font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(this.selectedPath)}</code>
               <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
-                ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${this.escapeHtml(fileType.extension.toUpperCase())})` : `TEXT (${this.escapeHtml(fileType.extension.toUpperCase())})`}
+                ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${escapeHtml(fileType.extension.toUpperCase())})` : `TEXT (${escapeHtml(fileType.extension.toUpperCase())})`}
               </span>
               ${
                 isProtected
@@ -281,10 +281,10 @@ export class AllFilesPanel {
         const padLeft = 8 + depth * 12;
         if (node.type === 'directory') {
           return `
-            <div class="fil-tree-dir" data-path="${this.escapeHtml(node.path)}">
+            <div class="fil-tree-dir" data-path="${escapeHtml(node.path)}">
               <div style="padding:2px 8px 2px ${padLeft}px;font-size:11px;font-weight:600;color:var(--dim);display:flex;align-items:center;gap:5px;user-select:none;">
                 ${iconSvg('folder', 12)}
-                <span>${this.escapeHtml(node.name)}</span>
+                <span>${escapeHtml(node.name)}</span>
               </div>
               <div>
                 ${this.renderTreeNodes(node.children || [], depth + 1)}
@@ -295,9 +295,9 @@ export class AllFilesPanel {
           const isSelected = node.path === this.selectedPath;
           const ext = node.path.split('.').pop() || '';
           return `
-            <div class="fil-tree-file dcc-outliner-row ${isSelected ? 'sel' : ''}" data-path="${this.escapeHtml(node.path)}" style="padding-left:${padLeft}px;">
+            <div class="fil-tree-file dcc-outliner-row ${isSelected ? 'sel' : ''}" data-path="${escapeHtml(node.path)}" style="padding-left:${padLeft}px;">
               ${iconForExtension(ext)}
-              <span class="mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${this.escapeHtml(node.name)}</span>
+              <span class="mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.name)}</span>
             </div>
           `;
         }
@@ -368,8 +368,8 @@ export class AllFilesPanel {
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             ${
               imgUrl
-                ? `<img src="${this.escapeHtml(imgUrl)}" alt="${this.escapeHtml(path)}" style="max-width:256px;max-height:256px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
-                : `<div style="width:128px;height:128px;border:1px solid var(--line2);background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--dim);">Image Preview (${this.escapeHtml(fileType.extension.toUpperCase())})</div>`
+                ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(path)}" style="max-width:256px;max-height:256px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
+                : `<div style="width:128px;height:128px;border:1px solid var(--line2);background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--dim);">Image Preview (${escapeHtml(fileType.extension.toUpperCase())})</div>`
             }
             <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
           </div>
@@ -390,9 +390,9 @@ export class AllFilesPanel {
         return `
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             <div style="color:var(--accent);">${iconSvg('fileAudio', 28)}</div>
-            <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${this.escapeHtml(fileType.extension.toUpperCase())})</div>
+            <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${escapeHtml(fileType.extension.toUpperCase())})</div>
             <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
-            <audio controls${audioUrl ? ` src="${this.escapeHtml(audioUrl)}"` : ''} style="width:280px;"></audio>
+            <audio controls${audioUrl ? ` src="${escapeHtml(audioUrl)}"` : ''} style="width:280px;"></audio>
           </div>
         `;
       }
@@ -400,7 +400,7 @@ export class AllFilesPanel {
       return `
         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:8px;background:var(--bg);">
           <div style="color:var(--dim);">${iconSvg('cube', 28)}</div>
-          <div style="font-size:12px;font-weight:600;color:var(--text);">Binary Asset (${this.escapeHtml(fileType.extension.toUpperCase())})</div>
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Binary Asset (${escapeHtml(fileType.extension.toUpperCase())})</div>
           <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
         </div>
       `;
@@ -414,7 +414,7 @@ export class AllFilesPanel {
             <span style="font-size:11px;color:var(--dim);">Editing raw file text (${bytes.byteLength} bytes)</span>
             <button type="button" id="fil-save-text-btn" class="dcc-icon-btn">${iconSvg('save', 11)} Save Changes</button>
           </div>
-          <textarea id="fil-text-editor" class="mono" style="flex:1;width:100%;background:#141417;border:0;padding:8px 10px;color:var(--text);font-size:11.5px;line-height:1.45;resize:none;">${this.escapeHtml(text)}</textarea>
+          <textarea id="fil-text-editor" class="mono" style="flex:1;width:100%;background:#141417;border:0;padding:8px 10px;color:var(--text);font-size:11.5px;line-height:1.45;resize:none;">${escapeHtml(text)}</textarea>
         </div>
       `;
     }
@@ -424,7 +424,7 @@ export class AllFilesPanel {
         ? highlightJsonHtml(text)
         : fileType.extension === 'wikitext' || fileType.extension === 'wiki'
         ? highlightWikitextHtml(text)
-        : this.escapeHtml(text);
+        : escapeHtml(text);
 
     return `
       <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel);">
@@ -557,9 +557,8 @@ export class AllFilesPanel {
 
       if (pathError) pathError.style.display = 'none';
       const defaultContent = rawPath.endsWith('.json') ? '{\n  \n}\n' : '';
-      this.store.entities.rawFiles.set(rawPath, new TextEncoder().encode(defaultContent));
       this.selectedPath = rawPath;
-      this.store.markDirty(rawPath, 'workspace');
+      this.store.setRawFile(rawPath, new TextEncoder().encode(defaultContent), { notifyKind: 'workspace' });
       this.callbacks?.onStatus(`Created file ${rawPath}`);
     });
 
@@ -602,8 +601,7 @@ export class AllFilesPanel {
       }
 
       if (editorError) editorError.style.display = 'none';
-      this.store.entities.rawFiles.set(selectedPath, new TextEncoder().encode(content));
-      this.store.markDirty(selectedPath, 'meta');
+      this.store.setRawFile(selectedPath, new TextEncoder().encode(content), { notifyKind: 'meta' });
       this.callbacks?.onStatus(`Saved ${selectedPath}`);
     });
 
@@ -614,9 +612,10 @@ export class AllFilesPanel {
         this.callbacks?.onError(`Cannot delete protected root file: ${selectedPath}`);
         return;
       }
-      this.store.entities.rawFiles.delete(selectedPath);
       this.selectedPath = 'config.json';
-      this.store.markDirty(selectedPath, 'workspace');
+      if (!this.store.deleteRawFile(selectedPath, 'workspace')) {
+        this.store.markDirty(selectedPath, 'workspace');
+      }
       this.callbacks?.onStatus(`Deleted ${selectedPath}`);
     });
   }
@@ -632,10 +631,6 @@ export class AllFilesPanel {
       }
     }
     this.objectUrls = [];
-  }
-
-  private escapeHtml(str: string): string {
-    return escapeHtml(String(str));
   }
 
   unmount(): void {

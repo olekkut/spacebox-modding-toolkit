@@ -13,6 +13,7 @@ import {
 import { iconSvg } from '../components/icons';
 import { TexturePainterModal } from '../components/texture-painter-modal';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
+import { escapeHtml } from '../../core/syntax-highlight';
 
 export interface BaseTextureEntry {
   id: string;
@@ -59,26 +60,6 @@ function buildTextureDiffList(
   return out;
 }
 
-function copyBaseToPack(
-  category: 'Blocks' | 'Items' | 'Emissions',
-  id: string,
-  baseBytes: Uint8Array,
-  packOverrides: Map<string, Uint8Array>,
-): string {
-  const relPath = `${category}/${id}.png`;
-  packOverrides.set(relPath, new Uint8Array(baseBytes));
-  return relPath;
-}
-
-function removeFromPack(
-  category: 'Blocks' | 'Items' | 'Emissions',
-  id: string,
-  packOverrides: Map<string, Uint8Array>,
-): boolean {
-  const relPath = `${category}/${id}.png`;
-  return packOverrides.delete(relPath);
-}
-
 export type TexturePackSubtab = 'textures' | 'pack' | 'atlases';
 
 export class TexturePackPanel {
@@ -109,10 +90,17 @@ export class TexturePackPanel {
     this.store = store;
     this.callbacks = callbacks;
     this.ensurePackConfig();
+    this.store.seedMissingEntityBaselines();
     this.recompileCompositeAtlases();
 
     this.unsub = this.store.subscribe((kind) => {
-      if (kind === 'paint' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
+      if (kind === 'pack') {
+        const ae = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+        if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && this.container.contains(ae)) {
+          return;
+        }
+      }
+      if (kind === 'paint' || kind === 'pack' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
         if (this.container.dataset?.hubHidden === '1') {
           this.needsRecompile = true;
           return;
@@ -360,7 +348,7 @@ export class TexturePackPanel {
     return `
       <div style="display:flex;flex-direction:column;height:100%;overflow:hidden;">
         <div class="dcc-subbar">
-          <input type="text" id="tp-tex-search" class="dcc-input" placeholder="Search textures by ID or path..." value="${this.escapeHtml(this.searchQuery)}" style="max-width:280px;" />
+          <input type="text" id="tp-tex-search" class="dcc-input" placeholder="Search textures by ID or path..." value="${escapeHtml(this.searchQuery)}" style="max-width:280px;" />
           <div style="display:flex;gap:2px;">
             ${(['All', 'Blocks', 'Items', 'Emissions'] as const)
               .map(
@@ -401,10 +389,10 @@ export class TexturePackPanel {
                         const baseThumb = basePix ? renderRgbaThumbDataUrl(basePix) : '';
                         const packThumb = packPix ? renderRgbaThumbDataUrl(packPix) : '';
                         return `
-                  <tr class="tp-diff-row" data-id="${this.escapeHtml(entry.id)}" data-cat="${entry.category}" style="border-bottom:1px solid #19191d;">
+                  <tr class="tp-diff-row" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}" style="border-bottom:1px solid #19191d;">
                     <td style="padding:4px 8px;">
-                      <div style="font-weight:500;color:var(--text);">${this.escapeHtml(entry.id)}</div>
-                      <div class="mono" style="font-size:10px;color:var(--dim);">${this.escapeHtml(entry.relativePath)}</div>
+                      <div style="font-weight:500;color:var(--text);">${escapeHtml(entry.id)}</div>
+                      <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(entry.relativePath)}</div>
                     </td>
                     <td style="padding:4px 8px;">
                       <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
@@ -444,13 +432,13 @@ export class TexturePackPanel {
                     </td>
                     <td style="padding:4px 8px;text-align:right;">
                       <div style="display:inline-flex;gap:4px;">
-                        <button type="button" class="tp-btn-paint dcc-icon-btn" data-id="${this.escapeHtml(entry.id)}" data-cat="${entry.category}">
+                        <button type="button" class="tp-btn-paint dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}">
                           ${iconSvg('brush', 11)} Paint
                         </button>
-                        <button type="button" class="tp-btn-copy dcc-icon-btn" data-id="${this.escapeHtml(entry.id)}" data-cat="${entry.category}">
+                        <button type="button" class="tp-btn-copy dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}">
                           Copy to Pack
                         </button>
-                        <button type="button" class="tp-btn-remove dcc-icon-btn btn-danger" data-id="${this.escapeHtml(entry.id)}" data-cat="${entry.category}" ${!entry.isOverridden ? 'disabled' : ''}>
+                        <button type="button" class="tp-btn-remove dcc-icon-btn btn-danger" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}" ${!entry.isOverridden ? 'disabled' : ''}>
                           Remove from Pack
                         </button>
                       </div>
@@ -478,31 +466,31 @@ export class TexturePackPanel {
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Pack ID</span>
             <div class="dcc-prop-val">
-              <input type="text" id="tp-pack-id" value="${this.escapeHtml(packConfig.Id || '')}" />
+              <input type="text" id="tp-pack-id" value="${escapeHtml(packConfig.Id || '')}" />
             </div>
           </div>
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Pack Name</span>
             <div class="dcc-prop-val">
-              <input type="text" id="tp-pack-name" value="${this.escapeHtml(packConfig.Name || '')}" />
+              <input type="text" id="tp-pack-name" value="${escapeHtml(packConfig.Name || '')}" />
             </div>
           </div>
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Version</span>
             <div class="dcc-prop-val">
-              <input type="text" id="tp-pack-version" value="${this.escapeHtml(packConfig.Version || '1.0.0')}" />
+              <input type="text" id="tp-pack-version" value="${escapeHtml(packConfig.Version || '1.0.0')}" />
             </div>
           </div>
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Author</span>
             <div class="dcc-prop-val">
-              <input type="text" id="tp-pack-author" value="${this.escapeHtml(packConfig.Author || '')}" />
+              <input type="text" id="tp-pack-author" value="${escapeHtml(packConfig.Author || '')}" />
             </div>
           </div>
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Description</span>
             <div class="dcc-prop-val">
-              <textarea id="tp-pack-desc" rows="2">${this.escapeHtml(packConfig.Description || '')}</textarea>
+              <textarea id="tp-pack-desc" rows="2">${escapeHtml(packConfig.Description || '')}</textarea>
             </div>
           </div>
         </div>
@@ -535,7 +523,7 @@ export class TexturePackPanel {
             <span class="mono" style="font-size:10px;color:var(--dim);">${currentAtlas.width}×${currentAtlas.height}</span>
           </div>
           <div class="dcc-subbar">
-            <input type="text" id="tp-atlas-search" class="dcc-input" placeholder="Search atlas tiles..." value="${this.escapeHtml(this.atlasSearchQuery)}" />
+            <input type="text" id="tp-atlas-search" class="dcc-input" placeholder="Search atlas tiles..." value="${escapeHtml(this.atlasSearchQuery)}" />
           </div>
           <div id="tp-tiles-list" class="dcc-outliner">
             ${filteredTiles
@@ -551,13 +539,13 @@ export class TexturePackPanel {
                 const pix = this.tilePixels.get(`${this.atlasTarget}:${tile.name}`);
                 const thumbUrl = pix ? renderRgbaThumbDataUrl(pix) : '';
                 return `
-                  <div class="tp-tile-item dcc-outliner-row" data-name="${this.escapeHtml(tile.name)}">
+                  <div class="tp-tile-item dcc-outliner-row" data-name="${escapeHtml(tile.name)}">
                     ${
                       thumbUrl
                         ? `<img src="${thumbUrl}" alt="" style="width:20px;height:20px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;flex-shrink:0;" />`
                         : `<span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
                     }
-                    <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${isOvr ? 'var(--ok)' : 'var(--text)'};">${this.escapeHtml(tile.name)}</span>
+                    <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${isOvr ? 'var(--ok)' : 'var(--text)'};">${escapeHtml(tile.name)}</span>
                     <span class="mono" style="font-size:10px;color:var(--dim);">${tile.width}×${tile.height}</span>
                   </div>
                 `;
@@ -598,7 +586,7 @@ export class TexturePackPanel {
             <span id="tp-hover-info" class="mono">
               ${
                 this.hoveredTile
-                  ? `Tile: ${this.escapeHtml(this.hoveredTile.name)} | (${this.hoveredTile.x}, ${this.hoveredTile.y}) | ${this.hoveredTile.width}×${this.hoveredTile.height}px`
+                  ? `Tile: ${escapeHtml(this.hoveredTile.name)} | (${this.hoveredTile.x}, ${this.hoveredTile.y}) | ${this.hoveredTile.width}×${this.hoveredTile.height}px`
                   : 'Hover over any tile on the composite atlas to inspect'
               }
             </span>
@@ -619,8 +607,7 @@ export class TexturePackPanel {
           knownKeys: ['Id', 'Name', 'Description', 'Author', 'Version'],
           suggestions: ['TargetGameVersion', 'MinResolution', 'MaxResolution', 'License', 'Homepage'],
           onChange: (updated) => {
-            this.store.entities.packConfig = updated as PackConfigJSON;
-            this.store.markDirty('pack.json', 'meta');
+            this.store.updatePackConfig(updated as PackConfigJSON, 'Update pack.json parameters');
           },
         });
       }
@@ -690,8 +677,7 @@ export class TexturePackPanel {
         initialValue: packConfig,
         onApply: (parsed) => {
           if (parsed && typeof parsed === 'object') {
-            this.store.entities.packConfig = parsed as PackConfigJSON;
-            this.store.markDirty('pack.json', 'meta');
+            this.store.updatePackConfig(parsed as PackConfigJSON, 'Apply raw pack.json');
             this.render();
             this.callbacks?.onStatus('Applied raw pack.json edits');
           }
@@ -736,10 +722,7 @@ export class TexturePackPanel {
             initialOn: decoded.rgba,
             allowEmissionLayer: false,
             onSave: (res) => {
-              const relPath = copyBaseToPack(cat, id, res.pngBytes, this.store.entities.packOverrides);
-              this.store.invalidateIcon(id);
-              this.recompileCompositeAtlases();
-              this.store.markDirty(relPath, 'paint');
+              const relPath = this.store.setPackOverride(`${cat}/${id}.png`, res.pngBytes, id);
               this.callbacks?.onStatus(`Saved Texture Pack override (${relPath}, ${res.width}x${res.height})`);
             },
           });
@@ -754,9 +737,7 @@ export class TexturePackPanel {
           if (!entry) return;
 
           const baseBytes = entry.baseBytes || new Uint8Array(32 * 32 * 4);
-          const relPath = copyBaseToPack(cat, id, baseBytes, this.store.entities.packOverrides);
-          this.recompileCompositeAtlases();
-          this.store.markDirty(relPath, 'paint');
+          const relPath = this.store.setPackOverride(`${cat}/${id}.png`, baseBytes, id);
           this.callbacks?.onStatus(`Copied ${id} into Texture Pack (${relPath})`);
         });
       });
@@ -765,10 +746,8 @@ export class TexturePackPanel {
         btn.addEventListener('click', () => {
           const id = btn.dataset.id || '';
           const cat = (btn.dataset.cat || 'Blocks') as 'Blocks' | 'Items' | 'Emissions';
-          const removed = removeFromPack(cat, id, this.store.entities.packOverrides);
+          const removed = this.store.removePackOverride(`${cat}/${id}.png`, id);
           if (removed) {
-            this.recompileCompositeAtlases();
-            this.store.markDirty(`${cat}/${id}.png`, 'paint');
             this.callbacks?.onStatus(`Removed override for ${id}`);
           }
         });
@@ -777,8 +756,8 @@ export class TexturePackPanel {
       const bindField = (selector: string, key: keyof PackConfigJSON) => {
         const el = this.container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
         el?.addEventListener('input', () => {
-          packConfig[key] = el.value;
-          this.store.markDirty('pack.json', 'meta');
+          const cur = this.store.entities.packConfig ?? packConfig;
+          this.store.updatePackConfig({ ...cur, [key]: el.value }, `Update pack.json ${String(key)}`);
         });
       };
 
@@ -858,14 +837,6 @@ export class TexturePackPanel {
         });
       });
     }
-  }
-
-  private escapeHtml(str: string): string {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   }
 
   unmount(): void {

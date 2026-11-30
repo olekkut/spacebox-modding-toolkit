@@ -346,10 +346,8 @@ export class SoundsPanel {
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const destPath = `Sounds/${file.name}`;
-        this.store.entities.soundFiles.set(destPath, bytes);
         this.selectedSoundPath = destPath;
-        this.store.markDirty(destPath, 'sound');
-        this.render();
+        this.store.setSoundFile(destPath, bytes);
       }
     });
   }

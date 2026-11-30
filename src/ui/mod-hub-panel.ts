@@ -11,15 +11,12 @@ import {
   type TextureLayer,
 } from '../core/model-studio';
 import {
-  buildWorkspaceFileEntries,
-  buildWorkspaceFiles,
-  buildWorkspaceZip,
   summarizeWorkspace,
-  writeWorkspaceFilesToDirectory,
   type StudioWorkspace,
   type WorkspaceFileEntry,
 } from '../core/studio-workspace';
-import { StudioStore, downloadBytesBlob, type ReadableDirectoryHandle } from './studio-store';
+import { escapeHtml } from '../core/syntax-highlight';
+import { StudioStore } from './studio-store';
 import { blockThumbCache } from './block-thumb-renderer';
 import { iconSvg } from './components/icons';
 import { preserveRender } from './components/render-preserve';
@@ -66,8 +63,6 @@ export interface ModHubCallbacks {
   onStatus: (msg: string) => void;
   onError: (msg: string) => void;
 }
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 export class ModPackHubPanel {
   private section: ModHubSection = 'overview';
@@ -165,7 +160,7 @@ export class ModPackHubPanel {
 
   private renderShell(): void {
     const starterCards = STUDIO_PRESETS.map((p) =>
-      `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${esc(p.label)}</b><small>${esc(p.summary)}</small></button>`,
+      `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`,
     ).join('') +
       `<button type="button" class="st-tplcard" data-tpl="__blank"><b>Blank 1x1 Cube</b><small>Clean cube ready for sculpting from scratch</small></button>`;
 
@@ -282,32 +277,14 @@ export class ModPackHubPanel {
     });
     this.q('#mh-export-zip').addEventListener('click', () => {
       try {
-        const ws = this.prepareWorkspaceWithEntities(this.store.workspace);
-        const zip = buildWorkspaceZip(ws);
-        const slug = ws.modName.replace(/[^a-z0-9_-]+/gi, '_').toLowerCase() || ws.modId;
-        downloadBytesBlob(zip, 'application/zip', `${slug}_spacebox_mod.zip`);
-        this.store.dirty = false;
-        this.store.notify('saved');
-        this.cb.onStatus(`Exported "${ws.modName}" (${ws.projects.length} blocks)`);
+        this.cb.onStatus(this.store.exportZip());
       } catch (err) {
         this.cb.onError(err instanceof Error ? err.message : String(err));
       }
     });
     this.q('#mh-save-dir').addEventListener('click', async () => {
       try {
-        let target = this.store.dirHandle;
-        if (!target) {
-          const picker = (window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<ReadableDirectoryHandle> }).showDirectoryPicker;
-          if (!picker) throw new Error('Folder save requires Chrome/Edge; use Export .zip instead.');
-          target = await picker({ mode: 'readwrite' });
-          this.store.dirHandle = target;
-        }
-        const ws = this.prepareWorkspaceWithEntities(this.store.workspace);
-        const files = buildWorkspaceFiles(ws);
-        const count = await writeWorkspaceFilesToDirectory(target, files);
-        this.store.dirty = false;
-        this.store.notify('saved');
-        this.cb.onStatus(`Saved ${count} files directly to "${target.name}"`);
+        this.cb.onStatus(await this.store.saveToDirectory());
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (!/abort/i.test(msg)) this.cb.onError(msg);
@@ -364,114 +341,13 @@ export class ModPackHubPanel {
   }
 
   private prepareWorkspaceWithEntities(base: StudioWorkspace): StudioWorkspace {
-    const ws: StudioWorkspace = { ...base };
-
-    const deepClone = <T>(val: T): T => {
-      if (val === undefined || val === null) return val;
-      if (typeof structuredClone === 'function') {
-        try {
-          return structuredClone(val);
-        } catch {
-          // Fallback below
-        }
-      }
-      return JSON.parse(JSON.stringify(val));
-    };
-
-    if (this.store.entities.player) ws.player = deepClone(this.store.entities.player);
-    if (this.store.entities.gameModes.length > 0) ws.gameModes = this.store.entities.gameModes.map((m) => deepClone(m));
-    if (this.store.entities.items.size > 0) ws.items = Array.from(this.store.entities.items.values()).map((i) => deepClone(i));
-    if (this.store.entities.itemOrder.length > 0) ws.itemOrder = this.store.entities.itemOrder.slice();
-    if (this.store.entities.projectiles.size > 0) {
-      ws.projectiles = Object.fromEntries(
-        Array.from(this.store.entities.projectiles.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.mobs.size > 0) {
-      ws.mobs = Object.fromEntries(
-        Array.from(this.store.entities.mobs.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.itemSprites.size > 0) {
-      ws.itemSprites = new Map(
-        Array.from(this.store.entities.itemSprites.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-    }
-    if (this.store.entities.mobAssets.size > 0) {
-      ws.mobAssets = new Map(
-        Array.from(this.store.entities.mobAssets.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-    }
-    if (this.store.entities.blueprints.size > 0) {
-      ws.blueprints = new Map(
-        Array.from(this.store.entities.blueprints.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.machineRecipes.size > 0) {
-      ws.machineRecipes = new Map(
-        Array.from(this.store.entities.machineRecipes.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.categories) {
-      ws.categories = deepClone(this.store.entities.categories);
-      ws.craftingCategories = deepClone(this.store.entities.categories);
-    }
-    if (this.store.entities.disassemblyConfig) ws.disassemblyConfig = deepClone(this.store.entities.disassemblyConfig);
-    if (this.store.entities.disassemblyItems.size > 0) {
-      ws.disassemblyItems = new Map(
-        Array.from(this.store.entities.disassemblyItems.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.lootTables.size > 0) {
-      ws.lootTables = new Map(
-        Array.from(this.store.entities.lootTables.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.tutorials.size > 0) {
-      ws.tutorials = new Map(
-        Array.from(this.store.entities.tutorials.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.asteroids.size > 0) {
-      ws.asteroids = new Map(
-        Array.from(this.store.entities.asteroids.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.biomes.size > 0) {
-      ws.biomes = new Map(
-        Array.from(this.store.entities.biomes.entries()).map(([k, v]) => [k, deepClone(v)])
-      );
-    }
-    if (this.store.entities.generatorSettings) ws.generatorSettings = deepClone(this.store.entities.generatorSettings);
-    if (this.store.entities.soundFiles.size > 0) {
-      ws.soundFiles = new Map(
-        Array.from(this.store.entities.soundFiles.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-    }
-    if (this.store.entities.rawFiles.size > 0) {
-      ws.rawFiles = new Map(
-        Array.from(this.store.entities.rawFiles.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-      ws.extraFiles = new Map(
-        Array.from(this.store.entities.rawFiles.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-    }
-    if (this.store.entities.packConfig) {
-      (ws as any).packConfig = deepClone(this.store.entities.packConfig);
-    }
-    if (this.store.entities.packOverrides && this.store.entities.packOverrides.size > 0) {
-      (ws as any).packOverrides = new Map(
-        Array.from(this.store.entities.packOverrides.entries()).map(([k, v]) => [k, new Uint8Array(v)])
-      );
-    }
-    return ws;
+    return this.store.syncWorkspaceSnapshot(base);
   }
 
   private getFileEntries(): WorkspaceFileEntry[] {
     if (!this.cachedEntries) {
       try {
-        const ws = this.prepareWorkspaceWithEntities(this.store.workspace);
-        this.cachedEntries = buildWorkspaceFileEntries(ws);
+        this.cachedEntries = this.store.getWorkspaceFileEntries();
       } catch {
         return [];
       }
