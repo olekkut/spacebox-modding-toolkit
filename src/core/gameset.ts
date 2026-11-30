@@ -62,9 +62,24 @@ export function averageColor(png: Uint8Array): RGB | null {
   const shift = depth === 16 ? 8 : 0;
   let r = 0, g = 0, b = 0, w = 0;
   const palette = (img as { palette?: number[][] }).palette;
+  const packed = channels === 1 && depth < 8;
+  const mask = packed ? (1 << depth) - 1 : 255;
+  const rowBytes = packed ? Math.ceil((width * depth) / 8) : 0;
   for (let i = 0; i < width * height; i++) {
     let pr: number, pg: number, pb: number, pa = 255;
-    if (palette && channels === 1) {
+    if (packed) {
+      const x = i % width;
+      const y = (i - x) / width;
+      const bit = x * depth;
+      const byte = data[y * rowBytes + (bit >> 3)] ?? 0;
+      const v = (byte >> (8 - depth - (bit & 7))) & mask;
+      if (palette) {
+        const p = palette[v] ?? [0, 0, 0];
+        pr = p[0]!; pg = p[1]!; pb = p[2]!; pa = p[3] ?? 255;
+      } else {
+        pr = pg = pb = Math.round((v * 255) / mask);
+      }
+    } else if (palette && channels === 1) {
       const p = palette[data[i]!] ?? [0, 0, 0];
       pr = p[0]!; pg = p[1]!; pb = p[2]!; pa = p[3] ?? 255;
     } else if (channels >= 3) {
@@ -118,12 +133,19 @@ export async function loadGameSet(src: FileSource): Promise<GameSet> {
     if (fileName !== `${folder}.json` && fileName.toLowerCase() !== 'block.json') continue;
     let json: unknown;
     try { json = parseLooseJson(dec.decode(await src.read(f))); } catch { continue; }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) continue;
     const localId = String(prop(json, 'ID') ?? folder);
 
     const faces: Record<string, string> = {};
     const active = prop(prop(json, 'Textures'), 'Active');
-    if (active && typeof active === 'object') {
+    if (typeof active === 'string' && active) {
+      faces.All = active;
+    } else if (active && typeof active === 'object' && !Array.isArray(active)) {
       for (const [k, v] of Object.entries(active as Record<string, unknown>)) if (typeof v === 'string') faces[k] = v;
+    }
+    if (Object.keys(faces).length === 0) {
+      const single = prop(json, 'Texture');
+      if (typeof single === 'string' && single) faces.All = single;
     }
     const names = faces.All ? [faces.All] : Object.values(faces);
     const cols: RGB[] = [];

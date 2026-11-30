@@ -22,7 +22,7 @@ import {
   parseObjToStudioMesh,
   registerCustomBlockInGameSet,
   renderStudioModIcon,
-  typeSectionFor,
+  buildCustomBlockJsonPayload,
   validateStudioProject,
   type CompiledMeshData,
   type StudioBlockType,
@@ -1142,34 +1142,15 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
           : { Active: allFaces(texName) },
       });
     } else {
-      const spaceboxType = proj.meta.type === 'cube' ? 'block' : proj.meta.type;
-      files[`${dir}/${id}.json`] = jsonBytes({
-        ID: id,
-        Name: proj.meta.name,
-        Description: proj.meta.description,
-        Category: proj.meta.category || 'building',
-        Type: spaceboxType,
-        ...(!nativeCube ? { Model: modelName } : {}),
-        IsTransparent: proj.meta.isTransparent,
-        FrontDirection: proj.meta.frontDirection,
-        Mass: proj.meta.mass,
-        Durability: proj.meta.durability,
-        PowerToDrill: proj.meta.powerToDrill,
-        ...(typeof proj.meta.efficiency === 'number' && proj.meta.efficiency !== 1 ? { Efficiency: proj.meta.efficiency } : {}),
-        Textures: nativeCube
-          ? nativeCube.texturesJson
-          : hasOff
-          ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
-          : { Active: allFaces(texName) },
-        Sounds: { Place: proj.meta.sound || 'placeMetal', ...(proj.meta.sounds ?? {}) },
-        ...(proj.meta.size ? { Size: proj.meta.size } : {}),
-        ...(typeof proj.meta.textureFit === 'boolean' ? { TextureFit: proj.meta.textureFit } : {}),
-        ...(typeof proj.meta.cellPixels === 'number' ? { CellPixels: proj.meta.cellPixels } : {}),
-        ...(proj.meta.frame ? { Frame: proj.meta.frame } : {}),
-        ...(proj.meta.sign ? { Sign: proj.meta.sign } : {}),
-        ...(proj.meta.door ? { Door: proj.meta.door } : {}),
-        ...typeSectionFor(proj.meta.type),
-      });
+      files[`${dir}/${id}.json`] = jsonBytes(
+        buildCustomBlockJsonPayload(proj.meta, {
+          modelName,
+          nativeCube,
+          texName,
+          texOffName,
+          hasOff,
+        }),
+      );
       files[`${dir}/blueprint.json`] = jsonBytes({
         Product: { Item: id, Quantity: clamp(Math.round(proj.meta.makes), 1, 255) },
         Ingredients: (proj.meta.ingredients.length ? proj.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])

@@ -631,6 +631,7 @@ export function createCylinderElement(opts: {
   axis?: AxisName;
   pivot?: V3;
   rotation?: V3;
+  textureId?: string;
 } = {}): StudioCylinder {
   const center: V3 = opts.center ? [...opts.center] as V3 : [0, 0, 0];
   return {
@@ -646,6 +647,7 @@ export function createCylinderElement(opts: {
     axis: opts.axis ?? 'y',
     pivot: opts.pivot ? [...opts.pivot] as V3 : [...center] as V3,
     rotation: opts.rotation ? [...opts.rotation] as V3 : [0, 0, 0],
+    ...(opts.textureId ? { textureId: opts.textureId } : {}),
     uv: {
       side: [0, 0, 16, 8],
       top: [16, 0, 24, 8],
@@ -1404,8 +1406,8 @@ export function compileProjectMeshData(project: StudioProject): CompiledMeshData
         const uB = sideU0 + (sideU1 - sideU0) * ((i + 1) / seg);
         // Side quad (CCW from outside)
         const b0 = ringBot[i]!, b1 = ringBot[i + 1]!, t1 = ringTop[i + 1]!, t0 = ringTop[i]!;
-        // For axis === 'y', (cos a, sin a) goes around +Y; swapping (i+1, i) ensures outward winding for positive Y height.
-        const swap = el.axis === 'x';
+        // For axis === 'y', (cos a, sin a) goes around +Y; both 'x' and 'z' swap two axes in mapCylAxis (det = -1).
+        const swap = el.axis !== 'y';
         const quad: [V3, V3, V3, V3] = swap ? [b0, b1, t1, t0] : [b1, b0, t0, t1];
         const quadUv: [number, number][] = swap
           ? [[uA, sideVBot], [uB, sideVBot], [uB, sideVTop], [uA, sideVTop]]
@@ -1481,27 +1483,35 @@ export function parseObjToStudioMesh(objText: string, name = 'Imported Mesh', ce
   const normals: number[] = [];
   const indices: number[] = [];
 
+  const finiteNum = (s: string | undefined, fallback = 0): number => {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
   for (const raw of objText.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
+    const hashIdx = raw.indexOf('#');
+    const line = (hashIdx >= 0 ? raw.slice(0, hashIdx) : raw).trim();
+    if (!line) continue;
     const parts = line.split(/\s+/);
     if (parts[0] === 'v' && parts.length >= 4) {
-      vs.push([Number(parts[1]), Number(parts[2]), Number(parts[3])]);
+      vs.push([finiteNum(parts[1]), finiteNum(parts[2]), finiteNum(parts[3])]);
     } else if (parts[0] === 'vt' && parts.length >= 3) {
-      vts.push([Number(parts[1]), Number(parts[2])]);
+      vts.push([finiteNum(parts[1]), finiteNum(parts[2])]);
     } else if (parts[0] === 'vn' && parts.length >= 4) {
-      vns.push([Number(parts[1]), Number(parts[2]), Number(parts[3])]);
+      vns.push([finiteNum(parts[1]), finiteNum(parts[2]), finiteNum(parts[3])]);
     } else if (parts[0] === 'f' && parts.length >= 4) {
-      const refs = parts.slice(1).map((tok) => {
+      const refs: Array<{ p: V3; t: [number, number]; n: V3 }> = [];
+      for (const tok of parts.slice(1)) {
         const [vi, ti, ni] = tok.split('/');
         const pIdx = Number(vi);
+        if (!Number.isInteger(pIdx) || pIdx === 0) continue;
         const tIdx = ti ? Number(ti) : 0;
         const nIdx = ni ? Number(ni) : 0;
         const p = vs[pIdx < 0 ? vs.length + pIdx : pIdx - 1] ?? [0, 0, 0];
-        const t: [number, number] = tIdx ? (vts[tIdx < 0 ? vts.length + tIdx : tIdx - 1] ?? [0, 0]) : [0, 0];
-        const n: V3 = nIdx ? (vns[nIdx < 0 ? vns.length + nIdx : nIdx - 1] ?? [0, 1, 0]) : [0, 1, 0];
-        return { p, t, n };
-      });
+        const t: [number, number] = Number.isInteger(tIdx) && tIdx !== 0 ? (vts[tIdx < 0 ? vts.length + tIdx : tIdx - 1] ?? [0, 0]) : [0, 0];
+        const n: V3 = Number.isInteger(nIdx) && nIdx !== 0 ? (vns[nIdx < 0 ? vns.length + nIdx : nIdx - 1] ?? [0, 1, 0]) : [0, 1, 0];
+        refs.push({ p, t, n });
+      }
       for (let i = 1; i + 1 < refs.length; i++) {
         const tri = [refs[0]!, refs[i]!, refs[i + 1]!] as const;
         const computedN = normalize(cross(sub(tri[1].p, tri[0].p), sub(tri[2].p, tri[0].p)));
@@ -1568,18 +1578,36 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
-  const clean = b64.replace(/^data:[^,]+,/, '').replace(/\s+/g, '');
+  let clean = b64
+    .replace(/^data:[^,]+,/, '')
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .replace(/[^A-Za-z0-9+/=]/g, '');
+  if (!clean.length) return new Uint8Array(0);
+  clean = clean.replace(/=+$/, '');
+  const rem = clean.length % 4;
+  if (rem === 1) clean = clean.slice(0, -1);
+  else if (rem === 2) clean += '==';
+  else if (rem === 3) clean += '=';
   if (!clean.length) return new Uint8Array(0);
   const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
   const out = new Uint8Array((clean.length * 3) / 4 - pad);
   const rev = new Int16Array(128).fill(-1);
   for (let i = 0; i < 64; i++) rev[B64.charCodeAt(i)] = i;
+  const sextet = (idx: number): number => {
+    const ch = clean[idx];
+    if (!ch || ch === '=') return 0;
+    const code = ch.charCodeAt(0);
+    if (code >= 128) return 0;
+    const val = rev[code]!;
+    return val >= 0 ? val : 0;
+  };
   let oi = 0;
   for (let i = 0; i < clean.length; i += 4) {
-    const a = rev[clean.charCodeAt(i)] ?? 0;
-    const b = rev[clean.charCodeAt(i + 1)] ?? 0;
-    const c = clean[i + 2] === '=' ? 0 : (rev[clean.charCodeAt(i + 2)] ?? 0);
-    const d = clean[i + 3] === '=' ? 0 : (rev[clean.charCodeAt(i + 3)] ?? 0);
+    const a = sextet(i);
+    const b = sextet(i + 1);
+    const c = sextet(i + 2);
+    const d = sextet(i + 3);
     const n = (a << 18) | (b << 12) | (c << 6) | d;
     if (oi < out.length) out[oi++] = (n >>> 16) & 255;
     if (oi < out.length) out[oi++] = (n >>> 8) & 255;
@@ -1881,6 +1909,11 @@ export function importBbmodel(jsonText: string): StudioProject {
     if (e.spacebox_cylinder && typeof e.spacebox_cylinder === 'object') {
       const sc = e.spacebox_cylinder as Record<string, unknown>;
       const scUv = (sc.uv as Record<string, UVRectPx>) ?? {};
+      const cylFaces = e.faces && typeof e.faces === 'object'
+        ? (e.faces as Record<string, { texture?: unknown }>)
+        : {};
+      const firstCylTex = Object.values(cylFaces)[0]?.texture;
+      const cylTexId = slotIdOf(firstCylTex);
       elements.push({
         id,
         kind: 'cylinder',
@@ -1894,6 +1927,7 @@ export function importBbmodel(jsonText: string): StudioProject {
         axis: (sc.axis as AxisName) ?? 'y',
         pivot,
         rotation,
+        ...(cylTexId ? { textureId: cylTexId } : {}),
         uv: {
           side: [...(scUv.side ?? [0, 0, 16, 8])] as UVRectPx,
           top: [...(scUv.top ?? [16, 0, 24, 8])] as UVRectPx,
@@ -1968,12 +2002,15 @@ export function importBbmodel(jsonText: string): StudioProject {
     elements.push(box);
   }
 
-  const savedMeta = raw.spacebox_meta as Partial<StudioBlockMeta> | undefined;
+  const savedMeta = (raw.spacebox_meta && typeof raw.spacebox_meta === 'object' && !Array.isArray(raw.spacebox_meta))
+    ? (raw.spacebox_meta as Partial<StudioBlockMeta>)
+    : undefined;
   const rawName = String(raw.name ?? 'custom_block');
   const cleanId = rawName.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+/, '') || 'custom_block';
   const meta: StudioBlockMeta = {
+    ...(savedMeta ?? {}),
     modId: savedMeta?.modId ?? 'studio_mod',
-    modName: savedMeta?.modName ?? "Studio Custom Pack",
+    modName: savedMeta?.modName ?? 'Studio Custom Pack',
     author: savedMeta?.author ?? 'Spacebox Studio',
     version: savedMeta?.version ?? '0.1.0',
     blockId: savedMeta?.blockId ?? cleanId,
@@ -2118,18 +2155,111 @@ const allFaces = (name: string) => ({ All: name, Up: name, Down: name, Left: nam
 
 export function typeSectionFor(type: StudioBlockType): Record<string, unknown> {
   switch (type) {
-    case 'generator': return { Generator: { Output: 60 } };
-    case 'thruster': return { Thruster: { Force: 180, Power: 20, Clearance: 2 } };
-    case 'door': return { Door: { MoveDirection: { x: 0, y: 1, z: 0 }, Speed: 2.5, OpenTime: 3, AutoClose: true } };
-    case 'storage': return { StorageSize: { Columns: 4, Rows: 3 } };
+    case 'generator': return { Generator: { Power: 60 } };
+    case 'thruster': return { Thruster: { Force: 180, Power: 20, NozzleLength: 2 } };
+    case 'door': return { Door: { MoveDirection: 'Up', Speed: 2.5, OpenTime: 3, AutoClose: true } };
+    case 'storage': return { StorageSize: { x: 4, y: 3 } };
     case 'explosive': return { Explosive: { Radius: 6, Damage: 120 } };
-    case 'cannon': return { Cannon: { Projectile: 'bullet_standard', ReloadTime: 0.6, Power: 15 } };
-    case 'shipconsole': return { Console: { Groups: 4, Power: 5 } };
-    case 'oxygengenerator': return { OxygenGenerator: { WaterItem: 'water', Rate: 0.25 } };
+    case 'cannon': return { Cannon: { Projectile: 'p_cannon_light', ReloadTime: 0.6, Power: 15 } };
+    case 'shipconsole': return { Console: { Buttons: 8, Power: 15 } };
+    case 'oxygengenerator': return { OxygenGenerator: { WaterItem: 'water', TankCapacity: 50, WaterConsumeInterval: 120, WaterFillInterval: 1 } };
     case 'furnace': return { Processing: { Power: 20, RecipeType: 'furnace' } };
     case 'crusher': return { Processing: { Power: 25, RecipeType: 'crusher' } };
     default: return {};
   }
+}
+
+function isPlainObj(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+/**
+ * Builds the canonical Spacebox `BlockJSON` payload for a custom block project, layering:
+ * 1. `typeSectionFor(meta.type)` defaults,
+ * 2. `meta.rawBlockJson` (preserving Spacebox 0.1.6 & unrecognized fields),
+ * 3. core `StudioBlockMeta` fields,
+ * 4. explicit typed section overrides (`door`, `cannon`, `storageSize`, `generator`, `explosive`, etc.).
+ */
+export function buildCustomBlockJsonPayload(
+  meta: StudioBlockMeta,
+  opts: {
+    modelName: string;
+    nativeCube: { texturesJson: Record<string, unknown> } | null;
+    texName: string;
+    texOffName: string;
+    hasOff: boolean;
+  },
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(typeSectionFor(meta.type))) {
+    out[k] = isPlainObj(v) ? { ...v } : v;
+  }
+  if (isPlainObj(meta.rawBlockJson)) {
+    for (const [k, v] of Object.entries(meta.rawBlockJson)) {
+      if (isPlainObj(out[k]) && isPlainObj(v)) {
+        out[k] = { ...(out[k] as Record<string, unknown>), ...v };
+      } else {
+        out[k] = v;
+      }
+    }
+  }
+
+  const spaceboxType = meta.type === 'cube' ? (meta.rawType || 'block') : meta.type;
+  out.ID = meta.blockId;
+  out.Name = meta.name;
+  out.Description = meta.description;
+  out.Category = meta.category || 'building';
+  out.Type = spaceboxType;
+  if (opts.nativeCube) {
+    delete out.Model;
+  } else {
+    out.Model = opts.modelName;
+  }
+  out.IsTransparent = meta.isTransparent;
+  out.FrontDirection = meta.frontDirection;
+  out.Mass = meta.mass;
+  out.Durability = meta.durability;
+  out.PowerToDrill = meta.powerToDrill;
+  if (typeof meta.efficiency === 'number' && meta.efficiency !== 1) {
+    out.Efficiency = meta.efficiency;
+  } else if (meta.efficiency === 1) {
+    delete out.Efficiency;
+  }
+  out.Textures = opts.nativeCube
+    ? opts.nativeCube.texturesJson
+    : opts.hasOff
+    ? { Active: allFaces(opts.texName), Inactive: allFaces(opts.texOffName) }
+    : { Active: allFaces(opts.texName) };
+  out.Sounds = {
+    ...(isPlainObj(out.Sounds) ? out.Sounds : {}),
+    ...(isPlainObj(meta.sounds) ? meta.sounds : {}),
+    Place: meta.sound || meta.sounds?.Place || 'placeMetal',
+  };
+
+  const mergeSec = (key: string, sec: unknown): void => {
+    if (!isPlainObj(sec)) return;
+    out[key] = isPlainObj(out[key]) ? { ...(out[key] as Record<string, unknown>), ...sec } : { ...sec };
+  };
+
+  mergeSec('Size', meta.size);
+  if (typeof meta.textureFit === 'boolean') out.TextureFit = meta.textureFit;
+  if (typeof meta.cellPixels === 'number') out.CellPixels = meta.cellPixels;
+  mergeSec('Frame', meta.frame);
+  mergeSec('Sign', meta.sign);
+  mergeSec('Door', meta.door);
+  mergeSec('Cannon', meta.cannon);
+  mergeSec('Explosive', meta.explosive);
+  mergeSec('Generator', meta.generator);
+  mergeSec('StorageSize', meta.storageSize);
+  mergeSec('Disassembler', meta.disassembler);
+  if (typeof meta.drop === 'string' && meta.drop) out.Drop = meta.drop;
+  if (typeof meta.dropQuantity === 'number') out.DropQuantity = meta.dropQuantity;
+  if (meta.lightColor !== undefined) out.LightColor = meta.lightColor;
+  if (typeof meta.rotation === 'string' && meta.rotation) out.Rotation = meta.rotation;
+  if (typeof meta.thrusterForce === 'number') out.ThrusterForce = meta.thrusterForce;
+  mergeSec('Torques', meta.torques);
+
+  return out;
 }
 
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
@@ -2286,28 +2416,13 @@ export function buildCustomBlockModFiles(projectIn: StudioProject): Record<strin
     if (hasEm) files[`${blockDir}/Emissions/${texName}.png`] = encodeLayerPng(texture, 'em');
   }
 
-  const spaceboxType = meta.type === 'cube' ? 'block' : meta.type;
-  const blockJson: Record<string, unknown> = {
-    ID: id,
-    Name: meta.name,
-    Description: meta.description,
-    Category: meta.category || 'building',
-    ...(spaceboxType !== 'block' ? { Type: spaceboxType } : { Type: 'block' }),
-    ...(!nativeCube ? { Model: modelName } : {}),
-    IsTransparent: meta.isTransparent,
-    FrontDirection: meta.frontDirection,
-    Mass: meta.mass,
-    Durability: meta.durability,
-    PowerToDrill: meta.powerToDrill,
-    ...(typeof meta.efficiency === 'number' && meta.efficiency !== 1 ? { Efficiency: meta.efficiency } : {}),
-    Textures: nativeCube
-      ? nativeCube.texturesJson
-      : hasOff
-      ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
-      : { Active: allFaces(texName) },
-    Sounds: { Place: meta.sound || 'placeMetal' },
-    ...typeSectionFor(meta.type),
-  };
+  const blockJson = buildCustomBlockJsonPayload(meta, {
+    modelName,
+    nativeCube,
+    texName,
+    texOffName,
+    hasOff,
+  });
   files[`${blockDir}/${id}.json`] = jsonBytes(blockJson);
 
   const ingredients = (meta.ingredients.length ? meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
@@ -2323,7 +2438,8 @@ export function buildCustomBlockModFiles(projectIn: StudioProject): Record<strin
 
 export function buildCustomBlockModZip(project: StudioProject): Uint8Array {
   const raw = buildCustomBlockModFiles(project);
-  const folder = project.meta.modName.replace(/[\\/:*?"<>|]/g, '_').trim() || project.meta.modId;
+  const rawFolder = project.meta.modName.replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '_').trim().replace(/^\.+|\.+$/g, '').trim();
+  const folder = rawFolder && rawFolder !== '.' && rawFolder !== '..' ? rawFolder : (project.meta.modId || 'mod');
   const wrapped: Record<string, Uint8Array> = {};
   for (const [rel, bytes] of Object.entries(raw)) wrapped[`${folder}/${rel}`] = bytes;
   return zipSync(wrapped);

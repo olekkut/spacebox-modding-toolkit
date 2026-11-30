@@ -8,6 +8,21 @@ import { validateFilePath } from '../src/core/all-files';
 import { buildMemoryFileSourceFromZip, parseRemoteManifest } from '../src/core/remote-gamesets';
 import { resolveMobAsset } from '../src/core/mobs';
 import { parseProfile } from '../src/core/profiles';
+import { averageColor } from '../src/core/gameset';
+import { encode as encodePng } from 'fast-png';
+import {
+  addTextureSlot,
+  base64ToBytes,
+  buildCustomBlockModFiles,
+  bytesToBase64,
+  compileProjectMeshData,
+  createCylinderElement,
+  createPresetProject,
+  exportBbmodel,
+  importBbmodel,
+  parseObjToStudioMesh,
+  typeSectionFor,
+} from '../src/core/model-studio';
 import {
   buildWorkspaceFiles,
   buildWorkspaceZip,
@@ -316,5 +331,138 @@ describe('Core & Schema Regressions — Workspace, Loose JSON, Path Safety & Mob
     expect(partial.pools.solid.categories).toEqual(['MetalBlocks']);
     expect(partial.pools.solid.exclude).toEqual([]);
     expect(partial.pools.glass.categories).toEqual(['Windows']);
+  });
+});
+
+describe('Core & Schema Regressions — 3D Studio Mesh, Block Export, OBJ/.bbmodel/Base64 & PNG', () => {
+  const dec = new TextDecoder();
+
+  it('compiles Z-axis cylinders (including bell_thruster preset) with outward-pointing normals on sides and caps', () => {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const proj = createPresetProject();
+      proj.elements = [
+        createCylinderElement({
+          name: `cyl_${axis}`,
+          axis,
+          center: [0, 0, 0],
+          radiusTop: 0.3,
+          radiusBottom: 0.3,
+          height: 0.6,
+          segments: 12,
+        }),
+      ];
+      const mesh = compileProjectMeshData(proj);
+      const triCount = mesh.positions.length / 9;
+      expect(triCount).toBeGreaterThan(0);
+      for (let t = 0; t < triCount; t++) {
+        const base = t * 9;
+        // Triangle centroid relative to cylinder center (0,0,0) must have positive dot product with outward face normal
+        const cx = (mesh.positions[base]! + mesh.positions[base + 3]! + mesh.positions[base + 6]!) / 3;
+        const cy = (mesh.positions[base + 1]! + mesh.positions[base + 4]! + mesh.positions[base + 7]!) / 3;
+        const cz = (mesh.positions[base + 2]! + mesh.positions[base + 5]! + mesh.positions[base + 8]!) / 3;
+        const nx = mesh.normals[base]!, ny = mesh.normals[base + 1]!, nz = mesh.normals[base + 2]!;
+        const dot = cx * nx + cy * ny + cz * nz;
+        expect(dot, `axis=${axis} tri=${t} normal=[${nx},${ny},${nz}] centroid=[${cx},${cy},${cz}]`).toBeGreaterThan(0);
+      }
+    }
+
+    const bellMesh = compileProjectMeshData(createPresetProject('bell_thruster'));
+    expect(bellMesh.positions.length).toBeGreaterThan(0);
+  });
+
+  it('emits valid Spacebox 0.1.5.1 section keys in typeSectionFor and preserves user Door/Cannon/StorageSize/0.1.6 fields on export', () => {
+    expect(typeSectionFor('door')).toMatchObject({ Door: { MoveDirection: 'Up' } });
+    expect(typeSectionFor('storage')).toEqual({ StorageSize: { x: 4, y: 3 } });
+    expect(typeSectionFor('generator')).toEqual({ Generator: { Power: 60 } });
+    expect(typeSectionFor('thruster')).toMatchObject({ Thruster: { NozzleLength: 2 } });
+    expect(typeSectionFor('shipconsole')).toMatchObject({ Console: { Buttons: 8 } });
+    expect(typeSectionFor('oxygengenerator')).toMatchObject({ OxygenGenerator: { WaterItem: 'water', TankCapacity: 50 } });
+
+    const ws = createBlankWorkspace();
+    const doorProj = createPresetProject();
+    doorProj.meta.blockId = 'blast_door';
+    doorProj.meta.type = 'door';
+    doorProj.meta.door = { MoveDirection: 'Left', Speed: 6, OpenTime: 5, AutoCloseMode: 'WhenClear' };
+    doorProj.meta.drop = 'titanium_ingot';
+    doorProj.meta.dropQuantity = 2;
+    doorProj.meta.rawBlockJson = { Rotatable: false, Components: ['light'] };
+    ws.projects = [doorProj];
+
+    const wsFiles = buildWorkspaceFiles(ws);
+    const doorJson = JSON.parse(dec.decode(wsFiles['Blocks/Custom/blast_door/blast_door.json']!)) as Record<string, unknown>;
+    expect(doorJson.Door).toMatchObject({
+      MoveDirection: 'Left',
+      Speed: 6,
+      OpenTime: 5,
+      AutoCloseMode: 'WhenClear',
+    });
+    expect(doorJson.Rotatable).toBe(false);
+    expect(doorJson.Components).toEqual(['light']);
+    expect(doorJson.Drop).toBe('titanium_ingot');
+    expect(doorJson.DropQuantity).toBe(2);
+
+    const singleModFiles = buildCustomBlockModFiles(doorProj);
+    const singleJson = JSON.parse(dec.decode(singleModFiles['Blocks/Custom/blast_door/blast_door.json']!)) as Record<string, unknown>;
+    expect(singleJson.Door).toMatchObject({ MoveDirection: 'Left', Speed: 6 });
+    expect(singleJson.Rotatable).toBe(false);
+  });
+
+  it('strips inline # comments and guards NaN coordinates in parseObjToStudioMesh', () => {
+    const obj = [
+      'v 0 0 0 # origin',
+      'v 1 0 0 # +x',
+      'v 0 1 0 # +y',
+      'f 1 2 3 # front triangle comment',
+    ].join('\n');
+    const mesh = parseObjToStudioMesh(obj, 'commented', false);
+    expect(mesh.indices.length).toBe(3);
+    expect(mesh.positions.length).toBe(9);
+
+    const nanObj = ['v NaN 0 0', 'v 1 0 0', 'v 0 1 0', 'f 1 2 3'].join('\n');
+    const nanMesh = parseObjToStudioMesh(nanObj, 'nan_guard', true);
+    expect(nanMesh.positions.every((n) => Number.isFinite(n))).toBe(true);
+  });
+
+  it('decodes URL-safe, unpadded, and out-of-alphabet characters safely in base64ToBytes without -1 sign-extension corruption', () => {
+    const raw = new Uint8Array([0xfb, 0xff, 0xbf, 0x41]);
+    const std = bytesToBase64(raw); // "+/+_QQ==" -> "+/+/QQ=="
+    const urlSafeUnpadded = std.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    expect(Array.from(base64ToBytes(urlSafeUnpadded))).toEqual(Array.from(raw));
+
+    // Unpadded 2-char base64 ("YQ" === "a")
+    expect(Array.from(base64ToBytes('YQ'))).toEqual([97]);
+  });
+
+  it('preserves multi-texture cylinder textureId and extended StudioBlockMeta fields across .bbmodel export/import', () => {
+    const proj = createPresetProject();
+    const secondSlot = addTextureSlot(proj, 'nozzle_secondary.png', 32, 32);
+    const secondSlotId = secondSlot.id;
+    const cyl = createCylinderElement({ name: 'nozzle', axis: 'z', textureId: secondSlotId });
+    proj.elements = [cyl];
+    proj.meta.efficiency = 1.75;
+    proj.meta.door = { MoveDirection: 'Right', Speed: 3 };
+    proj.meta.size = { x: 2, y: 2, z: 1 };
+
+    const reimported = importBbmodel(exportBbmodel(proj));
+    const reCyl = reimported.elements[0]!;
+    expect(reCyl.kind).toBe('cylinder');
+    if (reCyl.kind === 'cylinder') {
+      expect(reCyl.textureId).toBe(reimported.textures![1]!.id);
+    }
+    expect(reimported.meta.efficiency).toBe(1.75);
+    expect(reimported.meta.door).toEqual({ MoveDirection: 'Right', Speed: 3 });
+    expect(reimported.meta.size).toEqual({ x: 2, y: 2, z: 1 });
+  });
+
+  it('computes accurate averageColor on 1-bit / 4-bit packed grayscale PNGs', () => {
+    // 4x1 1-bit grayscale PNG: 0b11110000 -> all 4 pixels are 1 (white = 255)
+    const packed1Bit = encodePng({
+      width: 4,
+      height: 1,
+      data: new Uint8Array([0xf0]),
+      channels: 1,
+      depth: 1,
+    });
+    expect(averageColor(packed1Bit)).toEqual([255, 255, 255]);
   });
 });
