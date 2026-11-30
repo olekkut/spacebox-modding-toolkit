@@ -146,12 +146,17 @@ export const TEMPLATE_MOB_INFOBOX_XML = `<infobox theme="spacebox-mob">
 
 /** Converts a display name to a safe MediaWiki URL/file slug. */
 export function wikiPageSlug(name: string): string {
-  return name.trim().replace(/\s+/g, '_').replace(/[<>:"/\\|?*]/g, '_');
+  return String(name ?? '')
+    .replace(/[\x00-\x1f\x7f]+/g, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[<>:"/\\|?*#[\]{}]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 }
 
 /** Builds a direct Spacebox Miraheze Wiki URL for an entry title (e.g. "Iron Ore" -> ".../wiki/Iron_Ore"). */
 export function wikiPageUrl(title: string, baseUrl = SPACEBOX_WIKI_BASE): string {
-  const slug = wikiPageSlug(title || 'Main_Page');
+  const slug = wikiPageSlug(title) || 'Main_Page';
   return `${baseUrl.replace(/\/+$/, '')}/${encodeURIComponent(slug).replace(/%3A/g, ':')}`;
 }
 
@@ -160,17 +165,38 @@ export function wikiPageUrl(title: string, baseUrl = SPACEBOX_WIKI_BASE): string
  * (e.g. "Iron Ore" -> "Iron_ore.png", "Heavy Rock" -> "Heavy_rock.png").
  */
 export function wikiImageFilename(name: string): string {
-  const slug = wikiPageSlug(name || 'block');
+  const slug = wikiPageSlug(name) || 'Block';
   return `${slug.charAt(0).toUpperCase()}${slug.slice(1).toLowerCase()}.png`;
 }
 
+function stripInvalidXmlChars(s: string): string {
+  return String(s ?? '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '');
+}
+
 function escapeXml(s: string): string {
-  return s
+  return stripInvalidXmlChars(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+function sanitizeWikiLinkTitle(s: string): string {
+  return String(s ?? '')
+    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/[[\]{}|#<>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeWikiCell(v: unknown): string {
+  return String(v ?? '')
+    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\{\{/g, '&#123;&#123;')
+    .replace(/\}\}/g, '&#125;&#125;')
+    .replace(/\|/g, '&#124;')
+    .trim();
 }
 
 function buildLookupIndex(ctx: WikiEntityContext) {
@@ -373,8 +399,8 @@ export function generateBlockWiki(ctx: WikiEntityContext, project: StudioProject
   const m = project.meta;
   const raw = (m.rawBlockJson ?? {}) as Record<string, unknown>;
   const bid = m.blockId;
-  const title = (m.name || bid).trim();
-  const slug = wikiPageSlug(title);
+  const title = sanitizeWikiLinkTitle(m.name || bid) || bid;
+  const slug = wikiPageSlug(title) || wikiPageSlug(bid) || 'Block';
   const imageFilename = wikiImageFilename(title);
   const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
   const btype = String(m.rawType ?? m.type ?? 'block').toLowerCase();
@@ -543,8 +569,8 @@ export function generateItemWiki(ctx: WikiEntityContext, itemId: string, item: I
   const idx = buildLookupIndex(ctx);
   const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const rec = item as unknown as Record<string, unknown>;
-  const title = String(rec.Name ?? itemId).trim();
-  const slug = wikiPageSlug(title);
+  const title = sanitizeWikiLinkTitle(String(rec.Name ?? itemId)) || itemId;
+  const slug = wikiPageSlug(title) || wikiPageSlug(itemId) || 'Item';
   const imageFilename = wikiImageFilename(title);
   const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
   const itype = String(rec.Type ?? 'item');
@@ -668,8 +694,8 @@ export function generateMobWiki(ctx: WikiEntityContext, mobId: string, mob: MobJ
   const idx = buildLookupIndex(ctx);
   const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const rec = mob as unknown as Record<string, unknown>;
-  const title = String(rec.Name ?? mobId).trim();
-  const slug = wikiPageSlug(title);
+  const title = sanitizeWikiLinkTitle(String(rec.Name ?? mobId)) || mobId;
+  const slug = wikiPageSlug(title) || wikiPageSlug(mobId) || 'Mob';
   const imageFilename = wikiImageFilename(title);
   const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
   const health = rec.Health ?? rec.MaxHealth ?? '-';
@@ -772,10 +798,10 @@ export function generateBlocksIndexWiki(ctx: WikiEntityContext): WikiPageOutput 
   const cats = Array.from(new Set([...preferred.filter((c) => grouped.has(c)), ...Array.from(grouped.keys()).sort()]));
 
   for (const cat of cats) {
-    lines.push(`=== ${cat} ===`, '{| class="wikitable sortable"', '! Block !! Type !! Power to Drill !! Mass (kg) !! Durability');
+    lines.push(`=== ${sanitizeWikiCell(cat)} ===`, '{| class="wikitable sortable"', '! Block !! Type !! Power to Drill !! Mass (kg) !! Durability');
     for (const p of grouped.get(cat) ?? []) {
-      const name = (p.meta.name || p.meta.blockId).trim();
-      const btype = p.meta.rawType ?? p.meta.type ?? 'block';
+      const name = sanitizeWikiLinkTitle(p.meta.name || p.meta.blockId) || p.meta.blockId;
+      const btype = sanitizeWikiCell(p.meta.rawType ?? p.meta.type ?? 'block');
       lines.push('|-', `| [[${name}]] || ${btype} || ${p.meta.powerToDrill ?? 0} || ${p.meta.mass ?? 1} || ${p.meta.durability ?? '-'}`);
     }
     lines.push('|}', '');
@@ -801,8 +827,8 @@ export function generateItemsIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
     if (seen.has(id) || !ctx.items.has(id)) continue;
     seen.add(id);
     const rec = ctx.items.get(id) as unknown as Record<string, unknown>;
-    const name = String(rec.Name ?? id).trim();
-    lines.push('|-', `| [[${name}]] || ${rec.Type ?? 'item'} || ${rec.Category ?? '-'} || ${rec.MaxStack ?? 64}`);
+    const name = sanitizeWikiLinkTitle(String(rec.Name ?? id)) || id;
+    lines.push('|-', `| [[${name}]] || ${sanitizeWikiCell(rec.Type ?? 'item')} || ${sanitizeWikiCell(rec.Category ?? '-')} || ${sanitizeWikiCell(rec.MaxStack ?? 64)}`);
   }
   lines.push('|}', '');
   return { title: 'Items', slug: 'Items', filename: 'Items_index.wikitext', imageFilename: '', wikitext: `${lines.join('\n').trim()}\n` };
@@ -821,8 +847,17 @@ export function generateMobsIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
   ];
   for (const [id, mob] of ctx.mobs) {
     const rec = mob as unknown as Record<string, unknown>;
-    const name = String(rec.Name ?? id).trim();
-    lines.push('|-', `| [[${name}]] || ${rec.Behaviour ?? 'parasite'} || ${rec.MaxHealth ?? rec.Health ?? '-'} || ${rec.Damage ?? rec.AttackDamage ?? '-'}`);
+    const name = sanitizeWikiLinkTitle(String(rec.Name ?? id)) || id;
+    const damage =
+      typeof rec.MinDamage === 'number' && typeof rec.MaxDamage === 'number'
+        ? rec.MinDamage === rec.MaxDamage
+          ? String(rec.MinDamage)
+          : `${rec.MinDamage}-${rec.MaxDamage}`
+        : (rec.Damage ?? rec.AttackDamage ?? '-');
+    lines.push(
+      '|-',
+      `| [[${name}]] || ${sanitizeWikiCell(rec.Behaviour ?? 'parasite')} || ${sanitizeWikiCell(rec.MaxHealth ?? rec.Health ?? '-')} || ${sanitizeWikiCell(damage)}`,
+    );
   }
   lines.push('|}', '');
   return { title: 'Mobs', slug: 'Mobs', filename: 'Mobs_index.wikitext', imageFilename: '', wikitext: `${lines.join('\n').trim()}\n` };
@@ -836,6 +871,7 @@ export function buildMediaWikiImportXml(
   const username = opts?.username ?? 'ModAuthor';
   const comment = opts?.comment ?? 'Generated by Modding Toolkit for Spacebox';
   const ts = opts?.timestampIso ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const te = new TextEncoder();
 
   const out: string[] = [
     '<mediawiki xmlns="http://www.mediawiki.org/xml/export-0.11/" version="0.11" xml:lang="en">',
@@ -846,10 +882,12 @@ export function buildMediaWikiImportXml(
   ];
 
   for (const page of pages) {
-    const bytes = new TextEncoder().encode(page.wikitext).length;
+    const cleanWikitext = stripInvalidXmlChars(page.wikitext);
+    const bytes = te.encode(cleanWikitext).length;
+    const cleanTitle = sanitizeWikiLinkTitle(page.title) || 'Untitled';
     out.push(
       '  <page>',
-      `    <title>${escapeXml(page.title)}</title>`,
+      `    <title>${escapeXml(cleanTitle)}</title>`,
       '    <ns>0</ns>',
       '    <revision>',
       `      <timestamp>${escapeXml(ts)}</timestamp>`,
@@ -857,7 +895,7 @@ export function buildMediaWikiImportXml(
       `      <comment>${escapeXml(comment)}</comment>`,
       '      <model>wikitext</model>',
       '      <format>text/x-wiki</format>',
-      `      <text bytes="${bytes}" xml:space="preserve">${escapeXml(page.wikitext)}</text>`,
+      `      <text bytes="${bytes}" xml:space="preserve">${escapeXml(cleanWikitext)}</text>`,
       '    </revision>',
       '  </page>',
     );
@@ -867,25 +905,31 @@ export function buildMediaWikiImportXml(
   return out.join('\n');
 }
 
+const MAX_UPSCALE_DIM = 4096;
+
 /**
  * Upscales a pixel-art PNG by the largest integer multiplier that fits within `targetSize`
  * using strict nearest-neighbor pixel replication (zero blurring or color blending).
  * Returns original bytes unchanged if the image is already >= `targetSize` or cannot be decoded.
  */
 export function upscalePixelPngNearest(pngBytes: Uint8Array, targetSize: number): Uint8Array {
-  if (!pngBytes || pngBytes.byteLength === 0 || targetSize <= 0) return pngBytes;
+  if (!pngBytes || pngBytes.byteLength === 0 || !(targetSize > 0)) return pngBytes;
+  const cappedTarget = Number.isFinite(targetSize)
+    ? Math.min(Math.floor(targetSize), MAX_UPSCALE_DIM)
+    : MAX_UPSCALE_DIM;
   try {
     const info = decodePng(pngBytes);
     const srcW = info.width;
     const srcH = info.height;
     const maxDim = Math.max(srcW, srcH);
-    if (maxDim <= 0 || maxDim >= targetSize) return pngBytes;
-    const scale = Math.floor(targetSize / maxDim);
+    if (maxDim <= 0 || maxDim >= cappedTarget) return pngBytes;
+    const scale = Math.floor(cappedTarget / maxDim);
     if (scale <= 1) return pngBytes;
 
-    const srcRgba = decodePngToRgba(pngBytes, srcW, srcH);
     const outW = srcW * scale;
     const outH = srcH * scale;
+    if (outW > MAX_UPSCALE_DIM || outH > MAX_UPSCALE_DIM) return pngBytes;
+    const srcRgba = decodePngToRgba(pngBytes, srcW, srcH);
     const outRgba = new Uint8Array(outW * outH * 4);
 
     for (let sy = 0; sy < srcH; sy++) {
@@ -940,22 +984,28 @@ export function buildWikiExportFiles(ctx: WikiEntityContext): Record<string, Uin
     xmlPages.push(mobsIdx);
   }
 
+  const putEntityPage = (folder: string, entityId: string, page: WikiPageOutput): void => {
+    let relPath = `${folder}/${page.filename}`;
+    let xmlTitle = page.title;
+    if (files[relPath]) {
+      const disambigSlug = wikiPageSlug(`${page.slug}_${entityId}`) || wikiPageSlug(entityId) || `${page.slug}_2`;
+      relPath = `${folder}/${disambigSlug}.wikitext`;
+      xmlTitle = `${page.title} (${entityId})`;
+    }
+    files[relPath] = enc.encode(page.wikitext);
+    xmlPages.push({ title: xmlTitle, wikitext: page.wikitext });
+  };
+
   for (const p of ctx.blocks) {
-    const page = generateBlockWiki(ctx, p);
-    files[`blocks/${page.filename}`] = enc.encode(page.wikitext);
-    xmlPages.push(page);
+    putEntityPage('blocks', p.meta.blockId, generateBlockWiki(ctx, p));
   }
 
   for (const [id, item] of ctx.items) {
-    const page = generateItemWiki(ctx, id, item);
-    files[`items/${page.filename}`] = enc.encode(page.wikitext);
-    xmlPages.push(page);
+    putEntityPage('items', id, generateItemWiki(ctx, id, item));
   }
 
   for (const [id, mob] of ctx.mobs) {
-    const page = generateMobWiki(ctx, id, mob);
-    files[`mobs/${page.filename}`] = enc.encode(page.wikitext);
-    xmlPages.push(page);
+    putEntityPage('mobs', id, generateMobWiki(ctx, id, mob));
   }
 
   files['templates/Template_BlockInfobox.wikitext'] = enc.encode(TEMPLATE_BLOCK_INFOBOX_XML);

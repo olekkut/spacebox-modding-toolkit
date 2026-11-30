@@ -2,11 +2,12 @@
 // Zero DOM or Three.js imports so Vitest runs directly.
 
 export function escapeHtml(s: string): string {
-  return s
+  return String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -16,7 +17,7 @@ export function escapeHtml(s: string): string {
 export function highlightJsonHtml(src: string): string {
   // Single-pass tokenizer so replacements never corrupt previously emitted HTML spans.
   const tokenRe =
-    /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\u[0-9a-fA-F]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],:])/g;
+    /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\[\s\S]|[^"\\\r\n])*"?)(\s*:)?|\b(true|false)\b|\b(null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],:])/g;
 
   let out = '';
   let last = 0;
@@ -84,10 +85,13 @@ function highlightWikiInline(line: string): string {
 export function highlightWikitextHtml(src: string): string {
   return src
     .split('\n')
-    .map((line) => {
+    .map((rawLine) => {
+      const hasCr = rawLine.endsWith('\r');
+      const line = hasCr ? rawLine.slice(0, -1) : rawLine;
+      const cr = hasCr ? '\r' : '';
       // Headings: == Heading == or === Subheading ===
       if (/^\s*={2,6}.+={2,6}\s*$/.test(line)) {
-        return `<span class="hl-hdr" style="color:#60a5fa;font-weight:700;">${escapeHtml(line)}</span>`;
+        return `<span class="hl-hdr" style="color:#60a5fa;font-weight:700;">${escapeHtml(line)}</span>${cr}`;
       }
       // Template parameter lines: | Param = value
       const paramMatch = /^(\s*\|\s*)([\w\s-]+?)(\s*=\s*)(.*)$/.exec(line);
@@ -97,19 +101,20 @@ export function highlightWikitextHtml(src: string): string {
           `<span class="hl-pun" style="color:#94a3b8;">${escapeHtml(pipe!)}</span>` +
           `<span class="hl-key" style="color:#38bdf8;font-weight:600;">${escapeHtml(key!)}</span>` +
           `<span class="hl-pun" style="color:#94a3b8;">${escapeHtml(eq!)}</span>` +
-          highlightWikiInline(val!)
+          highlightWikiInline(val!) +
+          cr
         );
       }
       // Wikitable headers / borders: {| , |- , |} , ! Header
       if (/^\s*(\{\||\|-|\|\}|!)/.test(line)) {
-        return `<span class="hl-tbl" style="color:#a78bfa;">${highlightWikiInline(line)}</span>`;
+        return `<span class="hl-tbl" style="color:#a78bfa;">${highlightWikiInline(line)}</span>${cr}`;
       }
       // Bullet items: * ...
       const bulletMatch = /^(\s*\*+\s+)(.*)$/.exec(line);
       if (bulletMatch) {
-        return `<span class="hl-bul" style="color:#f59e0b;font-weight:700;">${escapeHtml(bulletMatch[1]!)}</span>${highlightWikiInline(bulletMatch[2]!)}`;
+        return `<span class="hl-bul" style="color:#f59e0b;font-weight:700;">${escapeHtml(bulletMatch[1]!)}</span>${highlightWikiInline(bulletMatch[2]!)}${cr}`;
       }
-      return highlightWikiInline(line);
+      return `${highlightWikiInline(line)}${cr}`;
     })
     .join('\n');
 }

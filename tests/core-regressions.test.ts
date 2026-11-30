@@ -34,6 +34,17 @@ import {
   type WorkspaceValidationInput,
 } from '../src/schema/validator';
 import { previewMigration } from '../src/schema/migrator';
+import { escapeHtml, highlightJsonHtml, highlightWikitextHtml } from '../src/core/syntax-highlight';
+import {
+  buildMediaWikiImportXml,
+  buildWikiExportFiles,
+  generateMobsIndexWiki,
+  upscalePixelPngNearest,
+  wikiImageFilename,
+  wikiPageSlug,
+  type WikiEntityContext,
+} from '../src/core/wiki-export';
+import type { MobJSON } from '../src/core/mobs';
 import {
   buildWorkspaceFiles,
   buildWorkspaceZip,
@@ -542,5 +553,85 @@ describe('Core & Schema Regressions — Multi-Version Schema Validator, Detector
     expect(preview.changes.some((c) => c.field === 'MinBaseVersion')).toBe(false);
     expect(preview.changes.some((c) => c.field === 'Door.AutoCloseMode' && c.toValue === 'never')).toBe(true);
     expect(compareVersions('v0.1.6', '0.1.6.0')).toBe(0);
+  });
+});
+
+describe('Core & Schema Regressions — Syntax Highlighter & MediaWiki Export', () => {
+  it("escapes single quotes in escapeHtml and handles CRLF, incomplete \\u escapes, and unclosed /* comments in syntax highlighters", () => {
+    expect(escapeHtml(`a'b"c<d>e&f`)).toBe('a&#39;b&quot;c&lt;d&gt;e&amp;f');
+
+    const crlfWiki = "{{BlockInfobox\r\n| Mass = 5\r\n* '''Durability:''' 50\r\n}}";
+    const wikiHtml = highlightWikitextHtml(crlfWiki);
+    expect(wikiHtml).toContain('class="hl-key"');
+    expect(wikiHtml).toContain('class="hl-bul"');
+
+    // Incomplete \u escape inside first string must not invert string/key quotes for subsequent keys
+    const brokenUnicodeJson = '{"first": "bad\\u12", "second": "ok"} /* unclosed comment';
+    const jsonHtml = highlightJsonHtml(brokenUnicodeJson);
+    expect(jsonHtml).toContain('<span class="hl-key" style="color:#7dd3fc;">&quot;second&quot;</span>');
+    expect(jsonHtml).toContain('<span class="hl-str" style="color:#f6ad7b;">&quot;ok&quot;</span>');
+    expect(jsonHtml).toContain('class="hl-cmt"');
+  });
+
+  it('renders MinDamage-MaxDamage in generateMobsIndexWiki, disambiguates colliding wiki filenames, strips XML 1.0 C0 chars, and bounds upscalePixelPngNearest', () => {
+    const b1 = createPresetProject();
+    b1.meta.blockId = 'plate_mk1';
+    b1.meta.name = 'Hull Plate';
+    const b2 = createPresetProject();
+    b2.meta.blockId = 'plate_mk2';
+    b2.meta.name = 'Hull Plate'; // Same display name -> must not overwrite blocks/Hull_Plate.wikitext
+
+    const mob: MobJSON = {
+      Id: 'cave_crawler',
+      Name: 'Cave Crawler | Elite',
+      Behaviour: 'parasite',
+      Model: 'Resources/Models/Mobs/crawler.obj',
+      Texture: 'Resources/Textures/Mobs/crawler.png',
+      Health: 35,
+      MinDamage: 6,
+      MaxDamage: 12,
+    };
+
+    const ctx: WikiEntityContext = {
+      modName: 'TestMod',
+      modId: 'test_mod',
+      blocks: [b1, b2],
+      items: new Map(),
+      mobs: new Map([['cave_crawler', mob]]),
+      blueprints: new Map(),
+      machineRecipes: new Map(),
+      categories: null,
+      lootTables: new Map(),
+      asteroids: new Map(),
+    };
+
+    const mobsIdx = generateMobsIndexWiki(ctx);
+    expect(mobsIdx.wikitext).toContain('6-12');
+
+    expect(wikiImageFilename('   ')).toBe('Block.png');
+    expect(wikiPageSlug('Bad [Title] #1')).not.toMatch(/[\[\]#]/);
+
+    const exported = buildWikiExportFiles(ctx);
+    const blockWikiFiles = Object.keys(exported).filter((k) => k.startsWith('blocks/'));
+    expect(blockWikiFiles.length).toBe(2);
+
+    const xml = buildMediaWikiImportXml([
+      { title: 'Ctrl\x00Title', wikitext: 'Valid\x07Text\x1fEnd' },
+    ]);
+    expect(/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xml)).toBe(false);
+    expect(xml).toContain('<text bytes="12" xml:space="preserve">ValidTextEnd</text>');
+
+    const widePng = encodePng({
+      width: 2400,
+      height: 1,
+      data: new Uint8Array(2400 * 4).fill(200),
+      channels: 4,
+      depth: 8,
+    });
+    expect(upscalePixelPngNearest(widePng, Number.NaN)).toBe(widePng);
+    expect(upscalePixelPngNearest(widePng, -16)).toBe(widePng);
+    // Capped at 4096 max output dimension -> 2400 * 2 > 4096 so scale=1 returns input unchanged without multi-GB alloc
+    expect(upscalePixelPngNearest(widePng, 100_000)).toBe(widePng);
+    expect(upscalePixelPngNearest(widePng, Number.POSITIVE_INFINITY)).toBe(widePng);
   });
 });
