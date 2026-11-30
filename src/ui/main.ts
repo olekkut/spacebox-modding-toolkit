@@ -896,8 +896,9 @@ let lastBytes: { bytes: Uint8Array; name: string } | null = null;
 
 function openToast(): void {
   clearTimeout(toastTimer);
-  $('toast').classList.add('show', 'busy');
-  $('toast').classList.remove('canload');
+  $('toast').classList.add('on');
+  $('toast').classList.remove('done');
+  ($('toast-note') as HTMLElement).style.display = 'none';
   $('toast-title').className = '';
   $('toast-title').textContent = 'Exporting...';
 }
@@ -910,17 +911,24 @@ async function progress(pct: number, text: string) {
 
 interface ToastDone { file: string; sizeKb: number; blocks: number; chunks: number; thumb: string }
 function finishToast(d: ToastDone) {
-  $('toast').classList.remove('busy');
-  $('toast').classList.add('canload');
+  $('toast').classList.add('done');
   $('toast-title').textContent = 'Export complete';
   $('toast-title').className = '';
-  $('toast-note').textContent = `Downloaded ${d.file} (${num(d.sizeKb)} KB). Move it from your browser downloads into Spacebox/Structures/ (or click "Open folder" in Spacebox's in-game Structures menu).`;
+  const noteEl = $('toast-note') as HTMLElement;
+  noteEl.textContent = `Downloaded ${d.file} (${num(d.sizeKb)} KB). Move it from your browser downloads into Spacebox/Structures/ (or click "Open folder" in Spacebox's in-game Structures menu).`;
+  noteEl.style.display = 'block';
   ($('toast-img') as HTMLImageElement).src = d.thumb;
   $('toast-file').textContent = d.file;
   $('toast-info').textContent = `${num(d.blocks)} blocks in ${num(d.chunks)} chunk${d.chunks === 1 ? '' : 's'}`;
-  toastTimer = window.setTimeout(() => $('toast').classList.remove('show'), 30000);
+  toastTimer = window.setTimeout(() => {
+    $('toast').classList.remove('on', 'done');
+    noteEl.style.display = 'none';
+  }, 30000);
 }
-$('toast-x').addEventListener('click', () => $('toast').classList.remove('show'));
+$('toast-x').addEventListener('click', () => {
+  $('toast').classList.remove('on', 'done');
+  ($('toast-note') as HTMLElement).style.display = 'none';
+});
 $('toast-dl').addEventListener('click', () => {
   if (lastBytes) download(new Blob([lastBytes.bytes as BlobPart], { type: 'application/octet-stream' }), lastBytes.name);
 });
@@ -964,7 +972,8 @@ $('btn-export').addEventListener('click', async () => {
     finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
     status(`Exported ${file}`);
   } catch (e) {
-    $('toast').classList.remove('show', 'busy');
+    $('toast').classList.remove('on', 'done');
+    ($('toast-note') as HTMLElement).style.display = 'none';
     fail(`Export failed: ${describe(e)}`);
   }
 });
@@ -975,7 +984,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   if (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'checkbox' && (t as HTMLInputElement).type !== 'range') return;
   if (t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;
-  if ($('gen-modal').classList.contains('show')) { if (e.key === 'Escape') closeGen(); return; }
+  if ($('gen-modal').classList.contains('on')) { if (e.key === 'Escape') closeGen(); return; }
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
@@ -1007,7 +1016,7 @@ const genEl = {
   preset: $('gen-preset') as HTMLSelectElement, expr: $('gen-expr') as HTMLTextAreaElement, size: $('gen-size') as HTMLSelectElement,
   scale: $('gen-scale') as HTMLInputElement, t: $('gen-t') as HTMLInputElement, layers: $('gen-layers') as HTMLSelectElement,
 };
-function closeGen() { $('gen-modal').classList.remove('show'); }
+function closeGen() { $('gen-modal').classList.remove('on'); }
 function applyPreset() {
   const p = PRESETS.find((x) => x.id === genEl.preset.value);
   genEl.expr.readOnly = !!p?.field;
@@ -1027,7 +1036,7 @@ genEl.expr.addEventListener('input', () => {
 });
 genEl.t.addEventListener('input', () => { $('gen-t-val').textContent = genEl.t.value; });
 genEl.size.addEventListener('change', () => { $('gen-custom').style.display = genEl.size.value === 'custom' ? 'block' : 'none'; });
-$('btn-generate').addEventListener('click', () => { $('gen-err').textContent = ''; $('gen-modal').classList.add('show'); });
+$('btn-generate').addEventListener('click', () => { $('gen-err').textContent = ''; $('gen-modal').classList.add('on'); });
 $('gen-cancel').addEventListener('click', closeGen);
 $('gen-modal').addEventListener('mousedown', (e) => { if (e.target === $('gen-modal')) closeGen(); });
 $('gen-go').addEventListener('click', async () => {
@@ -1575,7 +1584,9 @@ let shipsRightSplitter: Splitter | null = null;
         }
         break;
       case 'edit:reset-remaps':
-        void switchWorkspace('ships').then(() => $('btn-reset').click());
+        void switchWorkspace('ships').then(() => {
+          (document.getElementById('btn-reset-rules') as HTMLButtonElement | null)?.click();
+        });
         break;
       case 'edit:auto-unwrap-uvs':
         void switchWorkspace('studio').then(() => {
@@ -1590,27 +1601,27 @@ let shipsRightSplitter: Splitter | null = null;
 
       // View
       case 'view:cam-fit':
-        if (activeWs === 'ships') $('v-fit').click();
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="fit"]') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="iso"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:cam-front':
-        if (activeWs === 'ships') $('v-front').click();
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="front"]') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="front"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:cam-top':
-        if (activeWs === 'ships') $('v-top').click();
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="top"]') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="top"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:cam-side':
-        if (activeWs === 'ships') $('v-side').click();
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="side"]') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="side"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:cam-iso':
-        if (activeWs === 'ships') $('v-iso').click();
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="iso"]') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="iso"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:toggle-autorotate':
-        if (activeWs === 'ships') $('v-spin').click();
+        if (activeWs === 'ships') (document.getElementById('cam-rotate') as HTMLButtonElement | null)?.click();
         else if (activeWs === 'studio') (document.getElementById('st-auto-rot') as HTMLButtonElement | null)?.click();
         break;
       case 'view:toggle-wireframe':
