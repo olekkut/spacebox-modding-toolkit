@@ -8,7 +8,8 @@ import { iconSvg } from '../components/icons';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
 import { canMigrate, previewMigration } from '../../schema/migrator';
-import { exportWikiPackZip } from '../components/wiki-modal';
+import { escapeHtml } from '../../core/syntax-highlight';
+import { exportWikiPackZip, sanitizeExternalHttpUrl } from '../components/wiki-modal';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class OverviewPanel {
@@ -219,10 +220,12 @@ export class OverviewPanel {
             <div style="font-size:10px;color:var(--dim);">Preset: <strong style="color:var(--text);">${this.escapeHtml(preset.name)}</strong> (configure in Preferences &gt; Add-ons)</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;">
               ${links
-                .map(
-                  ([lbl, href]) =>
-                    `<a href="${this.escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;padding:2px 5px;background:var(--panel2);border:1px solid var(--line2);color:#6bb3ff;text-decoration:none;border-radius:2px;">${this.escapeHtml(lbl)} &#8599;</a>`,
-                )
+                .map(([lbl, href]) => {
+                  const safeHref = sanitizeExternalHttpUrl(href);
+                  return safeHref
+                    ? `<a href="${this.escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;padding:2px 5px;background:var(--panel2);border:1px solid var(--line2);color:#6bb3ff;text-decoration:none;border-radius:2px;">${this.escapeHtml(lbl)} &#8599;</a>`
+                    : '';
+                })
                 .join('')}
             </div>
           </div>`;
@@ -319,11 +322,7 @@ export class OverviewPanel {
   }
 
   private escapeHtml(str: string): string {
-    return str
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return escapeHtml(String(str));
   }
 
   private mountDynamicParams(cfg: Record<string, unknown>): void {

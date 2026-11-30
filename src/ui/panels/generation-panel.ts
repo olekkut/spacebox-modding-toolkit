@@ -13,9 +13,8 @@ import { rollAsteroidShape, type AsteroidShapeSettings } from '../../core/astero
 import { refChipHtml } from '../components/ref-chip';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { preserveRender } from '../components/render-preserve';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
-
-const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 export type GenerationSubTab = 'asteroids' | 'biome_map' | 'biomes' | 'generator_settings';
 
@@ -240,7 +239,7 @@ export class GenerationPanel {
           <div style="padding:6px 8px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:4px;">
             <select id="gen-ast-select" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;">
               ${allAstIds
-                .map((id) => `<option value="${id}" ${id === this.selectedAsteroidId ? 'selected' : ''}>${id}</option>`)
+                .map((id) => `<option value="${escapeHtml(id)}" ${id === this.selectedAsteroidId ? 'selected' : ''}>${escapeHtml(id)}</option>`)
                 .join('')}
             </select>
             <button type="button" id="gen-ast-new-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;">+ New</button>
@@ -265,7 +264,7 @@ export class GenerationPanel {
               <button type="button" id="gen-ast-seed-btn" class="dcc-icon-btn" title="Pick a random seed" style="flex:none;">Random</button>
               <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-cutaway-toggle" ${this.asteroidPreview?.cutaway ? 'checked' : ''} /> Cutaway</label>
               <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-wireframe-toggle" ${this.asteroidPreview?.wireframe ? 'checked' : ''} /> Wireframe</label>
-              <span id="gen-ast-shape" class="mono" style="color:var(--dim);flex:1 1 160px;">${shapeText}</span>
+              <span id="gen-ast-shape" class="mono" style="color:var(--dim);flex:1 1 160px;">${escapeHtml(shapeText)}</span>
             </div>
           </div>
 
@@ -274,7 +273,7 @@ export class GenerationPanel {
             <div class="dcc-sec-hdr">
               <span class="chev">▾</span>
               <span>Composition</span>
-              <span id="gen-ast-composition-note" style="margin-left:auto;color:var(--accent);font-size:10px;">${this.compositionNote()}</span>
+              <span id="gen-ast-composition-note" style="margin-left:auto;color:var(--accent);font-size:10px;">${escapeHtml(this.compositionNote())}</span>
             </div>
             <div id="gen-ast-composition-list" class="dcc-sec-body" style="padding:6px 8px;display:flex;flex-direction:column;gap:4px;">
               ${this.compositionRowsHtml(composition)}
@@ -284,17 +283,17 @@ export class GenerationPanel {
 
         <!-- Center: Asteroid Parameters Form -->
         <div class="dcc-pane" style="overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;">
-          <div class="dcc-pane-hdr"><span>Asteroid Inspector (${ast.Id})</span></div>
+          <div class="dcc-pane-hdr"><span>Asteroid Inspector (${escapeHtml(ast.Id)})</span></div>
           <div class="dcc-sec">
             <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Asteroid Parameters</span></div>
             <div class="dcc-sec-body">
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Asteroid ID</label>
-                <div class="dcc-prop-val"><input type="text" id="gen-ast-id" value="${ast.Id}" style="font-family:var(--mono);" /></div>
+                <div class="dcc-prop-val"><input type="text" id="gen-ast-id" value="${escapeHtml(ast.Id)}" style="font-family:var(--mono);" /></div>
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Display Name</label>
-                <div class="dcc-prop-val"><input type="text" id="gen-ast-name" value="${ast.Name}" /></div>
+                <div class="dcc-prop-val"><input type="text" id="gen-ast-name" value="${escapeHtml(ast.Name)}" /></div>
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Min Radius (2-256)</label>
@@ -348,8 +347,8 @@ export class GenerationPanel {
                   (l, idx) => `
                 <div class="gen-layer-item" data-idx="${idx}" style="display:flex;align-items:center;gap:6px;background:${idx === this.selectedLayerIndex ? 'var(--sel)' : 'var(--bg)'};padding:5px 8px;border-radius:2px;border:1px solid ${idx === this.selectedLayerIndex ? 'var(--accent)' : 'var(--line)'};cursor:pointer;">
                   <span style="font-size:10px;color:var(--dim);font-family:var(--mono);font-weight:700;">#${idx + 1}</span>
-                  <input type="text" class="gen-layer-name" data-idx="${idx}" value="${l.Name || ''}" placeholder="Layer Name" style="flex:1;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
-                  <input type="text" class="gen-layer-fill" data-idx="${idx}" value="${l.FillBlockID}" placeholder="FillBlockID" style="flex:1;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                  <input type="text" class="gen-layer-name" data-idx="${idx}" value="${escapeHtml(l.Name || '')}" placeholder="Layer Name" style="flex:1;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
+                  <input type="text" class="gen-layer-fill" data-idx="${idx}" value="${escapeHtml(l.FillBlockID)}" placeholder="FillBlockID" style="flex:1;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                   <div style="display:flex;align-items:center;gap:4px;">
                     <span style="font-size:10px;color:var(--dim);">Ratio:</span>
                     <input type="number" step="0.1" min="0.01" class="gen-layer-ratio" data-idx="${idx}" value="${l.Ratio}" style="width:50px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
@@ -381,7 +380,7 @@ export class GenerationPanel {
                 </div>
                 <div class="dcc-prop-row" style="padding:2px 0;">
                   <label class="dcc-prop-label">Block ID</label>
-                  <div class="dcc-prop-val"><input type="text" class="gen-vein-block" data-vidx="${vIdx}" value="${v.BlockId}" style="font-family:var(--mono);" /></div>
+                  <div class="dcc-prop-val"><input type="text" class="gen-vein-block" data-vidx="${vIdx}" value="${escapeHtml(v.BlockId)}" style="font-family:var(--mono);" /></div>
                 </div>
                 <div class="dcc-prop-row" style="padding:2px 0;">
                   <label class="dcc-prop-label">Spawn Chance</label>
@@ -417,7 +416,7 @@ export class GenerationPanel {
           <div class="dcc-pane-hdr"><span>Biome map</span></div>
           <div style="padding:6px 8px;color:var(--dim);font-size:11px;">Builds the biome map of one sector with the loaded GameSet. Dots are asteroid positions (bright: inside the shown slice).</div>
           <div class="dcc-prop-grid">
-            ${row('World seed', `<input type="text" id="gen-map-seed" value="${escAttr(st.seed)}" title="World seed (text or number), the same as in Create World." />`)}
+            ${row('World seed', `<input type="text" id="gen-map-seed" value="${escapeHtml(st.seed)}" title="World seed (text or number), the same as in Create World." />`)}
             ${row('Sector index', `<div class="dcc-vec3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px;">${[0, 1, 2].map((a) => `<input type="number" step="1" id="gen-map-sector-${a}" value="${st.sector[a]}" title="Sector (x, y, z); one sector is 8192 blocks per side." />`).join('')}</div>`)}
             ${row('Old worlds', `<label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="gen-map-legacy" ${st.legacy ? 'checked' : ''} /> generator 1</label>`)}
             ${row('', `<button type="button" id="gen-map-build" style="width:100%;">Build</button>`)}
@@ -455,12 +454,16 @@ export class GenerationPanel {
           <div style="display:flex;flex-direction:column;gap:2px;overflow-y:auto;flex:1;padding:4px;">
             ${allBiomes
               .map(
-                (id) => `
-              <div class="gen-biome-list-item" data-id="${id}" style="padding:5px 8px;background:${id === this.selectedBiomeId ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${id === this.selectedBiomeId ? 'var(--accent)' : 'var(--line)'};border-radius:2px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
-                <span style="font-size:11px;color:var(--text);font-weight:600;font-family:var(--mono);">${id}</span>
-                <span style="width:10px;height:10px;border-radius:2px;background:${ent.biomes.get(id)?.DebugColor || '#d9822b'};border:1px solid var(--line2);"></span>
+                (id) => {
+                  const rawColor = String(ent.biomes.get(id)?.DebugColor || '');
+                  const safeSwatch = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : '#d9822b';
+                  return `
+              <div class="gen-biome-list-item" data-id="${escapeHtml(id)}" style="padding:5px 8px;background:${id === this.selectedBiomeId ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${id === this.selectedBiomeId ? 'var(--accent)' : 'var(--line)'};border-radius:2px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
+                <span style="font-size:11px;color:var(--text);font-weight:600;font-family:var(--mono);">${escapeHtml(id)}</span>
+                <span style="width:10px;height:10px;border-radius:2px;background:${safeSwatch};border:1px solid var(--line2);"></span>
               </div>
-            `
+            `;
+                }
               )
               .join('')}
           </div>
@@ -469,7 +472,7 @@ export class GenerationPanel {
         <!-- Right: Biome Inspector -->
         <div class="dcc-pane" style="overflow-y:auto;background:var(--panel);display:flex;flex-direction:column;">
           <div class="dcc-pane-hdr">
-            <span>Biome Attributes — ${b.Id}</span>
+            <span>Biome Attributes — ${escapeHtml(b.Id)}</span>
             <button type="button" id="gen-biome-del-btn" class="btn-danger" style="padding:2px 8px;font-size:10px;">Delete Biome</button>
           </div>
           <div class="dcc-sec">
@@ -477,11 +480,11 @@ export class GenerationPanel {
             <div class="dcc-sec-body">
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Biome ID</label>
-                <div class="dcc-prop-val"><input type="text" id="gen-b-id" value="${b.Id}" style="font-family:var(--mono);" /></div>
+                <div class="dcc-prop-val"><input type="text" id="gen-b-id" value="${escapeHtml(b.Id)}" style="font-family:var(--mono);" /></div>
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Name</label>
-                <div class="dcc-prop-val"><input type="text" id="gen-b-name" value="${b.Name}" /></div>
+                <div class="dcc-prop-val"><input type="text" id="gen-b-name" value="${escapeHtml(b.Name)}" /></div>
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Spawn Chance (0-255)</label>
@@ -489,7 +492,7 @@ export class GenerationPanel {
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Debug Color</label>
-                <div class="dcc-prop-val"><input type="color" id="gen-b-color" value="${typeof b.DebugColor === 'string' && b.DebugColor.startsWith('#') ? b.DebugColor : '#d9822b'}" style="width:100%;height:22px;padding:1px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;cursor:pointer;" /></div>
+                <div class="dcc-prop-val"><input type="color" id="gen-b-color" value="${typeof b.DebugColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.DebugColor) ? b.DebugColor : '#d9822b'}" style="width:100%;height:22px;padding:1px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;cursor:pointer;" /></div>
               </div>
               <div class="dcc-prop-row">
                 <label class="dcc-prop-label">Min Distance (m)</label>
@@ -548,7 +551,7 @@ export class GenerationPanel {
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Fallback Biome</label>
-              <div class="dcc-prop-val"><input type="text" id="gen-set-fallback" value="${gen.FallbackBiome}" style="font-family:var(--mono);" /></div>
+              <div class="dcc-prop-val"><input type="text" id="gen-set-fallback" value="${escapeHtml(gen.FallbackBiome)}" style="font-family:var(--mono);" /></div>
             </div>
           </div>
         </div>
@@ -1124,7 +1127,7 @@ export class GenerationPanel {
     return gen.biomes.map((b) => `
       <div style="display:flex;align-items:center;gap:6px;font-size:11px;" title="Appears ${dist(b.distance)} from the world center, spawn chance ${b.spawnChance}, density ${b.density}%.">
         <span style="width:14px;height:14px;flex:none;background:rgb(${b.color.join(',')});"></span>
-        <span>${escAttr(b.name)}  (${b.asteroids.length} asteroid types, ${dist(b.distance)})</span>
+        <span>${escapeHtml(b.name)}  (${b.asteroids.length} asteroid types, ${dist(b.distance)})</span>
       </div>`).join('');
   }
 

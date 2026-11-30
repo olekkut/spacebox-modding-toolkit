@@ -7,6 +7,7 @@ import {
   findSoundUsageReferences,
 } from '../../core/sounds';
 import { iconSvg } from '../components/icons';
+import { escapeHtml } from '../../core/syntax-highlight';
 
 export class SoundsPanel {
   private container: HTMLElement;
@@ -147,8 +148,8 @@ export class SoundsPanel {
               ${availableCategories
                 .map(
                   (cat) => `
-                <div class="snd-cat-item dcc-tree-row ${cat === this.selectedCategory ? 'active' : ''}" data-cat="${cat}" style="padding:4px 8px;border-radius:0;font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;background:${cat === this.selectedCategory ? 'var(--sel)' : 'transparent'};color:${cat === this.selectedCategory ? 'var(--text)' : 'var(--dim)'};border-left:2px solid ${cat === this.selectedCategory ? 'var(--accent)' : 'transparent'};">
-                  <span>${cat}</span>
+                <div class="snd-cat-item dcc-tree-row ${cat === this.selectedCategory ? 'active' : ''}" data-cat="${escapeHtml(cat)}" style="padding:4px 8px;border-radius:0;font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;background:${cat === this.selectedCategory ? 'var(--sel)' : 'transparent'};color:${cat === this.selectedCategory ? 'var(--text)' : 'var(--dim)'};border-left:2px solid ${cat === this.selectedCategory ? 'var(--accent)' : 'transparent'};">
+                  <span>${escapeHtml(cat)}</span>
                   <span class="badge" style="font-size:10px;background:var(--bg);padding:1px 5px;border-radius:2px;color:var(--dim);font-family:var(--mono);">${categoriesMap.get(cat)?.length ?? 0}</span>
                 </div>
               `
@@ -171,16 +172,16 @@ export class SoundsPanel {
                   const isSel = path === this.selectedSoundPath;
 
                   return `
-                  <div class="snd-file-item" data-path="${path}" style="padding:6px 10px;background:${isSel ? 'var(--sel)' : 'var(--panel)'};border:1px solid ${isSel ? 'var(--accent)' : 'var(--line)'};border-radius:2px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
+                  <div class="snd-file-item" data-path="${escapeHtml(path)}" style="padding:6px 10px;background:${isSel ? 'var(--sel)' : 'var(--panel)'};border:1px solid ${isSel ? 'var(--accent)' : 'var(--line)'};border-radius:2px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
                     <div style="display:flex;align-items:center;gap:8px;">
                       <span style="color:var(--dim);display:inline-flex;">${iconSvg('fileAudio')}</span>
                       <div>
-                        <div style="font-size:11px;font-weight:600;color:var(--text);">${name}</div>
-                        <div style="font-size:10px;color:var(--dim);font-family:var(--mono);">${path}</div>
+                        <div style="font-size:11px;font-weight:600;color:var(--text);">${escapeHtml(name)}</div>
+                        <div style="font-size:10px;color:var(--dim);font-family:var(--mono);">${escapeHtml(path)}</div>
                       </div>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;">
-                      <span style="font-size:10px;padding:1px 5px;border-radius:2px;background:var(--panel3);color:var(--dim);text-transform:uppercase;font-family:var(--mono);">${ext}</span>
+                      <span style="font-size:10px;padding:1px 5px;border-radius:2px;background:var(--panel3);color:var(--dim);text-transform:uppercase;font-family:var(--mono);">${escapeHtml(ext)}</span>
                       <span style="font-size:10px;padding:1px 5px;border-radius:2px;background:var(--panel2);border:1px solid var(--line2);color:var(--text);">${isPos ? '3D Mono' : 'Stereo'}</span>
                     </div>
                   </div>
@@ -220,15 +221,15 @@ export class SoundsPanel {
               <div class="dcc-sec-body">
                 <div class="dcc-prop-row">
                   <label class="dcc-prop-label">Sound Key</label>
-                  <div class="dcc-prop-val"><span id="snd-key-display" style="color:var(--accent);font-weight:600;font-family:var(--mono);font-size:11px;">${soundKey || 'none'}</span></div>
+                  <div class="dcc-prop-val"><span id="snd-key-display" style="color:var(--accent);font-weight:600;font-family:var(--mono);font-size:11px;">${escapeHtml(soundKey || 'none')}</span></div>
                 </div>
                 <div class="dcc-prop-row">
                   <label class="dcc-prop-label">Format</label>
-                  <div class="dcc-prop-val"><span style="color:var(--text);text-transform:uppercase;font-family:var(--mono);font-size:11px;">${selectedFormat}</span></div>
+                  <div class="dcc-prop-val"><span style="color:var(--text);text-transform:uppercase;font-family:var(--mono);font-size:11px;">${escapeHtml(selectedFormat)}</span></div>
                 </div>
                 <div class="dcc-prop-row">
                   <label class="dcc-prop-label">Category</label>
-                  <div class="dcc-prop-val"><span style="color:var(--text);font-size:11px;">${selectedCat}</span></div>
+                  <div class="dcc-prop-val"><span style="color:var(--text);font-size:11px;">${escapeHtml(selectedCat)}</span></div>
                 </div>
                 <div class="dcc-prop-row">
                   <label class="dcc-prop-label">Audio Type</label>
@@ -261,8 +262,8 @@ export class SoundsPanel {
                         .map(
                           (u) => `
                   <div style="padding:5px 8px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;font-size:11px;">
-                    <div style="color:var(--text);font-weight:600;">[${u.entityType.toUpperCase()}] ${u.entityId}</div>
-                    <div style="color:var(--dim);font-size:10px;font-family:var(--mono);">${u.property} (${u.filePath})</div>
+                    <div style="color:var(--text);font-weight:600;">[${escapeHtml(u.entityType.toUpperCase())}] ${escapeHtml(u.entityId)}</div>
+                    <div style="color:var(--dim);font-size:10px;font-family:var(--mono);">${escapeHtml(u.property)} (${escapeHtml(u.filePath)})</div>
                   </div>
                 `
                         )

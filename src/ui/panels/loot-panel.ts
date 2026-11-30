@@ -3,6 +3,7 @@
 
 import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } from '../../core/loot';
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-panel';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -151,7 +152,7 @@ export class LootPanel {
               <button type="button" id="lt-new-table-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
             </div>
             <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
-              <input type="text" id="lt-search-in" placeholder="Search tables..." value="${this.searchQuery}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
+              <input type="text" id="lt-search-in" placeholder="Search tables..." value="${escapeHtml(this.searchQuery)}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
             </div>
             <div class="lt-tables-list" style="flex:1;overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:2px;">
               ${
@@ -162,14 +163,14 @@ export class LootPanel {
                         const tbl = tablesMap.get(id)!;
                         const isSelected = id === this.selectedTableId;
                         return `
-                          <div class="lt-table-card ${isSelected ? 'active' : ''}" data-id="${id}" style="padding:5px 8px;border-radius:2px;background:${isSelected ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
+                          <div class="lt-table-card ${isSelected ? 'active' : ''}" data-id="${escapeHtml(id)}" style="padding:5px 8px;border-radius:2px;background:${isSelected ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
                             <div style="overflow:hidden;flex:1;margin-right:6px;">
-                              <div style="font-weight:600;font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">${id}</div>
+                              <div style="font-weight:600;font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">${escapeHtml(id)}</div>
                               <div style="font-size:10px;color:var(--dim);margin-top:2px;">${tbl.length} drop entries</div>
                             </div>
                             <div style="display:flex;gap:3px;" onclick="event.stopPropagation();">
-                              <button type="button" class="lt-table-dup-btn" data-id="${id}" title="Duplicate" style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Copy</button>
-                              <button type="button" class="lt-table-del-btn btn-danger" data-id="${id}" title="Delete" style="padding:1px 5px;font-size:10px;">✕</button>
+                              <button type="button" class="lt-table-dup-btn" data-id="${escapeHtml(id)}" title="Duplicate" style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Copy</button>
+                              <button type="button" class="lt-table-del-btn btn-danger" data-id="${escapeHtml(id)}" title="Delete" style="padding:1px 5px;font-size:10px;">✕</button>
                             </div>
                           </div>
                         `;
@@ -191,12 +192,12 @@ export class LootPanel {
                 : `
                   <!-- Table Header / Rename -->
                   <div class="dcc-sec">
-                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Table Metadata (Generation/Loot/${this.selectedTableId}.json)</span></div>
+                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Table Metadata (Generation/Loot/${escapeHtml(this.selectedTableId)}.json)</span></div>
                     <div class="dcc-sec-body">
                       <div class="dcc-prop-row">
                         <label class="dcc-prop-label">Table ID</label>
                         <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                          <input type="text" id="lt-table-id-in" value="${this.selectedTableId}" style="flex:1;font-family:var(--mono);" />
+                          <input type="text" id="lt-table-id-in" value="${escapeHtml(this.selectedTableId)}" style="flex:1;font-family:var(--mono);" />
                           <button type="button" id="lt-table-rename-btn" style="padding:2px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">Rename</button>
                         </div>
                       </div>
@@ -220,7 +221,7 @@ export class LootPanel {
                                       <div style="display:flex;align-items:center;justify-content:space-between;">
                                         <div style="display:flex;align-items:center;gap:6px;flex:1;">
                                           <span style="font-size:10px;color:var(--dim);font-family:var(--mono);width:20px;">#${idx + 1}</span>
-                                          <input type="text" class="lt-entry-id-in" data-index="${idx}" value="${entry.ID}" style="width:150px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                                          <input type="text" class="lt-entry-id-in" data-index="${idx}" value="${escapeHtml(entry.ID)}" style="width:150px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                           <button type="button" class="lt-entry-pick-btn" data-index="${idx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">Pick...</button>
                                         </div>
                                         <div style="display:flex;gap:3px;">
@@ -321,7 +322,7 @@ export class LootPanel {
                                 .map(
                                   (d) => `
                                 <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg);padding:4px 8px;border-radius:2px;border:1px solid var(--line);font-size:11px;font-family:var(--mono);">
-                                  <span style="color:var(--text);">${d.item}</span>
+                                  <span style="color:var(--text);">${escapeHtml(d.item)}</span>
                                   <span style="color:var(--accent);font-weight:600;">x${d.count}</span>
                                 </div>
                               `
@@ -361,7 +362,7 @@ export class LootPanel {
                             .map(
                               (e) => `
                             <tr style="border-bottom:1px solid var(--line);color:var(--text);font-family:var(--mono);">
-                              <td style="padding:4px 2px;">${e.id}</td>
+                              <td style="padding:4px 2px;">${escapeHtml(e.id)}</td>
                               <td style="padding:4px 2px;">${e.expectedProbability}%</td>
                               <td style="padding:4px 2px;color:var(--accent);font-weight:600;">
                                 ${e.dropRate.toFixed(1)}%

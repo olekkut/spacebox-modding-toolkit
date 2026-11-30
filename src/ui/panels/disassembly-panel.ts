@@ -3,6 +3,7 @@
 
 import type { DisassemblyConfig, DisassemblyItemJSON, DisassemblyProductJSON, CalculatedDisassemblyReturn } from '../../core/disassembly';
 import { calculateDisassemblyReturn } from '../../core/disassembly';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-panel';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -169,7 +170,7 @@ export class DisassemblyPanel {
           <button type="button" id="dis-add-item-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
-          <input type="text" id="dis-search-in" placeholder="Filter disassembly items..." value="${this.searchQuery}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
+          <input type="text" id="dis-search-in" placeholder="Filter disassembly items..." value="${escapeHtml(this.searchQuery)}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
         </div>
         <div class="dis-items-list" style="flex:1;overflow-y:auto;padding:4px;display:flex;flex-direction:column;gap:2px;">
           ${
@@ -182,7 +183,7 @@ export class DisassemblyPanel {
                     return `
                       <div class="dis-item-card ${isSelected ? 'active' : ''}" data-index="${realIndex}" style="padding:5px 8px;border-radius:2px;background:${isSelected ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
                         <div style="overflow:hidden;flex:1;margin-right:6px;">
-                          <div style="font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:6px;">${this.iconHtml(it.Item, 18)}<span>${it.Item}</span></div>
+                          <div style="font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:6px;">${this.iconHtml(it.Item, 18)}<span>${escapeHtml(it.Item)}</span></div>
                           <div style="font-size:10px;color:${it.Disabled ? 'var(--bad)' : 'var(--dim)'};margin-top:2px;">
                             ${it.Disabled ? 'Disabled' : `${it.ReturnPercent ?? cfg.DefaultReturnPercent ?? 50}% return, ${it.DurationSec ?? cfg.DefaultDurationSec ?? 10}s`}
                           </div>
@@ -212,7 +213,7 @@ export class DisassemblyPanel {
               <div class="dcc-sec">
                 <div class="dcc-sec-hdr">
                   <span class="chev">▾</span>
-                  <span>Disassembly Override: <code style="color:var(--accent);font-family:var(--mono);">${selectedItem.Item}</code></span>
+                  <span>Disassembly Override: <code style="color:var(--accent);font-family:var(--mono);">${escapeHtml(selectedItem.Item)}</code></span>
                 </div>
                 <div class="dcc-sec-body">
                   <div class="dcc-prop-row">
@@ -222,7 +223,7 @@ export class DisassemblyPanel {
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Item ID</label>
                     <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                      <input type="text" id="dis-item-id-in" value="${selectedItem.Item}" style="flex:1;font-family:var(--mono);" />
+                      <input type="text" id="dis-item-id-in" value="${escapeHtml(selectedItem.Item)}" style="flex:1;font-family:var(--mono);" />
                       <button type="button" id="dis-item-pick-btn" style="padding:2px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Browse...</button>
                     </div>
                   </div>
@@ -257,7 +258,7 @@ export class DisassemblyPanel {
                           ${selectedItem.Products.map(
                             (p, pIdx) => `
                             <div class="dis-product-row" data-pindex="${pIdx}" style="display:flex;gap:4px;align-items:center;background:var(--bg);padding:4px 6px;border-radius:2px;border:1px solid var(--line);">
-                              <input type="text" class="dis-prod-item-in" data-pindex="${pIdx}" value="${p.Item}" style="flex:2;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                              <input type="text" class="dis-prod-item-in" data-pindex="${pIdx}" value="${escapeHtml(p.Item)}" style="flex:2;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                               <button type="button" class="dis-prod-pick-btn" data-pindex="${pIdx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
                               <input type="number" class="dis-prod-qty-in" data-pindex="${pIdx}" min="1" max="255" value="${p.Quantity}" style="width:65px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                               <button type="button" class="dis-prod-del-btn btn-danger" data-pindex="${pIdx}" style="padding:2px 6px;font-size:10px;">✕</button>
@@ -288,7 +289,7 @@ export class DisassemblyPanel {
                       ? `<div style="font-size:11px;color:var(--bad);">This item cannot be disassembled: it is explicitly disabled or its ingredients round down to 0 return (virtual items like $health and $power are excluded).</div>`
                       : `
                         <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">
-                          Disassembling <strong>${preview.inputQuantity}x ${selectedItem.Item}</strong> yields:
+                          Disassembling <strong>${preview.inputQuantity}x ${escapeHtml(selectedItem.Item)}</strong> yields:
                         </div>
                         <div style="display:flex;flex-wrap:wrap;gap:6px;">
                           ${preview.products
@@ -296,7 +297,7 @@ export class DisassemblyPanel {
                               (pr) => `
                               <div style="display:flex;align-items:center;gap:4px;background:var(--bg);padding:3px 8px;border-radius:2px;border:1px solid var(--line2);font-size:11px;font-family:var(--mono);">
                                 <span style="color:var(--accent);font-weight:600;">${pr.Quantity}x</span>
-                                <span style="color:var(--text);">${pr.Item}</span>
+                                <span style="color:var(--text);">${escapeHtml(pr.Item)}</span>
                               </div>
                             `
                             )
@@ -634,7 +635,7 @@ export class DisassemblyPanel {
   private iconHtml(id: string, size = 20): string {
     const url = id ? this.store.getIconUrl(id) : '';
     return url
-      ? `<img src="${url}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
+      ? `<img src="${escapeHtml(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
       : `<span style="display:inline-block;width:${size}px;height:${size}px;background:var(--panel3);border:1px solid var(--line2);flex-shrink:0;"></span>`;
   }
 

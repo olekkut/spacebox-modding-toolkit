@@ -11,7 +11,7 @@ import {
 } from '../../core/all-files';
 import { parseLooseJson } from '../../core/gameset';
 import { parseObjToStudioMesh } from '../../core/model-studio';
-import { highlightJsonHtml, highlightWikitextHtml } from '../../core/syntax-highlight';
+import { escapeHtml, highlightJsonHtml, highlightWikitextHtml } from '../../core/syntax-highlight';
 import { safeCreateRenderer, disposeThreeScene, createDefaultLights, disposeRenderer, trackPreview, untrackPreview } from '../preview/preview-utils';
 import { iconSvg, iconForExtension } from '../components/icons';
 import { Splitter } from '../components/splitter';
@@ -218,7 +218,7 @@ export class AllFilesPanel {
               ${iconForExtension(fileType.extension)}
               <code id="fil-selected-path" style="font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(this.selectedPath)}</code>
               <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
-                ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${fileType.extension.toUpperCase()})` : `TEXT (${fileType.extension.toUpperCase()})`}
+                ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${this.escapeHtml(fileType.extension.toUpperCase())})` : `TEXT (${this.escapeHtml(fileType.extension.toUpperCase())})`}
               </span>
               ${
                 isProtected
@@ -368,8 +368,8 @@ export class AllFilesPanel {
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             ${
               imgUrl
-                ? `<img src="${imgUrl}" alt="${this.escapeHtml(path)}" style="max-width:256px;max-height:256px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
-                : `<div style="width:128px;height:128px;border:1px solid var(--line2);background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--dim);">Image Preview (${fileType.extension.toUpperCase()})</div>`
+                ? `<img src="${this.escapeHtml(imgUrl)}" alt="${this.escapeHtml(path)}" style="max-width:256px;max-height:256px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
+                : `<div style="width:128px;height:128px;border:1px solid var(--line2);background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--dim);">Image Preview (${this.escapeHtml(fileType.extension.toUpperCase())})</div>`
             }
             <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
           </div>
@@ -390,9 +390,9 @@ export class AllFilesPanel {
         return `
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             <div style="color:var(--accent);">${iconSvg('fileAudio', 28)}</div>
-            <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${fileType.extension.toUpperCase()})</div>
+            <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${this.escapeHtml(fileType.extension.toUpperCase())})</div>
             <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
-            <audio controls${audioUrl ? ` src="${audioUrl}"` : ''} style="width:280px;"></audio>
+            <audio controls${audioUrl ? ` src="${this.escapeHtml(audioUrl)}"` : ''} style="width:280px;"></audio>
           </div>
         `;
       }
@@ -400,7 +400,7 @@ export class AllFilesPanel {
       return `
         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:8px;background:var(--bg);">
           <div style="color:var(--dim);">${iconSvg('cube', 28)}</div>
-          <div style="font-size:12px;font-weight:600;color:var(--text);">Binary Asset (${fileType.extension.toUpperCase()})</div>
+          <div style="font-size:12px;font-weight:600;color:var(--text);">Binary Asset (${this.escapeHtml(fileType.extension.toUpperCase())})</div>
           <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
         </div>
       `;
@@ -635,11 +635,7 @@ export class AllFilesPanel {
   }
 
   private escapeHtml(str: string): string {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return escapeHtml(String(str));
   }
 
   unmount(): void {

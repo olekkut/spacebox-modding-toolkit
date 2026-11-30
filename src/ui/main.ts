@@ -56,10 +56,11 @@ import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './co
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
 import { exportWikiPackZip } from './components/wiki-modal';
+import { escapeHtml } from '../core/syntax-highlight';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const esc = escapeHtml;
 const num = (n: number) => n.toLocaleString('en-US');
 
 interface Row { key: string; ids: string[]; count: number; targets: Set<string | null>; ruled: boolean }
@@ -1714,7 +1715,7 @@ let shipsRightSplitter: Splitter | null = null;
         const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
           ? previewMigration(studioStore.getValidationInput(), '0.1.5.1', '0.1.6')
           : null;
-        const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const escHtml = escapeHtml;
         const diagHtml = val.diagnostics.length === 0
           ? `<div style="color:var(--ok);margin-bottom:10px;">All active workspace entries pass ${prof.label} schema validation (0 errors, 0 warnings).</div>`
           : `<div style="margin-bottom:10px;">

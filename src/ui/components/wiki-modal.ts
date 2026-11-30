@@ -15,7 +15,7 @@ import {
   type WikiPageOutput,
 } from '../../core/wiki-export';
 import { getActiveWikiPreset, loadWikiAddonPrefs, type WikiParserPreset } from '../../core/wiki-prefs';
-import { highlightWikitextHtml } from '../../core/syntax-highlight';
+import { escapeHtml, highlightWikitextHtml } from '../../core/syntax-highlight';
 import type { StudioProject } from '../../core/model-studio';
 import type { ItemJSON } from '../../core/items';
 import type { MobJSON } from '../../core/mobs';
@@ -23,8 +23,22 @@ import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { findTextureBytes } from '../preview/preview-utils';
 
-const esc = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = escapeHtml;
+
+/** Permits only absolute http: or https: URLs for external wiki links; rejects javascript:, data:, vbscript:, etc. */
+export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    /* invalid URL */
+  }
+  return null;
+}
 
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -136,7 +150,7 @@ function templateInfoFor(kind: 'Block' | 'Item' | 'Mob', preset: WikiParserPrese
 }
 
 function showWikiModal(opts: WikiModalOptions): void {
-  const existing = document.getElementById('app-wiki-modal');
+  const existing = document.querySelector('#app-wiki-modal');
   if (existing) existing.remove();
 
   const overlay = document.createElement('div');
@@ -146,18 +160,19 @@ function showWikiModal(opts: WikiModalOptions): void {
 
   const preset = opts.preset ?? getActiveWikiPreset(loadWikiAddonPrefs());
   const hasPng = Boolean(opts.pngBytes && opts.pngBytes.length > 0);
-  const pageUrl = wikiPageUrl(opts.page.title, preset.baseUrl);
+  const safePageUrl = sanitizeExternalHttpUrl(wikiPageUrl(opts.page.title, preset.baseUrl));
   const tpl = templateInfoFor(opts.kindLabel, preset);
+  const safeTplUrl = sanitizeExternalHttpUrl(tpl.url);
   let activeTab: 'article' | 'template' = 'article';
 
   const previewBlock = opts.previewSrc
     ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;padding:8px;background:var(--panel2);border:1px solid var(--line);">
-         <img src="${opts.previewSrc}" alt="" width="88" height="88" style="width:88px;height:88px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#262830 0% 25%, #1c1d24 0% 50%) 50% / 14px 14px;border:1px solid var(--line2);flex-shrink:0;" />
+         <img src="${esc(opts.previewSrc)}" alt="" width="88" height="88" style="width:88px;height:88px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#262830 0% 25%, #1c1d24 0% 50%) 50% / 14px 14px;border:1px solid var(--line2);flex-shrink:0;" />
          <div style="min-width:0;display:flex;flex-direction:column;gap:4px;flex:1;">
            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
              <strong style="font-size:12.5px;">${esc(opts.page.title)}</strong>
-             <a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#6bb3ff;text-decoration:none;border:1px solid var(--line2);padding:1px 6px;background:var(--bg);" title="Check or create this page on Spacebox Wiki">Open on Spacebox Wiki &#8599;</a>
-             <a href="${esc(tpl.url)}" target="_blank" rel="noopener noreferrer" style="font-size:10.5px;color:#c084fc;text-decoration:none;" title="Inspect ${esc(tpl.name)} on Spacebox Wiki">${esc(tpl.name)} &#8599;</a>
+             ${safePageUrl ? `<a href="${esc(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#6bb3ff;text-decoration:none;border:1px solid var(--line2);padding:1px 6px;background:var(--bg);" title="Check or create this page on Spacebox Wiki">Open on Spacebox Wiki &#8599;</a>` : ''}
+             ${safeTplUrl ? `<a href="${esc(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:10.5px;color:#c084fc;text-decoration:none;" title="Inspect ${esc(tpl.name)} on Spacebox Wiki">${esc(tpl.name)} &#8599;</a>` : ''}
            </div>
            <div style="font-size:11px;color:var(--dim);">Wiki image filename: <code>${esc(opts.page.imageFilename)}</code></div>
            <div style="font-size:10.5px;color:var(--dim);">Upload via <code>Tools &gt; Upload file</code> keeping this filename, or paste the uploaded <code>[[File:...]]</code> tag into <code>| image =</code>.</div>
@@ -165,8 +180,8 @@ function showWikiModal(opts: WikiModalOptions): void {
        </div>`
     : `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim);">
          <span>Wiki image: <code>${esc(opts.page.imageFilename)}</code></span>
-         <a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6bb3ff;text-decoration:none;">Open on Spacebox Wiki &#8599;</a>
-         <a href="${esc(tpl.url)}" target="_blank" rel="noopener noreferrer" style="color:#c084fc;text-decoration:none;">${esc(tpl.name)} &#8599;</a>
+         ${safePageUrl ? `<a href="${esc(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6bb3ff;text-decoration:none;">Open on Spacebox Wiki &#8599;</a>` : ''}
+         ${safeTplUrl ? `<a href="${esc(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="color:#c084fc;text-decoration:none;">${esc(tpl.name)} &#8599;</a>` : ''}
        </div>`;
 
   overlay.innerHTML = `

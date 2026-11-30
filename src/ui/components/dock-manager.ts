@@ -7,6 +7,8 @@
 // it. A column left without panels collapses (`dock-zone-empty`, `dock-empty-<key>` on its parent) so the viewport
 // grows. Layout changes are stored per workspace; Reset Window Layout re-docks everything where the workspace built it.
 
+import { escapeHtml } from '../../core/syntax-highlight';
+
 export type DockZone = 'left' | 'right' | 'bottom';
 
 export interface DockRect { x: number; y: number; w: number; h: number }
@@ -863,7 +865,7 @@ export class DockManager {
       ['close', 'Close panel', true],
       ['reset', 'Reset window layout', true],
     ];
-    m.innerHTML = items.map((it) => it ? `<button type="button" data-dock-act="${it[0]}"${it[2] ? '' : ' disabled'}>${it[1].replace('&', '&amp;')}</button>` : '<hr />').join('');
+    m.innerHTML = items.map((it) => it ? `<button type="button" data-dock-act="${escapeHtml(it[0])}"${it[2] ? '' : ' disabled'}>${escapeHtml(it[1])}</button>` : '<hr />').join('');
     const ar = anchor.getBoundingClientRect();
     const v = viewSize();
     m.style.left = `${Math.max(0, Math.min(ar.right - 190, v.w - 200))}px`;

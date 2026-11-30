@@ -2,7 +2,7 @@
 // formatting, and applying loose-JSON edits for Spacebox GameSet entities.
 
 import { parseLooseJson, serializeJson } from '../../core/json';
-import { highlightJsonHtml } from '../../core/syntax-highlight';
+import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
 
 export interface RawJsonEditorOptions {
   title?: string;
@@ -94,8 +94,8 @@ export class RawJsonEditorComponent {
 
     const titleDiv = document.createElement('div');
     titleDiv.innerHTML = `
-      <h3 style="margin:0;font-size:14px;color:var(--accent,#e8a321);">${this.options.title || 'Raw JSON Editor'}</h3>
-      ${this.options.filePath ? `<span class="muted mono" style="font-size:11px;color:var(--dim,#8390a8);">${this.options.filePath}</span>` : ''}
+      <h3 style="margin:0;font-size:14px;color:var(--accent,#e8a321);">${escapeHtml(this.options.title || 'Raw JSON Editor')}</h3>
+      ${this.options.filePath ? `<span class="muted mono" style="font-size:11px;color:var(--dim,#8390a8);">${escapeHtml(this.options.filePath)}</span>` : ''}
     `;
     head.appendChild(titleDiv);
 

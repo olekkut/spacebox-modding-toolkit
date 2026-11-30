@@ -1,12 +1,11 @@
 // Object reference chip: a small icon of the referenced block/item next to its display name and ID.
 import type { StudioStore } from '../studio-store';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { iconSvg } from './icons';
 
 export type RefKind = 'item' | 'block' | 'item_or_block' | 'projectile' | 'sound' | 'loot';
 
-function esc(v: string): string {
-  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+const esc = escapeHtml;
 
 /** HTML for a chip showing a 16px icon (or a monochrome kind icon), the display name, and the ID. */
 export function refChipHtml(store: StudioStore, kind: RefKind, id: string, opts: { size?: number; showId?: boolean } = {}): string {

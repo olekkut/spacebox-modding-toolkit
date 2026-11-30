@@ -1,4 +1,5 @@
 import { iconSvg } from './icons';
+import { escapeHtml } from '../../core/syntax-highlight';
 // ItemPickerModal: Interactive modal dialog for browsing and selecting blocks, items,
 // projectiles, sounds, and loot drop tables from the loaded GameSet context.
 
@@ -171,7 +172,7 @@ export class ItemPickerModal {
     head.style.justifyContent = 'space-between';
     head.style.alignItems = 'center';
     head.innerHTML = `
-      <h2 style="margin:0;font-size:15px;color:var(--accent,#e8a321);">${this.options.title || 'Select Item or Block'}</h2>
+      <h2 style="margin:0;font-size:15px;color:var(--accent,#e8a321);">${escapeHtml(this.options.title || 'Select Item or Block')}</h2>
     `;
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -323,7 +324,7 @@ export class ItemPickerModal {
     const filtered = this.filterItems();
 
     selSummary.innerHTML = this.selectedId
-      ? `Selected: <b style="color:var(--accent,#e8a321);">${this.selectedId}</b>`
+      ? `Selected: <b style="color:var(--accent,#e8a321);">${escapeHtml(this.selectedId)}</b>`
       : 'Selected: <span class="muted">- none -</span>';
 
     if (filtered.length === 0) {
@@ -408,7 +409,7 @@ export class ItemPickerModal {
         card.classList.add('on');
         card.style.background = 'var(--sel,#2f2410)';
         card.style.border = '1px solid var(--accent,#e8a321)';
-        selSummary.innerHTML = `Selected: <b style="color:var(--accent,#e8a321);">${this.selectedId}</b>`;
+        selSummary.innerHTML = `Selected: <b style="color:var(--accent,#e8a321);">${escapeHtml(this.selectedId)}</b>`;
       });
 
       card.addEventListener('dblclick', () => {

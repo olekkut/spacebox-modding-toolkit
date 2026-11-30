@@ -6,6 +6,7 @@ import type {
   GameModeRules,
 } from '../../core/player';
 import { createDefaultSurvivalRules, createDefaultCreativeRules } from '../../core/player';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { refChipHtml } from '../components/ref-chip';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-panel';
@@ -350,7 +351,7 @@ export class PlayerPanel {
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Tag Color</div>
               <div class="dcc-prop-val">
-                <input type="color" id="pl-mode-color-picker" value="${currentMode.TagColor || '#4E9A4A'}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
+                <input type="color" id="pl-mode-color-picker" value="${typeof currentMode.TagColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(currentMode.TagColor) ? currentMode.TagColor : '#4E9A4A'}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
                 <input type="text" id="pl-mode-color-text" class="dcc-input mono" value="${this.esc(currentMode.TagColor || '#4E9A4A')}" style="flex:1;" />
               </div>
             </div>
@@ -869,6 +870,6 @@ export class PlayerPanel {
   }
 
   private esc(s: string): string {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    return escapeHtml(String(s));
   }
 }

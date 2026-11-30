@@ -1,6 +1,8 @@
 // "Search commands..." box in the title bar: ranks ribbon tools, menu actions and loaded blocks/items by a query and
 // runs the chosen one. `/` or Ctrl+K focuses it; arrows move; Enter runs; Esc closes.
 
+import { escapeHtml } from '../../core/syntax-highlight';
+
 export interface PaletteCommand {
   id: string;
   label: string;
@@ -31,7 +33,7 @@ export function searchCommands(list: readonly PaletteCommand[], query: string, l
   return scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, c]) => c);
 }
 
-const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = escapeHtml;
 
 /** Wires the search input and its result list. `commands()` is called on every open so the list stays current. */
 export function attachCommandPalette(input: HTMLInputElement, results: HTMLElement, commands: () => PaletteCommand[]): { focus: () => void } {

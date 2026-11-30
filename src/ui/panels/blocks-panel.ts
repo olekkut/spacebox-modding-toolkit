@@ -16,7 +16,8 @@ import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtra
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
 import { validateBlockForVersion } from '../../schema/validator';
-import { openBlockWikiModal } from '../components/wiki-modal';
+import { escapeHtml } from '../../core/syntax-highlight';
+import { openBlockWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
 import { wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
@@ -254,12 +255,12 @@ export class BlocksPanel {
                 const thumbUrl = blockThumbCache.renderProjectThumb(p);
                 const typeTag = String(p.meta.type || 'solid').slice(0, 6);
                 const displayName = p.meta.name || p.meta.blockId;
-                const wikiHref = wikiPageUrl(displayName, wikiBase);
+                const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
                 return `
                   <div role="button" tabindex="0" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
                     ${
                       thumbUrl
-                        ? `<img src="${thumbUrl}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
+                        ? `<img src="${this.escapeHtml(thumbUrl)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
                         : `<span style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
                     }
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
@@ -267,7 +268,7 @@ export class BlocksPanel {
                       <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.blockId)}</span>
                     </div>
                     <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${this.escapeHtml(typeTag)}</span>
-                    ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.escapeHtml(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+                    ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
                   </div>
                 `;
               })
@@ -603,11 +604,7 @@ export class BlocksPanel {
   }
 
   private escapeHtml(str: string): string {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    return escapeHtml(String(str));
   }
 
   private buildTextureBank(): Map<string, Uint8Array> {

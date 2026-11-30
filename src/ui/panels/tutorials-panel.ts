@@ -9,6 +9,7 @@ import type {
   TutorialRewardJSON,
 } from '../../core/tutorials';
 import { substituteTutorialTokens } from '../../core/tutorials';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-panel';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -250,7 +251,7 @@ export class TutorialsPanel {
             <span style="font-size:11px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.05em;">Tutorials Editor</span>
             <select id="tut-select" style="padding:3px 8px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-weight:600;">
               ${allTutorialIds
-                .map((id) => `<option value="${id}" ${id === this.selectedTutorialId ? 'selected' : ''}>${id}</option>`)
+                .map((id) => `<option value="${escapeHtml(id)}" ${id === this.selectedTutorialId ? 'selected' : ''}>${escapeHtml(id)}</option>`)
                 .join('')}
             </select>
             <button type="button" id="tut-new-tutorial-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:11px;cursor:pointer;">+ New Tutorial</button>
@@ -292,9 +293,9 @@ export class TutorialsPanel {
     return `
       <!-- Tutorial Meta Summary -->
       <div style="padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2);">
-        <div style="font-size:12px;font-weight:700;color:var(--text);">${tut.Name || tut.Id}</div>
-        <div style="font-size:10px;color:var(--dim);margin-top:2px;font-family:var(--mono);">ID: <code>${tut.Id}</code>, Order: ${tut.Order ?? 1}</div>
-        <div style="font-size:10px;color:var(--dim);margin-top:2px;">Modes: ${(tut.GameModes ?? ['all']).join(', ')}</div>
+        <div style="font-size:12px;font-weight:700;color:var(--text);">${escapeHtml(tut.Name || tut.Id)}</div>
+        <div style="font-size:10px;color:var(--dim);margin-top:2px;font-family:var(--mono);">ID: <code>${escapeHtml(tut.Id)}</code>, Order: ${tut.Order ?? 1}</div>
+        <div style="font-size:10px;color:var(--dim);margin-top:2px;">Modes: ${escapeHtml((tut.GameModes ?? ['all']).join(', '))}</div>
       </div>
 
       <!-- Chapters List -->
@@ -319,7 +320,7 @@ export class TutorialsPanel {
                       <div class="tut-ch-header" data-chindex="${chIdx}" style="padding:5px 8px;background:${isChSelected ? 'var(--sel)' : 'var(--panel2)'};display:flex;align-items:center;justify-content:space-between;cursor:pointer;">
                         <div style="flex:1;overflow:hidden;margin-right:6px;">
                           <div style="font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                            ${chIdx + 1}. ${ch.Title || ch.Id}
+                            ${chIdx + 1}. ${escapeHtml(ch.Title || ch.Id)}
                           </div>
                           <div style="font-size:10px;color:var(--dim);">${steps.length} steps ${ch.Optional ? 'Optional' : ''}</div>
                         </div>
@@ -343,7 +344,7 @@ export class TutorialsPanel {
                               <div class="tut-step-node ${isStepSelected ? 'active' : ''}" data-chindex="${chIdx}" data-stepindex="${stIdx}" style="padding:4px 8px;background:${isStepSelected ? 'var(--sel)' : 'var(--panel)'};border:1px solid ${isStepSelected ? 'var(--accent)' : 'var(--line)'};border-radius:2px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;">
                                 <div style="flex:1;overflow:hidden;margin-right:4px;">
                                   <div style="font-size:11px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                                    ${stIdx + 1}. ${step.Title || step.Id}
+                                    ${stIdx + 1}. ${escapeHtml(step.Title || step.Id)}
                                   </div>
                                   <div style="font-size:9px;color:var(--dim);">${taskCount} tasks</div>
                                 </div>
@@ -388,15 +389,15 @@ export class TutorialsPanel {
           <div class="dcc-sec-body">
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Tutorial ID</label>
-              <div class="dcc-prop-val"><input type="text" id="tut-id-in" value="${tut.Id}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="tut-id-in" value="${escapeHtml(tut.Id)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Display Name</label>
-              <div class="dcc-prop-val"><input type="text" id="tut-name-in" value="${tut.Name}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="tut-name-in" value="${escapeHtml(tut.Name)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Description</label>
-              <div class="dcc-prop-val"><textarea id="tut-desc-in" rows="2">${tut.Description || ''}</textarea></div>
+              <div class="dcc-prop-val"><textarea id="tut-desc-in" rows="2">${escapeHtml(tut.Description || '')}</textarea></div>
             </div>
           </div>
         </div>
@@ -407,7 +408,7 @@ export class TutorialsPanel {
       // Chapter Inspector
       const chReward = chapter.Reward && chapter.Reward.length > 0 ? chapter.Reward[0] : null;
       return `
-        <div class="dcc-pane-hdr"><span>Chapter Inspector: ${chapter.Title || chapter.Id}</span></div>
+        <div class="dcc-pane-hdr"><span>Chapter Inspector: ${escapeHtml(chapter.Title || chapter.Id)}</span></div>
         <div class="dcc-sec">
           <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Chapter Properties</span></div>
           <div class="dcc-sec-body">
@@ -417,20 +418,20 @@ export class TutorialsPanel {
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Chapter ID</label>
-              <div class="dcc-prop-val"><input type="text" id="tut-ch-id-in" value="${chapter.Id}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="tut-ch-id-in" value="${escapeHtml(chapter.Id)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Chapter Title</label>
-              <div class="dcc-prop-val"><input type="text" id="tut-ch-title-in" value="${chapter.Title}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="tut-ch-title-in" value="${escapeHtml(chapter.Title)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Icon</label>
-              <div class="dcc-prop-val"><input type="text" id="tut-ch-icon-in" value="${chapter.Icon || ''}" placeholder="e.g. flight_icon" /></div>
+              <div class="dcc-prop-val"><input type="text" id="tut-ch-icon-in" value="${escapeHtml(chapter.Icon || '')}" placeholder="e.g. flight_icon" /></div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Completion Reward</label>
               <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                <input type="text" id="tut-ch-reward-item-in" value="${chReward?.Item || ''}" placeholder="Reward Item ID" style="flex:1;" />
+                <input type="text" id="tut-ch-reward-item-in" value="${escapeHtml(chReward?.Item || '')}" placeholder="Reward Item ID" style="flex:1;" />
                 <input type="number" id="tut-ch-reward-count-in" min="1" max="255" value="${chReward?.Count || 1}" style="width:65px;" />
               </div>
             </div>
@@ -472,7 +473,7 @@ export class TutorialsPanel {
       : '';
 
     return `
-      <div class="dcc-pane-hdr"><span>Step Inspector: ${step.Title || step.Id}</span></div>
+      <div class="dcc-pane-hdr"><span>Step Inspector: ${escapeHtml(step.Title || step.Id)}</span></div>
       <!-- Step Metadata & Details -->
       <div class="dcc-sec">
         <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Step Attributes</span></div>
@@ -483,23 +484,23 @@ export class TutorialsPanel {
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Step ID</label>
-            <div class="dcc-prop-val"><input type="text" id="tut-step-id-in" value="${step.Id}" style="font-family:var(--mono);" /></div>
+            <div class="dcc-prop-val"><input type="text" id="tut-step-id-in" value="${escapeHtml(step.Id)}" style="font-family:var(--mono);" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Step Title</label>
-            <div class="dcc-prop-val"><input type="text" id="tut-step-title-in" value="${step.Title}" /></div>
+            <div class="dcc-prop-val"><input type="text" id="tut-step-title-in" value="${escapeHtml(step.Title)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Icon</label>
-            <div class="dcc-prop-val"><input type="text" id="tut-step-icon-in" value="${step.Icon || ''}" placeholder="e.g. pilot_icon" /></div>
+            <div class="dcc-prop-val"><input type="text" id="tut-step-icon-in" value="${escapeHtml(step.Icon || '')}" placeholder="e.g. pilot_icon" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Step Text</label>
-            <div class="dcc-prop-val"><textarea id="tut-step-text-in" rows="2">${step.Text || ''}</textarea></div>
+            <div class="dcc-prop-val"><textarea id="tut-step-text-in" rows="2">${escapeHtml(step.Text || '')}</textarea></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Hint Text</label>
-            <div class="dcc-prop-val"><textarea id="tut-step-hint-in" rows="2">${step.Hint || ''}</textarea></div>
+            <div class="dcc-prop-val"><textarea id="tut-step-hint-in" rows="2">${escapeHtml(step.Hint || '')}</textarea></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Delay (Sec)</label>
@@ -511,12 +512,12 @@ export class TutorialsPanel {
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Complete Sound</label>
-            <div class="dcc-prop-val"><input type="text" id="tut-step-sound-in" value="${step.CompleteSound || ''}" placeholder="e.g. Sounds/UI/quest_complete.ogg" /></div>
+            <div class="dcc-prop-val"><input type="text" id="tut-step-sound-in" value="${escapeHtml(step.CompleteSound || '')}" placeholder="e.g. Sounds/UI/quest_complete.ogg" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Reward Item & Count</label>
             <div class="dcc-prop-val" style="display:flex;gap:4px;">
-              <input type="text" id="tut-step-reward-item-in" value="${stepReward?.Item || ''}" placeholder="Item ID" style="flex:1;" />
+              <input type="text" id="tut-step-reward-item-in" value="${escapeHtml(stepReward?.Item || '')}" placeholder="Item ID" style="flex:1;" />
               <input type="number" id="tut-step-reward-count-in" min="1" max="255" value="${stepReward?.Count || 1}" style="width:55px;" />
               <button type="button" id="tut-step-reward-pick" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
             </div>
@@ -528,8 +529,8 @@ export class TutorialsPanel {
       <div class="dcc-sec">
         <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Live Formatted Token Preview</span></div>
         <div id="tut-token-preview-box" class="tut-token-preview dcc-sec-body" style="padding:8px;">
-          <div style="font-size:12px;color:var(--text);line-height:1.4;">${previewText || '<span style="color:var(--dim);">(No text)</span>'}</div>
-          ${previewHint ? `<div style="font-size:11px;color:var(--dim);margin-top:4px;border-top:1px dashed var(--line2);padding-top:4px;">Hint: ${previewHint}</div>` : ''}
+          <div style="font-size:12px;color:var(--text);line-height:1.4;">${previewText ? escapeHtml(previewText) : '<span style="color:var(--dim);">(No text)</span>'}</div>
+          ${previewHint ? `<div style="font-size:11px;color:var(--dim);margin-top:4px;border-top:1px dashed var(--line2);padding-top:4px;">Hint: ${escapeHtml(previewHint)}</div>` : ''}
         </div>
       </div>
 
@@ -540,7 +541,7 @@ export class TutorialsPanel {
           <span>Step Tasks (${step.Tasks?.length ?? 0})</span>
           <div style="margin-left:auto;display:flex;gap:4px;align-items:center;" onclick="event.stopPropagation();">
             <select id="tut-add-task-dropdown" style="padding:1px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;">
-              ${ALL_26_TASK_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('')}
+              ${ALL_26_TASK_TYPES.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}
             </select>
             <button type="button" id="tut-add-task-btn" style="padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ Add Task</button>
           </div>
@@ -568,8 +569,8 @@ export class TutorialsPanel {
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;border-bottom:1px solid var(--line);padding-bottom:6px;">
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:10px;color:var(--dim);font-family:var(--mono);font-weight:bold;">#${tIdx + 1}</span>
-            <span style="background:var(--panel2);padding:1px 6px;border-radius:2px;font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--line2);font-family:var(--mono);">${type}</span>
-            <input type="text" class="tut-task-label-in" data-tindex="${tIdx}" placeholder="Custom Label (optional)" value="${task.Label || ''}" style="width:170px;padding:2px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
+            <span style="background:var(--panel2);padding:1px 6px;border-radius:2px;font-size:11px;font-weight:700;color:var(--accent);border:1px solid var(--line2);font-family:var(--mono);">${escapeHtml(String(type))}</span>
+            <input type="text" class="tut-task-label-in" data-tindex="${tIdx}" placeholder="Custom Label (optional)" value="${escapeHtml(task.Label || '')}" style="width:170px;padding:2px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
           </div>
           <div style="display:flex;gap:6px;align-items:center;">
             <label style="display:flex;align-items:center;gap:4px;font-size:10px;color:var(--dim);cursor:pointer;">
@@ -597,14 +598,14 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Action/Key:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Action" value="${t.Action || 'use'}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Action" value="${escapeHtml(String(t.Action || 'use'))}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           ${
             task.Type === 'hold'
               ? `
             <div style="display:flex;align-items:center;gap:6px;">
               <label style="font-size:11px;color:#94a3b8;">Seconds:</label>
-              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Seconds" min="0.1" step="0.5" value="${t.Seconds ?? 2}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Seconds" min="0.1" step="0.5" value="${Number(t.Seconds ?? 2)}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
             </div>
           `
               : ''
@@ -615,7 +616,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Wait Seconds:</label>
-            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Seconds" min="0.1" step="0.5" value="${t.Seconds ?? 3}" style="width:80px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Seconds" min="0.1" step="0.5" value="${Number(t.Seconds ?? 3)}" style="width:80px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -623,7 +624,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Degrees:</label>
-            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Degrees" value="${t.Degrees ?? 90}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Degrees" value="${Number(t.Degrees ?? 90)}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -632,7 +633,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Distance (meters):</label>
-            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Distance" min="1" value="${t.Distance ?? 10}" style="width:80px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Distance" min="1" value="${Number(t.Distance ?? 10)}" style="width:80px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -640,11 +641,11 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Stat:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Stat" value="${t.Stat || 'health'}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Stat" value="${escapeHtml(String(t.Stat || 'health'))}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Delta/Value:</label>
-            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Delta" value="${t.Delta ?? 10}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Delta" value="${Number(t.Delta ?? 10)}" style="width:70px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -654,7 +655,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Block ID:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Block" value="${t.Block || 'hull_iron'}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Block" value="${escapeHtml(String(t.Block || 'hull_iron'))}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
             <button type="button" class="tut-tprop-pick-btn" data-tindex="${tIdx}" data-prop="Block" data-kind="block" style="padding:4px 8px;background:#3b82f6;border:none;border-radius:4px;color:#fff;font-size:10px;cursor:pointer;">Pick</button>
           </div>
           ${
@@ -662,7 +663,7 @@ export class TutorialsPanel {
               ? `
             <div style="display:flex;align-items:center;gap:6px;">
               <label style="font-size:11px;color:#94a3b8;">Count:</label>
-              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${t.Count ?? 1}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${Number(t.Count ?? 1)}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
             </div>
           `
               : ''
@@ -677,7 +678,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Item ID:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${t.Item || 'iron_plate'}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${escapeHtml(String(t.Item || 'iron_plate'))}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
             <button type="button" class="tut-tprop-pick-btn" data-tindex="${tIdx}" data-prop="Item" data-kind="item" style="padding:4px 8px;background:#3b82f6;border:none;border-radius:4px;color:#fff;font-size:10px;cursor:pointer;">Pick</button>
           </div>
           ${
@@ -685,7 +686,7 @@ export class TutorialsPanel {
               ? `
             <div style="display:flex;align-items:center;gap:6px;">
               <label style="font-size:11px;color:#94a3b8;">Count:</label>
-              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${t.Count ?? 1}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+              <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${Number(t.Count ?? 1)}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
             </div>
           `
               : ''
@@ -696,15 +697,15 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Machine:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Machine" value="${t.Machine || 'furnace'}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Machine" value="${escapeHtml(String(t.Machine || 'furnace'))}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Product:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${t.Item || 'iron_ingot'}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${escapeHtml(String(t.Item || 'iron_ingot'))}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Count:</label>
-            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${t.Count ?? 1}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="number" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Count" min="1" value="${Number(t.Count ?? 1)}" style="width:60px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -712,11 +713,11 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Item:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${t.Item || 'spacesuit_helmet'}" style="width:110px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Item" value="${escapeHtml(String(t.Item || 'spacesuit_helmet'))}" style="width:110px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Slot:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Slot" value="${t.Slot || 'helmet'}" style="width:90px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Slot" value="${escapeHtml(String(t.Slot || 'helmet'))}" style="width:90px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -724,7 +725,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">Window:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Window" value="${t.Window || 'inventory'}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="Window" value="${escapeHtml(String(t.Window || 'inventory'))}" style="width:120px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
         `;
 
@@ -732,7 +733,7 @@ export class TutorialsPanel {
         return `
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">What:</label>
-            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="What" value="${t.What || 'flashlight'}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
+            <input type="text" class="tut-tprop-in" data-tindex="${tIdx}" data-prop="What" value="${escapeHtml(String(t.What || 'flashlight'))}" style="width:100px;padding:4px 6px;background:#1e293b;border:1px solid #475569;border-radius:4px;color:#fff;font-size:11px;" />
           </div>
           <div style="display:flex;align-items:center;gap:6px;">
             <label style="font-size:11px;color:#94a3b8;">State:</label>
@@ -1173,9 +1174,18 @@ export class TutorialsPanel {
             (id) => this.store.workspace.projects.find((p) => p.meta.blockId === id)?.meta.name || id,
             (target) => target || 'Objective'
           );
+          const formattedHint = step.Hint
+            ? substituteTutorialTokens(
+                step.Hint,
+                keyMap,
+                (id) => this.store.entities.items.get(id)?.Name || id,
+                (id) => this.store.workspace.projects.find((p) => p.meta.blockId === id)?.meta.name || id,
+                (target) => target || 'Objective'
+              )
+            : '';
           previewEl.innerHTML = `
-            <div style="font-size:11px;font-weight:700;color:#38bdf8;margin-bottom:4px;">★ Live Formatted Token Preview</div>
-            <div style="font-size:13px;color:#f8fafc;line-height:1.5;">${formatted || '<span style="color:#64748b;">(No text)</span>'}</div>
+            <div style="font-size:12px;color:var(--text);line-height:1.4;">${formatted ? escapeHtml(formatted) : '<span style="color:var(--dim);">(No text)</span>'}</div>
+            ${formattedHint ? `<div style="font-size:11px;color:var(--dim);margin-top:4px;border-top:1px dashed var(--line2);padding-top:4px;">Hint: ${escapeHtml(formattedHint)}</div>` : ''}
           `;
         }
         this.saveTutorialChanges(tut.Id, 'Update Step Text');

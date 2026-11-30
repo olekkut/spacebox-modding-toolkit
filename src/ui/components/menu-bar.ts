@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../core/syntax-highlight';
+
 export type MenuActionId =
   | 'view:ui-scale-down'
   | 'view:ui-scale-up'
@@ -248,7 +250,7 @@ export class DesktopMenuBar {
 }
 
 export function showInfoModal(title: string, bodyHtml: string): void {
-  const existing = document.getElementById('app-info-modal');
+  const existing = document.querySelector('#app-info-modal');
   if (existing) existing.remove();
 
   const overlay = document.createElement('div');
@@ -258,7 +260,7 @@ export function showInfoModal(title: string, bodyHtml: string): void {
   overlay.innerHTML = `
     <div style="background:var(--panel);border:1px solid var(--line2);max-width:560px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,0.65);overflow:hidden;">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--line);">
-        <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text);">${title}</strong>
+        <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text);">${escapeHtml(title)}</strong>
         <button type="button" id="app-info-modal-close" style="padding:1px 6px;font-size:11px;">✕</button>
       </div>
       <div style="padding:12px 14px;font-size:11.5px;line-height:1.55;color:var(--text);max-height:70vh;overflow:auto;">

@@ -21,7 +21,8 @@ import { ItemPickerModal } from '../components/item-picker-modal';
 import { TexturePainterModal } from '../components/texture-painter-modal';
 import { decodeTileBytesToRgba } from './atlases-panel';
 import { ItemPreview } from '../preview/item-preview';
-import { openItemWikiModal } from '../components/wiki-modal';
+import { escapeHtml } from '../../core/syntax-highlight';
+import { openItemWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
 import { wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
@@ -224,20 +225,20 @@ export class ItemsPanel {
         const isSelected = id === this.selectedId;
         const typeStr = item.Type || 'item';
         const displayName = item.Name || id;
-        const wikiHref = wikiPageUrl(displayName, wikiBase);
+        const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
         return `
           <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(id)}" style="height:auto;padding:5px 8px;">
             <div style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
               ${
                 this.store.getItemSpriteUrl(id)
-                  ? `<img src="${this.store.getItemSpriteUrl(id)}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
+                  ? `<img src="${this.esc(this.store.getItemSpriteUrl(id))}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
                   : iconSvg('items', 12)
               }
             </div>
             <div style="flex:1;overflow:hidden;">
               <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${this.esc(id)})</span></div>
             </div>
-            ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.esc(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.esc(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -1256,6 +1257,6 @@ export class ItemsPanel {
   }
 
   private esc(s: string): string {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    return escapeHtml(String(s));
   }
 }

@@ -2,6 +2,7 @@
 // Renders compact 2-column DCC property rows matching Blockbench / Blender / Unreal inspector standards.
 
 import { RawJsonEditorComponent } from './raw-json-editor';
+import { escapeHtml } from '../../core/syntax-highlight';
 
 export interface DynamicParamDef {
   key: string;
@@ -85,7 +86,7 @@ export class DynamicParamsEditor {
     head.className = 'st-dyn-head';
     head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:2px 8px;border-bottom:1px solid #19191d;';
     head.innerHTML = `
-      <span style="font-size:10.5px;font-weight:600;color:var(--dim);text-transform:uppercase;">${this.title}</span>
+      <span style="font-size:10.5px;font-weight:600;color:var(--dim);text-transform:uppercase;">${escapeHtml(this.title)}</span>
       <span class="badge ${dynamicKeys.length > 0 ? 'ok' : ''}" style="font-size:9.5px;">${dynamicKeys.length} params</span>
     `;
     root.appendChild(head);

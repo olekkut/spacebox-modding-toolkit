@@ -7,7 +7,8 @@ import { ItemPickerModal } from '../components/item-picker-modal';
 import { MobPreview, type MobAnimationState } from '../preview/mob-preview';
 import { iconSvg } from '../components/icons';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
-import { openMobWikiModal } from '../components/wiki-modal';
+import { escapeHtml } from '../../core/syntax-highlight';
+import { openMobWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
 import { wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
@@ -278,7 +279,7 @@ export class MobsPanel {
         const isSelected = k === this.selectedId;
         const m = mobMap.get(k)!;
         const displayName = m.Name || k;
-        const wikiHref = wikiPageUrl(displayName, wikiBase);
+        const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
         return `
           <div class="mo-list-card dcc-outliner-row ${isSelected ? 'sel' : ''}" data-id="${this.esc(k)}">
             <span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">
@@ -288,7 +289,7 @@ export class MobsPanel {
               <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)}</div>
               <div class="mono" style="font-size:10px;color:var(--dim);">${this.esc(k)}, HP ${m.Health}</div>
             </div>
-            ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.esc(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.esc(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -1033,6 +1034,6 @@ export class MobsPanel {
   }
 
   private esc(s: string): string {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+    return escapeHtml(String(s));
   }
 }
