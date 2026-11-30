@@ -56,6 +56,9 @@ export function readSbs(bytes: Uint8Array): SbsFile {
     const c = comp(cv);
     if (!c) continue;
     const cx = num(get(c, 'index_x')) ?? 0, cy = num(get(c, 'index_y')) ?? 0, cz = num(get(c, 'index_z')) ?? 0;
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cz)) {
+      throw new Error('Invalid chunk coordinates in .sbs structure');
+    }
     const blocksTag = get(c, 'blocks');
     if (blocksTag?.type !== Tag.ByteArray) continue;
     const blocks = blocksTag.value;
@@ -66,13 +69,16 @@ export function readSbs(bytes: Uint8Array): SbsFile {
     for (let i = 0; i + 1 < r.length; i += 2) rots.set(r[i]!, r[i + 1]!);
     for (let i = 0; i + 1 < o.length; i += 2) offs.set(o[i]!, o[i + 1]!);
 
-    for (let idx = 0; idx < blocks.length; idx++) {
+    const limit = Math.min(blocks.length, CHUNK * CHUNK * CHUNK);
+    for (let idx = 0; idx < limit; idx++) {
       // Palette index 0 is not always void (asteroid.sbs puts a rock there), so decide by name only.
       const pi = blocks[idx]! & 0xff;
       const name = names[pi];
       if (name === undefined || isVoid(name)) continue;
       const x = cx * CHUNK + Math.floor(idx / 1024), y = cy * CHUNK + (Math.floor(idx / 32) % 32), z = cz * CHUNK + (idx % 32);
-      cells.push({ x, y, z, name, dir: dirs.get(idx) ?? -1, rot: rots.get(idx) ?? 0, offset: offs.get(idx) });
+      const rawDir = dirs.get(idx), rawRot = rots.get(idx);
+      const hasOrient = rawDir !== undefined || (rawRot !== undefined && rawRot !== 0);
+      cells.push({ x, y, z, name, dir: hasOrient ? (rawDir ?? 0) : -1, rot: rawRot ?? 0, offset: offs.get(idx) });
       if (x < min[0]) min[0] = x; if (y < min[1]) min[1] = y; if (z < min[2]) min[2] = z;
       if (x > max[0]) max[0] = x; if (y > max[1]) max[1] = y; if (z > max[2]) max[2] = z;
     }
@@ -108,7 +114,9 @@ export function chunkCount(grid: VoxelGrid): number {
   const keys = new Set<string>();
   const [sx, sy, sz] = grid.size;
   for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
-    if (grid.data[cellIndex(grid, x, y, z)] === 0) continue;
+    const pi = grid.data[cellIndex(grid, x, y, z)]!;
+    const name = grid.palette[pi] ?? '';
+    if (pi === 0 || name === '' || isVoid(name)) continue;
     keys.add(`${Math.floor((grid.min[0] + x) / CHUNK)},${Math.floor((grid.min[1] + y) / CHUNK)},${Math.floor((grid.min[2] + z) / CHUNK)}`);
   }
   return keys.size;
@@ -138,7 +146,9 @@ export function writeSbs(grid: VoxelGrid, opts: WriteOptions = {}): Uint8Array {
   const [sx, sy, sz] = grid.size;
   for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
     const i = cellIndex(grid, x, y, z);
-    if (grid.data[i] === 0) continue;
+    const pi = grid.data[i]!;
+    const name = grid.palette[pi] ?? '';
+    if (pi === 0 || name === '' || isVoid(name)) continue;
     const wx = grid.min[0] + x, wy = grid.min[1] + y, wz = grid.min[2] + z;
     const cx = Math.floor(wx / CHUNK), cy = Math.floor(wy / CHUNK), cz = Math.floor(wz / CHUNK);
     if (cx < -128 || cx > 127 || cy < -128 || cy > 127 || cz < -128 || cz > 127) throw new Error('Structure is too large for .sbs chunk indices');

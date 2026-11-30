@@ -17,8 +17,16 @@ export interface VoxelGrid {
   offsets: Map<number, number>;
 }
 
+export const MAX_GRID_CELLS = 64_000_000;
+
 export function createGrid(min: Vec3, size: Vec3): VoxelGrid {
+  if (size[0] < 0 || size[1] < 0 || size[2] < 0) {
+    throw new Error('Voxel grid size must be non-negative');
+  }
   const n = size[0] * size[1] * size[2];
+  if (!Number.isSafeInteger(n) || n > MAX_GRID_CELLS) {
+    throw new Error(`Voxel grid size (${size.join('x')}) exceeds safe cell limit (${MAX_GRID_CELLS})`);
+  }
   return { min, size, palette: [''], data: new Uint16Array(n), orient: new Uint8Array(n), offsets: new Map() };
 }
 
@@ -45,7 +53,11 @@ export function blockAt(g: VoxelGrid, x: number, y: number, z: number): string {
   return g.palette[g.data[cellIndex(g, x, y, z)]!] ?? '';
 }
 
-export function encodeOrient(direction: number, rotation: number): number { return 1 + direction * 4 + rotation; }
+export function encodeOrient(direction: number, rotation: number): number {
+  const d = ((Math.trunc(direction) % 6) + 6) % 6;
+  const r = ((Math.trunc(rotation) % 4) + 4) % 4;
+  return 1 + d * 4 + r;
+}
 export function decodeOrient(o: number): { direction: number; rotation: number } | null {
   return o === 0 ? null : { direction: Math.floor((o - 1) / 4), rotation: (o - 1) % 4 };
 }

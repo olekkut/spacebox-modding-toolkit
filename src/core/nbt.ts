@@ -84,6 +84,8 @@ class Reader {
       case Tag.List: {
         const itemType = this.u8() as Tag;
         const n = this.i32();
+        if (n < 0) throw new Error('Negative NBT list length');
+        if (itemType < Tag.End || itemType > Tag.LongArray) throw new Error(`Unknown NBT tag type ${itemType}`);
         if (n > 0 && itemType === Tag.End) throw new Error('NBT list of End tags');
         const value: NbtValue[] = [];
         for (let i = 0; i < n; i++) value.push(this.payload(itemType, depth + 1));
@@ -137,6 +139,7 @@ class Writer {
   f64(v: number) { this.grow(8); this.view.setFloat64(this.len, v); this.len += 8; }
   str(s: string) {
     const b = te.encode(s);
+    if (b.length > 0xffff) throw new Error(`NBT string exceeds 65535 UTF-8 bytes (${b.length})`);
     this.u16(b.length);
     this.grow(b.length);
     this.buf.set(b, this.len);
