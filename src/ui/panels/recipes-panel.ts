@@ -1,6 +1,7 @@
 // RecipesPanel: Crafting Blueprints, Machine Processing Recipes, and Categories Layout Editor.
 // Milestone 3 — Feature 10.
 
+import { escapeHtml } from '../../core/syntax-highlight';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
@@ -212,7 +213,7 @@ export class RecipesPanel {
           <button type="button" id="rcp-new-bp-btn" style="padding:2px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
-          <input type="text" id="rcp-bp-search" value="${this.esc(this.filterText)}" placeholder="Search blueprints..." style="flex:1;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;" />
+          <input type="text" id="rcp-bp-search" value="${escapeHtml(this.filterText)}" placeholder="Search blueprints..." style="flex:1;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;" />
         </div>
         <div class="rcp-bp-list" style="flex:1;overflow-y:auto;padding:4px;">
           ${
@@ -223,8 +224,8 @@ export class RecipesPanel {
                     const isSel = id === this.selectedBlueprintId;
                     const prodName = bp.Product?.Item || id;
                     return `
-                      <div class="rcp-bp-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${this.esc(id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
-                        ${this.iconHtml(prodName, 20)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(prodName)}</span>
+                      <div class="rcp-bp-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${escapeHtml(id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
+                        ${this.iconHtml(prodName, 20)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(prodName)}</span>
                       </div>
                     `;
                   })
@@ -248,7 +249,7 @@ export class RecipesPanel {
                   ? `
                     <div id="rcp-loop-warning" style="background:#3a1818;border-bottom:1px solid var(--bad);color:#f5b7b1;padding:6px 10px;font-size:11px;display:flex;align-items:center;gap:6px;">
                       <span>[!]</span>
-                      <span><strong>Self-referential recipe loop detected!</strong> The product item <code>${this.esc(selectedBp.Product?.Item || '')}</code> cannot be used as an ingredient.</span>
+                      <span><strong>Self-referential recipe loop detected!</strong> The product item <code>${escapeHtml(selectedBp.Product?.Item || '')}</code> cannot be used as an ingredient.</span>
                     </div>
                   `
                   : ''
@@ -262,7 +263,7 @@ export class RecipesPanel {
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Product Item</label>
                     <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                      <input type="text" id="rcp-prod-item" value="${this.esc(selectedBp.Product?.Item || '')}" style="flex:1;font-family:var(--mono);" />
+                      <input type="text" id="rcp-prod-item" value="${escapeHtml(selectedBp.Product?.Item || '')}" style="flex:1;font-family:var(--mono);" />
                       <button type="button" id="rcp-prod-pick-btn" style="padding:2px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
                     </div>
                   </div>
@@ -272,7 +273,7 @@ export class RecipesPanel {
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Category</label>
-                    <div class="dcc-prop-val"><input type="text" id="rcp-bp-category" value="${this.esc(String(selectedBp.Category ?? 'Blocks'))}" /></div>
+                    <div class="dcc-prop-val"><input type="text" id="rcp-bp-category" value="${escapeHtml(String(selectedBp.Category ?? 'Blocks'))}" /></div>
                   </div>
                 </div>
               </div>
@@ -309,7 +310,7 @@ export class RecipesPanel {
                                     <tr class="rcp-ing-row" data-idx="${idx}" style="border-bottom:1px solid var(--line);background:${isSelf ? '#3a1818' : 'var(--bg)'};">
                                       <td style="padding:4px 8px;">
                                         <div style="display:flex;gap:4px;align-items:center;">
-                                          <input type="text" class="rcp-ing-item" data-idx="${idx}" value="${this.esc(ing.Item)}" style="flex:1;padding:3px 6px;background:var(--panel);color:var(--text);border:1px solid ${isSelf ? 'var(--bad)' : 'var(--line2)'};border-radius:2px;font-family:var(--mono);font-size:11px;" />
+                                          <input type="text" class="rcp-ing-item" data-idx="${idx}" value="${escapeHtml(ing.Item)}" style="flex:1;padding:3px 6px;background:var(--panel);color:var(--text);border:1px solid ${isSelf ? 'var(--bad)' : 'var(--line2)'};border-radius:2px;font-family:var(--mono);font-size:11px;" />
                                           <button type="button" class="rcp-ing-pick-btn" data-idx="${idx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
                                         </div>
                                       </td>
@@ -342,7 +343,7 @@ export class RecipesPanel {
   private iconHtml(id: string, size = 20): string {
     const url = id ? this.store.getIconUrl(id) : '';
     return url
-      ? `<img src="${this.esc(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
+      ? `<img src="${escapeHtml(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
       : `<span style="display:inline-block;width:${size}px;height:${size}px;background:var(--panel3);border:1px solid var(--line2);flex-shrink:0;"></span>`;
   }
 
@@ -382,12 +383,12 @@ export class RecipesPanel {
       <!-- Column 1: flat list of all processing recipes -->
       <div class="dcc-pane" style="width:300px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div style="padding:4px 6px;">
-          <input type="text" id="rcp-proc-search" value="${this.esc(this.procFilterText)}" placeholder="Search..." style="width:100%;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;" />
+          <input type="text" id="rcp-proc-search" value="${escapeHtml(this.procFilterText)}" placeholder="Search..." style="width:100%;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;" />
         </div>
         <div style="padding:0 6px 4px;">
           <select id="rcp-machine-sel" style="width:100%;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;">
             <option value="all" ${this.procFilterType === 'all' ? 'selected' : ''}>All</option>
-            ${machineTypes.map((t) => `<option value="${this.esc(t)}" ${t === this.procFilterType ? 'selected' : ''}>${this.esc(t)}</option>`).join('')}
+            ${machineTypes.map((t) => `<option value="${escapeHtml(t)}" ${t === this.procFilterType ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
           </select>
         </div>
         <div style="padding:2px 6px 4px;display:flex;align-items:center;gap:8px;">
@@ -403,8 +404,8 @@ export class RecipesPanel {
                   .map(({ type, idx, r }) => {
                     const isSel = type === this.selectedMachineType && idx === this.selectedMachineRecipeIndex;
                     return `
-                      <div class="rcp-proc-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-type="${this.esc(type)}" data-idx="${idx}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
-                        ${this.iconHtml(r.Product?.Item ?? '', 18)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">[${this.esc(type)}] ${this.esc(r.Ingredient?.Item ?? '?')} -&gt; ${this.esc(r.Product?.Item ?? '?')}</span>
+                      <div class="rcp-proc-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-type="${escapeHtml(type)}" data-idx="${idx}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
+                        ${this.iconHtml(r.Product?.Item ?? '', 18)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">[${escapeHtml(type)}] ${escapeHtml(r.Ingredient?.Item ?? '?')} -&gt; ${escapeHtml(r.Product?.Item ?? '?')}</span>
                       </div>
                     `;
                   })
@@ -416,10 +417,10 @@ export class RecipesPanel {
       <!-- Column 2: Processing Recipe Inspector -->
       <div class="dcc-pane" style="flex:1;overflow-y:auto;background:var(--panel);">
         <div class="dcc-pane-hdr">
-          <span class="mono">${selectedRecipe ? `${this.esc(selectedRecipe.Ingredient?.Item ?? '?')} -&gt; ${this.esc(selectedRecipe.Product?.Item ?? '?')}` : 'Processing recipe'}</span>
+          <span class="mono">${selectedRecipe ? `${escapeHtml(selectedRecipe.Ingredient?.Item ?? '?')} -&gt; ${escapeHtml(selectedRecipe.Product?.Item ?? '?')}` : 'Processing recipe'}</span>
           <span>${selectedRecipe ? `<button type="button" id="rcp-dup-proc-btn" style="padding:2px 8px;font-size:10px;">Duplicate</button> <button type="button" id="rcp-del-proc-btn" class="btn-danger" style="padding:2px 8px;font-size:10px;">Delete</button>` : ''}</span>
         </div>
-        ${selectedRecipe ? `<div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Recipes/${this.esc(this.selectedMachineType)}.json</div>${this.eqHtml(selectedRecipe.Ingredient ? [selectedRecipe.Ingredient] : [], selectedRecipe.Product, selectedRecipe.DurationSec)}` : ''}
+        ${selectedRecipe ? `<div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Recipes/${escapeHtml(this.selectedMachineType)}.json</div>${this.eqHtml(selectedRecipe.Ingredient ? [selectedRecipe.Ingredient] : [], selectedRecipe.Product, selectedRecipe.DurationSec)}` : ''}
         ${
           !selectedRecipe
             ? `<div style="color:var(--dim);text-align:center;padding:32px;font-size:11px;">Select or add a recipe to inspect.</div>`
@@ -440,7 +441,7 @@ export class RecipesPanel {
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Ingredient Item</label>
                     <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                      <input type="text" id="rcp-proc-ing-item" value="${this.esc(selectedRecipe.Ingredient?.Item || '')}" placeholder="Item ID" style="flex:1;font-family:var(--mono);" />
+                      <input type="text" id="rcp-proc-ing-item" value="${escapeHtml(selectedRecipe.Ingredient?.Item || '')}" placeholder="Item ID" style="flex:1;font-family:var(--mono);" />
                       <button type="button" id="rcp-proc-ing-pick" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
                     </div>
                   </div>
@@ -457,7 +458,7 @@ export class RecipesPanel {
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Product Item</label>
                     <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                      <input type="text" id="rcp-proc-prod-item" value="${this.esc(selectedRecipe.Product?.Item || '')}" placeholder="Item ID" style="flex:1;font-family:var(--mono);" />
+                      <input type="text" id="rcp-proc-prod-item" value="${escapeHtml(selectedRecipe.Product?.Item || '')}" placeholder="Item ID" style="flex:1;font-family:var(--mono);" />
                       <button type="button" id="rcp-proc-prod-pick" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
                     </div>
                   </div>
@@ -508,8 +509,8 @@ export class RecipesPanel {
             .map((c) => {
               const isSel = c.Id === this.selectedCategoryId;
               return `
-                <div class="rcp-cat-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${this.esc(c.Id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
-                  ${this.iconHtml(c.Icon || '', 18)}<span style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(c.Name || c.Id)} (${this.esc(c.Id)})</span>
+                <div class="rcp-cat-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${escapeHtml(c.Id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
+                  ${this.iconHtml(c.Icon || '', 18)}<span style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(c.Name || c.Id)} (${escapeHtml(c.Id)})</span>
                 </div>
               `;
             })
@@ -533,8 +534,8 @@ export class RecipesPanel {
               .filter((c) => (c.Row ?? 1) === row)
               .map((c) => {
                 const on = c.Id === this.selectedCategoryId;
-                return `<div class="rcp-cat-card" data-id="${this.esc(c.Id)}" style="width:76px;height:56px;padding:3px 5px;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;border:1px solid ${on ? 'var(--accent)' : 'var(--line2)'};background:${on ? 'var(--accent)' : 'var(--panel2)'};color:${on ? '#111' : 'var(--text)'};font-size:10.5px;">
-                  <span>${this.esc(c.Name || c.Id)}</span><span style="align-self:flex-end;">${this.iconHtml(c.Icon || '', 32)}</span></div>`;
+                return `<div class="rcp-cat-card" data-id="${escapeHtml(c.Id)}" style="width:76px;height:56px;padding:3px 5px;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;border:1px solid ${on ? 'var(--accent)' : 'var(--line2)'};background:${on ? 'var(--accent)' : 'var(--panel2)'};color:${on ? '#111' : 'var(--text)'};font-size:10.5px;">
+                  <span>${escapeHtml(c.Name || c.Id)}</span><span style="align-self:flex-end;">${this.iconHtml(c.Icon || '', 32)}</span></div>`;
               })
               .join('')}
           </div>`,
@@ -543,7 +544,7 @@ export class RecipesPanel {
         ${
           selectedCat
             ? `<div style="padding:6px 8px 2px;color:var(--dim);font-size:11px;">${craftable.length} craftable items in this category (last loaded state):</div>
-               <div style="display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px;">${craftable.map((id) => `<span title="${this.esc(id)}">${this.iconHtml(id, 24)}</span>`).join('')}</div>`
+               <div style="display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px;">${craftable.map((id) => `<span title="${escapeHtml(id)}">${this.iconHtml(id, 24)}</span>`).join('')}</div>`
             : ''
         }
 
@@ -553,23 +554,23 @@ export class RecipesPanel {
             ? `<div style="color:var(--dim);text-align:center;padding:32px;font-size:11px;">Select or add a category to inspect.</div>`
             : `
               <div class="dcc-sec">
-                <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Category Details: ${this.esc(selectedCat.Id)}</span></div>
+                <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Category Details: ${escapeHtml(selectedCat.Id)}</span></div>
                 <div class="dcc-sec-body">
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Id</label>
-                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-id" value="${this.esc(selectedCat.Id)}" style="font-family:var(--mono);" /></div>
+                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-id" value="${escapeHtml(selectedCat.Id)}" style="font-family:var(--mono);" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Name</label>
-                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-name" value="${this.esc(selectedCat.Name)}" /></div>
+                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-name" value="${escapeHtml(selectedCat.Name)}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Icon</label>
-                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-icon" value="${this.esc(selectedCat.Icon)}" /></div>
+                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-icon" value="${escapeHtml(selectedCat.Icon)}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Group</label>
-                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-group" value="${this.esc(selectedCat.Group || 'Blocks')}" /></div>
+                    <div class="dcc-prop-val"><input type="text" id="rcp-cat-group" value="${escapeHtml(selectedCat.Group || 'Blocks')}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Row</label>
@@ -1192,7 +1193,4 @@ export class RecipesPanel {
     modal.open();
   }
 
-  private esc(s: string): string {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-  }
 }

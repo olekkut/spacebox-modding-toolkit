@@ -181,8 +181,8 @@ export class OverviewPanel {
                 : validation.diagnostics.slice(0, 6).map((d) => `
                   <div style="border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};padding:2px 6px;background:var(--panel2);">
                     <strong style="color:${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};">${d.severity.toUpperCase()}</strong>
-                    <span class="mono" style="color:var(--dim);"> ${this.escapeHtml(d.entityId)}${d.field ? `.${this.escapeHtml(d.field)}` : ''}</span>
-                    <div style="color:var(--text);">${this.escapeHtml(d.message)}</div>
+                    <span class="mono" style="color:var(--dim);"> ${escapeHtml(d.entityId)}${d.field ? `.${escapeHtml(d.field)}` : ''}</span>
+                    <div style="color:var(--text);">${escapeHtml(d.message)}</div>
                   </div>`).join('') +
                   (totalIssues > 6 ? `<div style="color:var(--dim);">+${totalIssues - 6} more (open Validate &amp; Inspect -> Schema Rules)</div>` : '')
             }
@@ -217,13 +217,13 @@ export class OverviewPanel {
           </div>
           <div class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:8px;font-size:11px;">
             <button type="button" id="ov-export-wiki-zip" class="primary" style="width:100%;padding:5px 8px;font-size:11.5px;" title="Generate all Blocks, Items, and Mobs wikitext, 600px 3D PNGs, Templates, and Special:Import XML in one zip">Export All-in-One Wiki Pack (.zip)</button>
-            <div style="font-size:10px;color:var(--dim);">Preset: <strong style="color:var(--text);">${this.escapeHtml(preset.name)}</strong> (configure in Preferences &gt; Add-ons)</div>
+            <div style="font-size:10px;color:var(--dim);">Preset: <strong style="color:var(--text);">${escapeHtml(preset.name)}</strong> (configure in Preferences &gt; Add-ons)</div>
             <div style="display:flex;flex-wrap:wrap;gap:4px;">
               ${links
                 .map(([lbl, href]) => {
                   const safeHref = sanitizeExternalHttpUrl(href);
                   return safeHref
-                    ? `<a href="${this.escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;padding:2px 5px;background:var(--panel2);border:1px solid var(--line2);color:#6bb3ff;text-decoration:none;border-radius:2px;">${this.escapeHtml(lbl)} &#8599;</a>`
+                    ? `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;padding:2px 5px;background:var(--panel2);border:1px solid var(--line2);color:#6bb3ff;text-decoration:none;border-radius:2px;">${escapeHtml(lbl)} &#8599;</a>`
                     : '';
                 })
                 .join('')}
@@ -255,7 +255,7 @@ export class OverviewPanel {
                 </select>
                 ${
                   this.store.versionNotice
-                    ? `<span id="ov-version-notice" title="${this.escapeHtml(this.store.versionNotice)}" style="font-size:10px;color:var(--warn);">auto-fallback</span>`
+                    ? `<span id="ov-version-notice" title="${escapeHtml(this.store.versionNotice)}" style="font-size:10px;color:var(--warn);">auto-fallback</span>`
                     : ''
                 }
               </div>
@@ -263,31 +263,31 @@ export class OverviewPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">ModId</span>
               <div class="dcc-prop-val">
-                <input type="text" id="ov-mod-id" value="${this.escapeHtml(String(cfg.ModId ?? ''))}" placeholder="e.g. my_custom_mod" />
+                <input type="text" id="ov-mod-id" value="${escapeHtml(String(cfg.ModId ?? ''))}" placeholder="e.g. my_custom_mod" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">ModName</span>
               <div class="dcc-prop-val">
-                <input type="text" id="ov-mod-name" value="${this.escapeHtml(String(cfg.ModName ?? ''))}" placeholder="e.g. My Custom Mod" />
+                <input type="text" id="ov-mod-name" value="${escapeHtml(String(cfg.ModName ?? ''))}" placeholder="e.g. My Custom Mod" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Version</span>
               <div class="dcc-prop-val">
-                <input type="text" id="ov-version" value="${this.escapeHtml(String(cfg.Version ?? '0.1.0'))}" placeholder="0.1.0" />
+                <input type="text" id="ov-version" value="${escapeHtml(String(cfg.Version ?? '0.1.0'))}" placeholder="0.1.0" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Author</span>
               <div class="dcc-prop-val">
-                <input type="text" id="ov-author" value="${this.escapeHtml(String(cfg.Author ?? ''))}" placeholder="Author name" />
+                <input type="text" id="ov-author" value="${escapeHtml(String(cfg.Author ?? ''))}" placeholder="Author name" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Extends</span>
               <div class="dcc-prop-val">
-                <input type="text" id="ov-extends" value="${this.escapeHtml(String(cfg.Extends ?? 'default'))}" placeholder="default" />
+                <input type="text" id="ov-extends" value="${escapeHtml(String(cfg.Extends ?? 'default'))}" placeholder="default" />
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -299,7 +299,7 @@ export class OverviewPanel {
             <div class="dcc-prop-row" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
               <span class="dcc-prop-label">Description</span>
               <div class="dcc-prop-val">
-                <textarea id="ov-description" rows="2">${this.escapeHtml(String(cfg.Description ?? ''))}</textarea>
+                <textarea id="ov-description" rows="2">${escapeHtml(String(cfg.Description ?? ''))}</textarea>
               </div>
             </div>
           </div>
@@ -321,9 +321,6 @@ export class OverviewPanel {
     attachNumericScrubbing(this.container);
   }
 
-  private escapeHtml(str: string): string {
-    return escapeHtml(String(str));
-  }
 
   private mountDynamicParams(cfg: Record<string, unknown>): void {
     const dynContainer = this.container.querySelector('#ov-dynamic-params-container') as HTMLElement | null;

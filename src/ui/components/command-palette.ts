@@ -33,7 +33,6 @@ export function searchCommands(list: readonly PaletteCommand[], query: string, l
   return scored.sort((a, b) => b[0] - a[0]).slice(0, limit).map(([, c]) => c);
 }
 
-const esc = escapeHtml;
 
 /** Wires the search input and its result list. `commands()` is called on every open so the list stays current. */
 export function attachCommandPalette(input: HTMLInputElement, results: HTMLElement, commands: () => PaletteCommand[]): { focus: () => void } {
@@ -43,7 +42,7 @@ export function attachCommandPalette(input: HTMLInputElement, results: HTMLEleme
     shown = searchCommands(commands(), input.value);
     active = Math.min(active, Math.max(0, shown.length - 1));
     results.innerHTML = shown.length
-      ? shown.map((c, i) => `<button type="button" class="cmd-item${i === active ? ' active' : ''}" data-cmd="${i}">${esc(c.label)}<small>${esc(c.hint)}</small></button>`).join('')
+      ? shown.map((c, i) => `<button type="button" class="cmd-item${i === active ? ' active' : ''}" data-cmd="${i}">${escapeHtml(c.label)}<small>${escapeHtml(c.hint)}</small></button>`).join('')
       : '<div class="cmd-item">No matching command</div>';
     results.classList.add('open');
   };

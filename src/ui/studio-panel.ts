@@ -118,8 +118,9 @@ import type { ModHubSection } from './mod-hub-panel';
 import { StudioStore } from './studio-store';
 import { blockThumbCache } from './block-thumb-renderer';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
+import { downloadBlob } from './components/render-preserve';
 import { graphicsAntialias, loadGraphicsPrefs, trackRenderer } from './components/graphics-prefs';
-import { highlightJsonHtml } from '../core/syntax-highlight';
+import { escapeHtml, highlightJsonHtml } from '../core/syntax-highlight';
 import {
   BlenderModalTransform,
   isEditableTarget,
@@ -153,7 +154,6 @@ const QUICK_PALETTE: readonly string[] = [
 
 const ZOOM_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32] as const;
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const hexToRgba = (hex: string): RGBA => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return [232, 163, 33, 255];
@@ -162,14 +162,6 @@ const hexToRgba = (hex: string): RGBA => {
 };
 const rgbaToHex = (c: RGBA): string =>
   '#' + [c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
-
-function downloadBlob(blob: Blob, filename: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
 
 function cloneElement(el: StudioElement): StudioElement {
   return JSON.parse(JSON.stringify(el)) as StudioElement;
@@ -419,7 +411,7 @@ export class ModelStudioPanel {
       `<button type="button" class="st-swatch" data-col="${c}" style="background:${c}" title="${c}"></button>`,
     ).join('');
     const starterCards = STUDIO_PRESETS.map((p) =>
-      `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${esc(p.label)}</b><small>${esc(p.summary)}</small></button>`,
+      `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`,
     ).join('') +
       `<button type="button" class="st-tplcard" data-tpl="__blank"><b>Blank 1x1 Cube</b><small>Clean cube ready for sculpting from scratch</small></button>`;
 
@@ -700,20 +692,20 @@ export class ModelStudioPanel {
                 <label style="font-size:11px;display:inline-flex;gap:4px;align-items:center"><input id="st-raw-toggle" type="checkbox" /> Raw JSON</label>
               </div>
               <div id="st-form-fields">
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.ID)}">Block ID <input id="st-blockid" type="text" /></label>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.Name)}">Name <span class="st-namewrap"><input id="st-name" type="text" maxlength="24" /><small id="st-name-cnt"></small></span></label>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.Description)}">Description <input id="st-desc" type="text" /></label>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.Type)}">Type <select id="st-type">${typeOpts}</select></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.ID)}">Block ID <input id="st-blockid" type="text" /></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Name)}">Name <span class="st-namewrap"><input id="st-name" type="text" maxlength="24" /><small id="st-name-cnt"></small></span></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Description)}">Description <input id="st-desc" type="text" /></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Type)}">Type <select id="st-type">${typeOpts}</select></label>
                 <div id="st-type-help" class="mh-typehelp" style="margin:2px 0 6px"></div>
                 <div class="st-triple" style="grid-template-columns:1fr 1fr">
-                  <label title="${esc(BLOCK_FIELD_HELP.Mass)}">Mass <input id="st-mass" type="number" min="1" max="255" /></label>
-                  <label title="${esc(BLOCK_FIELD_HELP.Durability)}">Durability <input id="st-dur" type="number" min="1" max="255" /></label>
-                  <label title="${esc(BLOCK_FIELD_HELP.PowerToDrill)}">Drill Tier <input id="st-drill" type="number" min="0" max="255" /></label>
-                  <label title="${esc(BLOCK_FIELD_HELP.Efficiency)}">Efficiency <input id="st-eff" type="number" min="0.1" max="20" step="0.1" /></label>
+                  <label title="${escapeHtml(BLOCK_FIELD_HELP.Mass)}">Mass <input id="st-mass" type="number" min="1" max="255" /></label>
+                  <label title="${escapeHtml(BLOCK_FIELD_HELP.Durability)}">Durability <input id="st-dur" type="number" min="1" max="255" /></label>
+                  <label title="${escapeHtml(BLOCK_FIELD_HELP.PowerToDrill)}">Drill Tier <input id="st-drill" type="number" min="0" max="255" /></label>
+                  <label title="${escapeHtml(BLOCK_FIELD_HELP.Efficiency)}">Efficiency <input id="st-eff" type="number" min="0.1" max="20" step="0.1" /></label>
                 </div>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.IsTransparent)}"><span>IsTransparent</span><input id="st-transp" type="checkbox" /></label>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.IsPatch)}"><span>Patch Block</span><input id="st-ispatch" type="checkbox" title="Patch existing Default block vs add Custom block" /></label>
-                <label class="f" title="${esc(BLOCK_FIELD_HELP.Recipe)}"><span>Recipe</span><input id="st-recipe" type="text" placeholder="iron_panels:4, plastic:1" /></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.IsTransparent)}"><span>IsTransparent</span><input id="st-transp" type="checkbox" /></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.IsPatch)}"><span>Patch Block</span><input id="st-ispatch" type="checkbox" title="Patch existing Default block vs add Custom block" /></label>
+                <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Recipe)}"><span>Recipe</span><input id="st-recipe" type="text" placeholder="iron_panels:4, plastic:1" /></label>
               </div>
               <pre id="st-raw-json" class="st-rawjson mono" style="display:none;margin:0;padding:8px;overflow:auto;background:#0a0d13;color:#d6deeb;white-space:pre;"></pre>
               <div id="st-valid" class="st-valid" style="display:none"></div>
@@ -2829,11 +2821,11 @@ export class ModelStudioPanel {
       const sel = idx === this.activeBlockIndex ? 'sel' : '';
       const hasOff = layerHasPixels(p.texture, 'off');
       const hasEm = layerHasPixels(p.texture, 'em');
-      return `<div class="st-brow ${sel}" data-bidx="${idx}" title="${esc(p.meta.name)} (${esc(p.meta.blockId)})">
+      return `<div class="st-brow ${sel}" data-bidx="${idx}" title="${escapeHtml(p.meta.name)} (${escapeHtml(p.meta.blockId)})">
         <img class="st-thumb" src="${this.thumbSrcFor(p)}" alt="" />
         <div class="st-bmeta">
-          <div class="st-bname">${esc(p.meta.name)}</div>
-          <div class="st-bid">${esc(p.meta.blockId)}</div>
+          <div class="st-bname">${escapeHtml(p.meta.name)}</div>
+          <div class="st-bid">${escapeHtml(p.meta.blockId)}</div>
         </div>
         <span class="st-bdots">
           ${hasOff ? '<span class="st-dot off" title="Has Inactive texture">OFF</span>' : ''}
@@ -2879,14 +2871,14 @@ export class ModelStudioPanel {
       : [{ ...(p.texture as StudioTextureSlot), id: '', name: `${p.meta.texName || p.meta.blockId}.png` }];
     const activeSlot = activeTextureSlotId(p);
     const rows: string[] = [];
-    rows.push(`<div class="ol-row ol-root" ${pad(0)}>${tri('root')}${treeIconSvg('assembly')}<span class="ol-name"><b>${esc(p.meta.name || p.meta.blockId)}</b> <small>(${esc(p.meta.blockId)})</small></span></div>`);
+    rows.push(`<div class="ol-row ol-root" ${pad(0)}>${tri('root')}${treeIconSvg('assembly')}<span class="ol-name"><b>${escapeHtml(p.meta.name || p.meta.blockId)}</b> <small>(${escapeHtml(p.meta.blockId)})</small></span></div>`);
     if (open('root')) {
       rows.push(`<div class="ol-row" data-ol="meta" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`);
       rows.push(`<div class="ol-row" data-ol="origin" ${pad(1)} title="Origin and FrontDirection arrow"><span class="ol-tri"></span>${treeIconSvg('origin')}<span class="ol-name">Origin / FrontDirection</span><span class="ol-acts"><button type="button" class="ol-eye${originOn ? '' : ' off'}" data-ol-origin="1" title="Show / hide the origin axes">${iconSvg('eye', 12)}</button></span></div>`);
       rows.push(`<div class="ol-row" ${pad(1)}>${tri('tex')}${treeIconSvg('textures')}<span class="ol-name">Textures <small>${slots.length}</small></span></div>`);
       if (open('tex')) {
         for (const sl of slots) {
-          rows.push(`<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${esc(sl.id)}" ${pad(2)} title="Edit ${esc(sl.name)}"><span class="ol-tri"></span><img src="${this.slotThumbUrl(sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${esc(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`);
+          rows.push(`<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${this.slotThumbUrl(sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`);
         }
       }
       rows.push(`<div class="ol-row" ${pad(1)}>${tri('geo')}${treeIconSvg('group')}<span class="ol-name">Parts <small>${p.elements.length}</small></span></div>`);
@@ -2897,7 +2889,7 @@ export class ModelStudioPanel {
           const icon = el.kind === 'box' ? treeIconSvg('box') : el.kind === 'cylinder' ? treeIconSvg('cylinder') : treeIconSvg('mesh');
           rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
             <span class="ol-tri"></span>${icon}
-            <span class="st-elname ol-name" data-ol-rename="${el.id}">${esc(el.name)}</span>
+            <span class="st-elname ol-name" data-ol-rename="${el.id}">${escapeHtml(el.name)}</span>
             <span class="ol-acts">
               <button type="button" class="st-eye ol-eye${vis ? '' : ' off'}" data-eye="${el.id}" title="Show / hide part">${iconSvg('eye', 12)}</button>
               <button type="button" class="ol-lock${el.locked ? ' on' : ''}" data-lock="${el.id}" title="Lock / unlock part">${iconSvg('lock', 12)}</button>
@@ -3033,7 +3025,7 @@ export class ModelStudioPanel {
     }
 
     host.innerHTML = `
-      <label class="f">Part Name <input id="st-el-name" type="text" value="${esc(el.name)}" /></label>
+      <label class="f">Part Name <input id="st-el-name" type="text" value="${escapeHtml(el.name)}" /></label>
 
       <div class="st-tgroup">
         <div class="st-thead"><b>Position</b>
@@ -3281,7 +3273,7 @@ export class ModelStudioPanel {
     } else {
       box.style.display = '';
       box.className = 'st-valid bad';
-      box.innerHTML = check.errors.map((e) => `<div>${esc(e)}</div>`).join('');
+      box.innerHTML = check.errors.map((e) => `<div>${escapeHtml(e)}</div>`).join('');
     }
     if (this.showRawJson) this.renderRawJson();
   }
@@ -3633,9 +3625,9 @@ export class ModelStudioPanel {
       : [{ ...(this.project.texture as StudioTextureSlot), id: '', name: `${this.project.meta.texName || this.project.meta.blockId}.png` }];
     const active = activeTextureSlotId(this.project);
     host.innerHTML = slots.map((s) => `
-      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${esc(s.id)}" title="Edit ${esc(s.name)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" title="Edit ${escapeHtml(s.name)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
         <img src="${this.slotThumbUrl(s)}" alt="" width="24" height="24" style="image-rendering:pixelated;flex:none;border:1px solid var(--line2);background:var(--bg);" />
-        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(s.name)}</span>
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.name)}</span>
         <small class="muted mono">${s.width}x${s.height}px</small>
       </div>`).join('');
     const el = this.selectedElement();

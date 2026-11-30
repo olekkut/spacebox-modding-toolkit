@@ -181,7 +181,7 @@ export class PlayerPanel {
       .map(
         (ast, aIdx) => `
         <span style="display:inline-flex;align-items:center;gap:4px;background:var(--panel3);border:1px solid var(--line2);padding:1px 6px;font-size:11px;">
-          ${this.esc(ast)}
+          ${escapeHtml(ast)}
           <button type="button" class="pl-del-excluded-btn" data-aidx="${aIdx}" style="background:none;border:none;color:var(--dim);cursor:pointer;font-weight:bold;padding:0 2px;">&times;</button>
         </span>
       `
@@ -220,7 +220,7 @@ export class PlayerPanel {
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">PreferredSpawnBiome</div>
-              <div class="dcc-prop-val"><input type="text" id="pl-biome-in" class="dcc-input mono" value="${this.esc(s.PreferredSpawnBiome ?? '')}" placeholder="e.g. deep_core_asteroids" /></div>
+              <div class="dcc-prop-val"><input type="text" id="pl-biome-in" class="dcc-input mono" value="${escapeHtml(s.PreferredSpawnBiome ?? '')}" placeholder="e.g. deep_core_asteroids" /></div>
             </div>
             <div class="dcc-prop-row" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
               <div class="dcc-prop-label" style="padding-top:3px;">ExcludedAsteroids</div>
@@ -275,10 +275,10 @@ export class PlayerPanel {
         const isSelected = idx === this.selectedModeIndex;
         return `
           <div class="pl-mode-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-idx="${idx}" style="height:auto;padding:6px 8px;">
-            <span style="display:inline-block;padding:1px 6px;background:${this.esc(m.TagColor || '#d9822b')};color:#fff;font-weight:bold;font-size:10px;">${this.esc(m.Tag || 'M')}</span>
+            <span style="display:inline-block;padding:1px 6px;background:${escapeHtml(m.TagColor || '#d9822b')};color:#fff;font-weight:bold;font-size:10px;">${escapeHtml(m.Tag || 'M')}</span>
             <div style="flex:1;overflow:hidden;">
-              <div class="label" style="font-weight:600;font-size:11px;">${this.esc(m.Name)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">${this.esc(m.Key)}, ID: ${m.Id}</div>
+              <div class="label" style="font-weight:600;font-size:11px;">${escapeHtml(m.Name)}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(m.Key)}, ID: ${m.Id}</div>
             </div>
           </div>
         `;
@@ -320,7 +320,7 @@ export class PlayerPanel {
 
         <!-- Right: Mode Inspector -->
         <div class="dcc-pane" style="overflow-y:auto;">
-          <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Game Mode: ${this.esc(currentMode.Name)}</span></div>
+          <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Game Mode: ${escapeHtml(currentMode.Name)}</span></div>
           <div class="dcc-sec-body dcc-prop-grid">
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Id (0-31)</div>
@@ -328,11 +328,11 @@ export class PlayerPanel {
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Key</div>
-              <div class="dcc-prop-val"><input type="text" id="pl-mode-key" class="dcc-input mono" value="${this.esc(currentMode.Key)}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="pl-mode-key" class="dcc-input mono" value="${escapeHtml(currentMode.Key)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Name</div>
-              <div class="dcc-prop-val"><input type="text" id="pl-mode-name" class="dcc-input" value="${this.esc(currentMode.Name)}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="pl-mode-name" class="dcc-input" value="${escapeHtml(currentMode.Name)}" /></div>
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Base Mode</div>
@@ -346,13 +346,13 @@ export class PlayerPanel {
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Tag (up to 3 chars)</div>
-              <div class="dcc-prop-val"><input type="text" id="pl-mode-tag" class="dcc-input mono" maxlength="3" value="${this.esc(currentMode.Tag || '')}" /></div>
+              <div class="dcc-prop-val"><input type="text" id="pl-mode-tag" class="dcc-input mono" maxlength="3" value="${escapeHtml(currentMode.Tag || '')}" /></div>
             </div>
             <div class="dcc-prop-row">
               <div class="dcc-prop-label">Tag Color</div>
               <div class="dcc-prop-val">
                 <input type="color" id="pl-mode-color-picker" value="${typeof currentMode.TagColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(currentMode.TagColor) ? currentMode.TagColor : '#4E9A4A'}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
-                <input type="text" id="pl-mode-color-text" class="dcc-input mono" value="${this.esc(currentMode.TagColor || '#4E9A4A')}" style="flex:1;" />
+                <input type="text" id="pl-mode-color-text" class="dcc-input mono" value="${escapeHtml(currentMode.TagColor || '#4E9A4A')}" style="flex:1;" />
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -869,7 +869,4 @@ export class PlayerPanel {
     });
   }
 
-  private esc(s: string): string {
-    return escapeHtml(String(s));
-  }
 }

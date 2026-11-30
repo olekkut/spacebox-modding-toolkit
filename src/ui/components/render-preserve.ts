@@ -88,3 +88,16 @@ export function preserveRender(panel: { render?: (...a: never[]) => unknown }, c
     return out;
   } as typeof panel.render;
 }
+
+/**
+ * Triggers a browser file download for an in-memory `Blob` using a temporary object URL,
+ * revoking the object URL asynchronously once the download navigation has started.
+ */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}

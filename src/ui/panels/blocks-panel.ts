@@ -238,12 +238,12 @@ export class BlocksPanel {
             </div>
           </div>
           <div class="dcc-subbar">
-            <input type="text" id="blk-search-input" class="dcc-input" placeholder="Search blocks..." value="${this.escapeHtml(this.searchQuery)}" />
+            <input type="text" id="blk-search-input" class="dcc-input" placeholder="Search blocks..." value="${escapeHtml(this.searchQuery)}" />
             <select id="blk-select" style="display:none;">
               ${projects
                 .map(
                   (p: any, idx: number) =>
-                    `<option value="${idx}" ${idx === this.selectedIndex ? 'selected' : ''}>${this.escapeHtml(p.meta.name || p.meta.blockId)} (${this.escapeHtml(p.meta.blockId)})</option>`,
+                    `<option value="${idx}" ${idx === this.selectedIndex ? 'selected' : ''}>${escapeHtml(p.meta.name || p.meta.blockId)} (${escapeHtml(p.meta.blockId)})</option>`,
                 )
                 .join('')}
             </select>
@@ -260,15 +260,15 @@ export class BlocksPanel {
                   <div role="button" tabindex="0" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
                     ${
                       thumbUrl
-                        ? `<img src="${this.escapeHtml(thumbUrl)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
+                        ? `<img src="${escapeHtml(thumbUrl)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
                         : `<span style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
                     }
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
-                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(displayName)}</span>
-                      <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.blockId)}</span>
+                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
+                      <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.meta.blockId)}</span>
                     </div>
-                    <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${this.escapeHtml(typeTag)}</span>
-                    ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+                    <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${escapeHtml(typeTag)}</span>
+                    ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
                   </div>
                 `;
               })
@@ -281,8 +281,8 @@ export class BlocksPanel {
           <div class="dcc-pane-hdr" style="background:var(--panel);">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
               ${iconSvg('cube', 13)}
-              <strong style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(project.meta.name || project.meta.blockId)}</strong>
-              <code style="font-size:10.5px;color:var(--dim);">${this.escapeHtml(project.meta.blockId)}</code>
+              <strong style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(project.meta.name || project.meta.blockId)}</strong>
+              <code style="font-size:10.5px;color:var(--dim);">${escapeHtml(project.meta.blockId)}</code>
             </div>
             <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
               <label class="rb-hook" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
@@ -323,8 +323,8 @@ export class BlocksPanel {
                   (face) => `
                 <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
                   <label style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${face}</label>
-                  <input type="text" class="blk-face-input dcc-input" data-face="${face}" data-state="Active" value="${this.escapeHtml(activeTex[face] ?? '')}" placeholder="${face === 'All' ? 'default' : 'inherit'}" />
-                  <input type="text" class="blk-face-input-inactive dcc-input" data-face="${face}" data-state="Inactive" value="${this.escapeHtml(inactiveTex[face] ?? '')}" placeholder="inactive" style="display:none;" />
+                  <input type="text" class="blk-face-input dcc-input" data-face="${face}" data-state="Active" value="${escapeHtml(activeTex[face] ?? '')}" placeholder="${face === 'All' ? 'default' : 'inherit'}" />
+                  <input type="text" class="blk-face-input-inactive dcc-input" data-face="${face}" data-state="Inactive" value="${escapeHtml(inactiveTex[face] ?? '')}" placeholder="inactive" style="display:none;" />
                 </div>
               `,
                 )
@@ -336,9 +336,9 @@ export class BlocksPanel {
         <!-- RIGHT PANE: Docked 2-Column Property Inspector -->
         <aside id="blk-right-pane" class="dcc-pane" style="border-left:1px solid var(--line);overflow-y:auto;position:relative;">
           <div class="dcc-pane-hdr">
-            <span id="blk-insp-title">${this.escapeHtml(project.meta.name || project.meta.blockId)} (${this.escapeHtml(project.meta.blockId)})</span>
+            <span id="blk-insp-title">${escapeHtml(project.meta.name || project.meta.blockId)} (${escapeHtml(project.meta.blockId)})</span>
           </div>
-          <div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Blocks/${this.escapeHtml(String(project.meta.category || 'Hull'))}/${this.escapeHtml(project.meta.blockId)}/${this.escapeHtml(project.meta.blockId)}.json</div>
+          <div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Blocks/${escapeHtml(String(project.meta.category || 'Hull'))}/${escapeHtml(project.meta.blockId)}/${escapeHtml(project.meta.blockId)}.json</div>
           <div style="display:flex;gap:4px;padding:2px 8px 4px;">
             <button type="button" id="blk-insp-dup" class="dcc-icon-btn rb-hook">Duplicate</button>
             <button type="button" id="blk-insp-del" class="dcc-icon-btn rb-hook btn-danger">Delete</button>
@@ -355,8 +355,8 @@ export class BlocksPanel {
               .map(
                 (d) => `<div style="border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};padding:2px 6px;background:var(--panel2);">
                   <strong style="color:${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};">${d.severity.toUpperCase()}</strong>
-                  ${d.field ? `<span class="mono" style="color:var(--dim);"> ${this.escapeHtml(d.field)}</span>` : ''}
-                  <div>${this.escapeHtml(d.message)}</div>
+                  ${d.field ? `<span class="mono" style="color:var(--dim);"> ${escapeHtml(d.field)}</span>` : ''}
+                  <div>${escapeHtml(d.message)}</div>
                 </div>`,
               )
               .join('')}</div>`;
@@ -371,25 +371,25 @@ export class BlocksPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label" title="Unique Block ID">Block ID</span>
               <div class="dcc-prop-val">
-                <input type="text" id="blk-id" value="${this.escapeHtml(project.meta.blockId || '')}" />
+                <input type="text" id="blk-id" value="${escapeHtml(project.meta.blockId || '')}" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label" title="Display Name (no digits)">Name</span>
               <div class="dcc-prop-val">
-                <input type="text" id="blk-name" value="${this.escapeHtml(project.meta.name || '')}" />
+                <input type="text" id="blk-name" value="${escapeHtml(project.meta.name || '')}" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label" title="Short tooltip text (optional, no digits)">Description</span>
               <div class="dcc-prop-val">
-                <input type="text" id="blk-description" maxlength="72" value="${this.escapeHtml(project.meta.description || '')}" />
+                <input type="text" id="blk-description" maxlength="72" value="${escapeHtml(project.meta.description || '')}" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Category</span>
               <div class="dcc-prop-val">
-                <input type="text" id="blk-category" value="${this.escapeHtml(project.meta.category || 'Hull')}" />
+                <input type="text" id="blk-category" value="${escapeHtml(project.meta.category || 'Hull')}" />
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -400,7 +400,7 @@ export class BlocksPanel {
                     const allowed = getVersionProfile(this.store.targetVersion).blockTypes;
                     const types = allowed.includes(blockType) ? allowed : [blockType, ...allowed];
                     return types
-                      .map((t) => `<option value="${this.escapeHtml(t)}" ${blockType === t ? 'selected' : ''}>${this.escapeHtml(t)}</option>`)
+                      .map((t) => `<option value="${escapeHtml(t)}" ${blockType === t ? 'selected' : ''}>${escapeHtml(t)}</option>`)
                       .join('');
                   })()}
                 </select>
@@ -438,7 +438,7 @@ export class BlocksPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Drop Item ID</span>
               <div class="dcc-prop-val">
-                <input type="text" id="blk-drop" value="${this.escapeHtml(project.meta.drop || project.meta.blockId || '')}" />
+                <input type="text" id="blk-drop" value="${escapeHtml(project.meta.drop || project.meta.blockId || '')}" />
                 <button type="button" id="blk-pick-drop-btn" class="dcc-icon-btn" title="Pick Drop Item">...</button>
               </div>
             </div>
@@ -452,7 +452,7 @@ export class BlocksPanel {
 
           <!-- Type-Specific Attributes -->
           <div id="blk-specialized-section">
-            ${renderBlockExtraSectionsHtml(project.meta, (v) => this.escapeHtml(v))}
+            ${renderBlockExtraSectionsHtml(project.meta, (v) => escapeHtml(v))}
             ${this.renderSpecializedSection(project, blockType)}
           </div>
           ${(() => {
@@ -540,7 +540,7 @@ export class BlocksPanel {
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Projectile ID</span>
             <div class="dcc-prop-val">
-              <input type="text" id="blk-cannon-projectile" value="${this.escapeHtml(cannon.Projectile || '')}" />
+              <input type="text" id="blk-cannon-projectile" value="${escapeHtml(cannon.Projectile || '')}" />
             </div>
           </div>
         </div>
@@ -603,9 +603,6 @@ export class BlocksPanel {
     return '';
   }
 
-  private escapeHtml(str: string): string {
-    return escapeHtml(String(str));
-  }
 
   private buildTextureBank(): Map<string, Uint8Array> {
     const bank = new Map<string, Uint8Array>();

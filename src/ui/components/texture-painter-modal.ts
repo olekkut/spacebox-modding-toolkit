@@ -1,4 +1,5 @@
 // 2D Pixel Texture Painter Modal for Items & Texture Pack overrides.
+import { escapeHtml } from '../../core/syntax-highlight';
 import {
   STUDIO_TEX_SIZES,
   encodeLayerPng,
@@ -58,8 +59,6 @@ interface PaintSnapshot {
 
 const ZOOM_STEPS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32] as const;
 
-const esc = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const hexToRgba = (hex: string): RGBA => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -206,11 +205,11 @@ export class TexturePainterModal {
       : '';
 
     backdrop.innerHTML = `
-      <div class="tp-modal" role="dialog" aria-modal="true" aria-label="${esc(this.opts.title)}">
+      <div class="tp-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(this.opts.title)}">
         <div class="dcc-pane-hdr" style="padding:4px 10px;gap:8px;min-height:32px;background:var(--panel2);border-bottom:1px solid var(--line);">
           <div style="display:flex;align-items:baseline;gap:8px;min-width:0;">
-            <span style="font-size:12px;font-weight:600;color:var(--text);text-transform:none;">${esc(this.opts.title)}</span>
-            ${this.opts.subtitle ? `<span class="mono" style="font-size:10.5px;color:var(--dim);text-transform:none;font-weight:400;">${esc(this.opts.subtitle)}</span>` : ''}
+            <span style="font-size:12px;font-weight:600;color:var(--text);text-transform:none;">${escapeHtml(this.opts.title)}</span>
+            ${this.opts.subtitle ? `<span class="mono" style="font-size:10.5px;color:var(--dim);text-transform:none;font-weight:400;">${escapeHtml(this.opts.subtitle)}</span>` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:6px;margin-left:auto;text-transform:none;font-weight:400;">
             ${layerHtml}

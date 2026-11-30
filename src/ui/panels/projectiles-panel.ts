@@ -5,6 +5,7 @@ import type { ModHubCallbacks } from '../mod-hub-panel';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ProjectilePreview } from '../preview/projectile-preview';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { attachFieldMenu } from '../components/field-menu';
 
 export class ProjectilesPanel {
@@ -118,7 +119,7 @@ export class ProjectilesPanel {
           <!-- Column 1: Projectiles Outliner -->
           <div class="dcc-pane" style="border-right:1px solid var(--line);">
             <div style="padding:6px;border-bottom:1px solid var(--line);display:flex;gap:4px;background:var(--panel2);">
-              <input type="text" id="pr-search-in" class="dcc-input" value="${this.esc(this.filterText)}" placeholder="Search projectiles..." style="flex:1;" />
+              <input type="text" id="pr-search-in" class="dcc-input" value="${escapeHtml(this.filterText)}" placeholder="Search projectiles..." style="flex:1;" />
               <button type="button" id="pr-new-btn" style="padding:2px 8px;">+ New</button>
             </div>
             <div id="pr-list-container" class="dcc-outliner">
@@ -183,10 +184,10 @@ export class ProjectilesPanel {
         const c = p.Color ?? { r: 0, g: 0, b: 255 };
         const dotColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
         return `
-          <div class="pr-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(k)}" style="height:auto;padding:5px 8px;">
+          <div class="pr-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(k)}" style="height:auto;padding:5px 8px;">
             <span style="width:8px;height:8px;border:1px solid var(--line2);background:${dotColor};flex:none;"></span>
             <div style="flex:1;overflow:hidden;">
-              <div class="label" style="font-weight:600;font-size:11px;">${this.esc(k)}</div>
+              <div class="label" style="font-weight:600;font-size:11px;">${escapeHtml(k)}</div>
               <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${p.Speed}, Dmg: ${p.Damage}</div>
             </div>
           </div>
@@ -210,7 +211,7 @@ export class ProjectilesPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row">
           <div class="dcc-prop-label">Projectile ID</div>
-          <div class="dcc-prop-val"><input type="text" id="pr-id-in" class="dcc-input mono" value="${this.esc(this.selectedId!)}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="pr-id-in" class="dcc-input mono" value="${escapeHtml(this.selectedId!)}" /></div>
         </div>
       </div>
 
@@ -625,7 +626,4 @@ export class ProjectilesPanel {
     });
   }
 
-  private esc(s: string): string {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-  }
 }

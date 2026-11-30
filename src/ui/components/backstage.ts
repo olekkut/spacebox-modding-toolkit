@@ -2,6 +2,7 @@
 // Export, Mod Properties, Preferences, Keyboard shortcuts, About) and a content area with New cards, Recent sessions,
 // Samples, recovery snapshots and inline preferences.
 
+import { escapeHtml } from '../../core/syntax-highlight';
 import { ribbonIconSvg } from './icons';
 import { APP_BRAND } from '../../core/brand';
 import { loadRecent, type RecentEntry, type WelcomeAction } from './welcome-modal';
@@ -47,7 +48,6 @@ export interface BackstageCallbacks {
   shortcuts: () => Array<[string, string]>;
 }
 
-const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const NEW_CARDS: Array<{ key: BackstageNew; icon: string; title: string; sub: string }> = [
   { key: 'mod', icon: 'plus', title: 'New Extension Mod', sub: 'Blank Spacebox v0.1.5.1 mod - opens in Mod IDE' },
@@ -147,7 +147,7 @@ export class Backstage {
     const v = this.view;
     return `
       <nav class="bs-rail" aria-label="File">
-        <button type="button" id="bs-back-btn" class="bs-back" data-bs="back"${open ? '' : ' hidden style="display:none"'}><span>&lsaquo;&nbsp; Back to ${esc(this.cb.projectName())}</span><kbd>Esc</kbd></button>
+        <button type="button" id="bs-back-btn" class="bs-back" data-bs="back"${open ? '' : ' hidden style="display:none"'}><span>&lsaquo;&nbsp; Back to ${escapeHtml(this.cb.projectName())}</span><kbd>Esc</kbd></button>
         ${open ? '' : `<div class="bs-rail-brand">${APP_BRAND.shortName} <small>${APP_BRAND.subtitle}</small><span class="bs-channel-pill">dev-nightly-build</span></div>`}
         ${item('start', 'Start', '', v === 'start')}
         ${item('new', 'New', 'Ctrl+N', v === 'new')}
@@ -183,8 +183,8 @@ export class Backstage {
     return `<div class="bs-recent">${list.map((r, i) => `
       <div class="bs-row">
         <span class="bs-thumb">${ribbonIconSvg(r.action === 'demo-ship' ? 'ship' : r.action === 'open-studio' ? 'cube' : 'gameset', 20)}</span>
-        <b>${esc(r.label)}</b>
-        <span class="bs-path">${esc(r.action === 'open-gameset' ? 'Mods/GameSets/' + r.label : r.action === 'demo-ship' ? 'Ship & World Builder demo' : 'Mods/Extensions/' + r.label)}</span>
+        <b>${escapeHtml(r.label)}</b>
+        <span class="bs-path">${escapeHtml(r.action === 'open-gameset' ? 'Mods/GameSets/' + r.label : r.action === 'demo-ship' ? 'Ship & World Builder demo' : 'Mods/Extensions/' + r.label)}</span>
         <span>${when(r.at)}</span>
         <span class="bs-fmt">${recentFormat(r.action)}</span>
         <span class="bs-acts"><button type="button" data-bs-recent="${i}">Open</button></span>
@@ -196,7 +196,7 @@ export class Backstage {
     return `<div class="bs-samples">${SAMPLES.map((s) => {
       const url = icons[s.key];
       const pic = url
-        ? `<img class="bs-icon" src="${esc(url)}" alt="${esc(s.title)} icon" width="96" height="96" style="image-rendering:pixelated;width:96px;height:96px;object-fit:contain;border-radius:4px" />`
+        ? `<img class="bs-icon" src="${escapeHtml(url)}" alt="${escapeHtml(s.title)} icon" width="96" height="96" style="image-rendering:pixelated;width:96px;height:96px;object-fit:contain;border-radius:4px" />`
         : samplePic(s.key);
       return `
       <button type="button" class="bs-sample" data-bs-sample="${s.key}"><span class="bs-pic">${pic}</span><b>${s.title}</b><small>${s.desc}</small></button>`;
@@ -214,16 +214,16 @@ export class Backstage {
     this.recoverCount = list.length;
     if (!list.length) return '<div class="bs-empty">No recovery snapshots. Edits are saved here automatically about a second after you stop typing or painting.</div>';
     return `<div class="bs-recent">${list.map((m) => `
-      <div class="bs-row" data-recover-id="${esc(m.id)}">
+      <div class="bs-row" data-recover-id="${escapeHtml(m.id)}">
         <span class="bs-thumb">${ribbonIconSvg('recover', 20)}</span>
-        <b>${esc(m.modName)}</b>
+        <b>${escapeHtml(m.modName)}</b>
         <span class="bs-path">${m.blockCount} blocks, ${m.dirtyFiles.length} modified file${m.dirtyFiles.length === 1 ? '' : 's'}${m.bytes ? `, ${(m.bytes / 1024).toFixed(0)} KB` : ''}</span>
         <span>${when(m.at)}</span>
         <span class="bs-fmt">AUTOSAVE</span>
         <span class="bs-acts">
-          <button type="button" class="primary" data-bs-restore="${esc(m.id)}">Restore Session</button>
-          <button type="button" data-bs-download="${esc(m.id)}">Download .zip</button>
-          <button type="button" class="btn-danger" data-bs-delete="${esc(m.id)}">Delete</button>
+          <button type="button" class="primary" data-bs-restore="${escapeHtml(m.id)}">Restore Session</button>
+          <button type="button" data-bs-download="${escapeHtml(m.id)}">Download .zip</button>
+          <button type="button" class="btn-danger" data-bs-delete="${escapeHtml(m.id)}">Delete</button>
         </span>
       </div>`).join('')}</div>`;
   }
@@ -241,7 +241,7 @@ export class Backstage {
   }
 
   private shortcutsHtml(): string {
-    return `<table class="bs-table"><tbody>${this.cb.shortcuts().map(([k, d]) => `<tr><td>${esc(k)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody></table>`;
+    return `<table class="bs-table"><tbody>${this.cb.shortcuts().map(([k, d]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(d)}</td></tr>`).join('')}</tbody></table>`;
   }
 
   private render(): void {
@@ -263,6 +263,8 @@ export class Backstage {
         <p>Licensed under AGPL-3.0-only. Includes ports of FastNoiseLite (MIT). Made by olekkut.</p>`;
     }
     this.root.innerHTML = `${this.rail()}<section class="bs-main">${main}</section>`;
+    const backSpan = this.root.querySelector('#bs-back-btn span');
+    if (backSpan) backSpan.textContent = `\u2039\u00a0 Back to ${this.cb.projectName()}`;
     if (v === 'recover') {
       void this.recoverHtml().then((html) => {
         const host = this.root.querySelector('#bs-recover-list');

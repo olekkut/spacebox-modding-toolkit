@@ -2,6 +2,7 @@
 // drives an existing control of the active workspace (clicking it, toggling it, or running a menu action), so all
 // panel logic, DOM ids and keyboard shortcuts stay in one place.
 
+import { escapeHtml } from '../../core/syntax-highlight';
 import { ribbonIconSvg } from './icons';
 
 export type RibbonWorkspace = 'mod' | 'studio' | 'ships';
@@ -302,8 +303,7 @@ const HOOK_ID_SET = new Set(RIBBON_HOOK_IDS);
 
 const textOf = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
 /** Attribute text back to plain text (test DOMs keep entities as written). */
-const unesc = (t: string | undefined) => t?.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-const escText = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const unesc = (t: string | undefined) => t?.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 /** Visible on screen; a control inside a hidden `.rb-hook` wrapper counts as visible when the wrapper's parent is. */
 const visible = (el: Element): boolean => {
   const hook = ((el as HTMLElement).closest?.('.rb-hook') as HTMLElement | null) ?? (HOOK_ID_SET.has((el as HTMLElement).id) ? el as HTMLElement : null);
@@ -468,7 +468,7 @@ export class Ribbon {
         <div class="rb-pop-h">Toolbar tabs</div>
         ${RIBBON_TABS[this.ws].map((t) => {
           const on = !p.hiddenTabs.includes(`${this.ws}:${t.name}`);
-          return `<button type="button" data-rb-toggle-tab="${escText(t.name)}" class="${on ? 'on' : ''}"><span class="rb-ck">${on ? '&#10003;' : ''}</span><span class="rb-tab-ic" style="color:${t.color}">${ribbonIconSvg(t.icon, 14)}</span>${escText(t.name)}</button>`;
+          return `<button type="button" data-rb-toggle-tab="${escapeHtml(t.name)}" class="${on ? 'on' : ''}"><span class="rb-ck">${on ? '&#10003;' : ''}</span><span class="rb-tab-ic" style="color:${t.color}">${ribbonIconSvg(t.icon, 14)}</span>${escapeHtml(t.name)}</button>`;
         }).join('')}
         <hr />
         <button type="button" data-rb="toggle-collapse" class="${p.tabsOnly ? 'on' : ''}"><span class="rb-ck">${p.tabsOnly ? '&#10003;' : ''}</span>Ribbon Tabs Only</button>
@@ -481,16 +481,16 @@ export class Ribbon {
     let lastCat = '';
     const rows = g.buttons.map((btn) => {
       const cat = btn.cat ?? g.name;
-      const head = cat !== lastCat ? `<div class="rb-pop-h">${escText(cat)}</div>` : '';
+      const head = cat !== lastCat ? `<div class="rb-pop-h">${escapeHtml(cat)}</div>` : '';
       lastCat = cat;
       const pinned = this.isPinned(btn.id);
-      return `${head}<div class="rb-cm-row" data-rb-run="${btn.id}" title="${escText(btn.title)}">
-          ${ribbonIconSvg(btn.icon, 16)}<span class="rb-cm-label">${escText(btn.label)}</span><kbd>${escText(shortcutOf(btn))}</kbd>
+      return `${head}<div class="rb-cm-row" data-rb-run="${btn.id}" title="${escapeHtml(btn.title)}">
+          ${ribbonIconSvg(btn.icon, 16)}<span class="rb-cm-label">${escapeHtml(btn.label)}</span><kbd>${escapeHtml(shortcutOf(btn))}</kbd>
           <button type="button" class="rb-pin${pinned ? ' on' : ''}" data-rb-pin="${btn.id}" title="${pinned ? 'Unpin from the ribbon' : 'Pin to the ribbon'}">${PIN_SVG}</button>
         </div>`;
     }).join('');
     return `
-      <div class="rb-pop rb-cluster-menu" id="ribbon-cluster-menu" data-cluster="${escText(g.name)}" role="menu" ${style}>
+      <div class="rb-pop rb-cluster-menu" id="ribbon-cluster-menu" data-cluster="${escapeHtml(g.name)}" role="menu" ${style}>
         ${rows}
         <div class="rb-pop-foot">Pinned commands show on the ribbon. Hover a row to pin or unpin it.</div>
       </div>`;
@@ -526,21 +526,21 @@ export class Ribbon {
       </div>
       <div class="rb-body">
         <div class="rb-tabs rb-tabstrip" role="tablist">
-          ${tabs.map((t) => `<button type="button" role="tab" class="rb-tab${t.name === this.tabByWs[this.ws] && !this.query ? ' on' : ''}" data-rb-tab="${escText(t.name)}" title="${escText(t.name)} (double-click to show only the tabs)">${escText(t.name)}</button>`).join('')}
+          ${tabs.map((t) => `<button type="button" role="tab" class="rb-tab${t.name === this.tabByWs[this.ws] && !this.query ? ' on' : ''}" data-rb-tab="${escapeHtml(t.name)}" title="${escapeHtml(t.name)} (double-click to show only the tabs)">${escapeHtml(t.name)}</button>`).join('')}
           <button type="button" class="rb-tabs-plus-btn rb-tab-add" data-rb="tabs-menu" title="Toolbar tabs">+</button>
-          ${this.query ? `<span class="rb-search-note">Search: "${escText(this.query)}"</span>` : ''}
+          ${this.query ? `<span class="rb-search-note">Search: "${escapeHtml(this.query)}"</span>` : ''}
         </div>
         <div class="rb-groups">
           ${groups.map((g) => `
-            <div class="rb-group" data-group="${escText(g.name)}">
+            <div class="rb-group" data-group="${escapeHtml(g.name)}">
               <div class="rb-btns">
                 ${g.buttons.map((btn) => `
-                  <button type="button" class="rb-btn" id="${btn.id}" data-rb-id="${btn.id}" title="${escText(btn.title)}">
+                  <button type="button" class="rb-btn" id="${btn.id}" data-rb-id="${btn.id}" title="${escapeHtml(btn.title)}">
                     ${ribbonIconSvg(btn.icon, p.size === 'compact' ? 18 : 22)}
-                    <span>${escText(btn.label)}</span>
+                    <span>${escapeHtml(btn.label)}</span>
                   </button>`).join('')}
               </div>
-              <button type="button" class="rb-group-name" data-rb-cluster="${escText(g.name)}" title="All ${escText(g.name)} commands">${escText(g.name)} &#9662;</button>
+              <button type="button" class="rb-group-name" data-rb-cluster="${escapeHtml(g.name)}" title="All ${escapeHtml(g.name)} commands">${escapeHtml(g.name)} &#9662;</button>
             </div>`).join('')}
           ${groups.length ? '' : `<div class="rb-empty">${this.query ? 'No ribbon command matches.' : 'Every cluster on this tab is hidden. Use Reset Toolbar in the + menu.'}</div>`}
         </div>

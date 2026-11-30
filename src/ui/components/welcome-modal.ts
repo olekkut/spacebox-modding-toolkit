@@ -1,5 +1,6 @@
 // Startup welcome screen: quick starts on the left, recent files and demos on the right.
 import { APP_BRAND } from '../../core/brand';
+import { escapeHtml } from '../../core/syntax-highlight';
 
 export type WelcomeAction =
   | 'open-gameset'
@@ -73,9 +74,6 @@ export function setShowWelcomeOnStartup(show: boolean): void {
   }
 }
 
-function esc(v: string): string {
-  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
 
 const LEFT: Array<[WelcomeAction, string]> = [
   ['open-gameset', 'Open Spacebox GameSet Folder...'],
@@ -104,7 +102,7 @@ export class WelcomeModal {
     wrap.className = 'welcome-backdrop';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;';
     const btn = (a: WelcomeAction, label: string) =>
-      `<button type="button" class="welcome-btn" data-wa="${a}" style="display:block;width:100%;text-align:left;margin:0 0 3px;padding:5px 8px;background:var(--panel2,#25252a);border:1px solid var(--line2,#383842);color:var(--text,#dcdce0);cursor:pointer;">${esc(label)}</button>`;
+      `<button type="button" class="welcome-btn" data-wa="${a}" style="display:block;width:100%;text-align:left;margin:0 0 3px;padding:5px 8px;background:var(--panel2,#25252a);border:1px solid var(--line2,#383842);color:var(--text,#dcdce0);cursor:pointer;">${escapeHtml(label)}</button>`;
     const checked = readJson<boolean>(SHOW_KEY, true) !== false;
     wrap.innerHTML = `
       <div class="welcome-card" role="dialog" aria-label="Welcome" style="width:560px;max-width:96vw;background:#1e1e22;border:1px solid #383842;color:var(--text,#dcdce0);font-size:12px;">
@@ -148,7 +146,7 @@ export class WelcomeModal {
             </g>
           </svg>
           <div style="position:absolute;left:16px;bottom:14px;font-size:21px;font-weight:700;letter-spacing:.02em;color:#f6f7fa;">${APP_BRAND.name}</div>
-          <span style="position:absolute;left:16px;top:12px;font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px;background:rgba(36,28,20,0.88);border:1px solid #af6c2a;color:#f2a84c;">${esc(APP_BRAND.version)}</span>
+          <span style="position:absolute;left:16px;top:12px;font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px;background:rgba(36,28,20,0.88);border:1px solid #af6c2a;color:#f2a84c;">${escapeHtml(APP_BRAND.version)}</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 16px;">
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">New / Start</div>${LEFT.map(([a, l]) => btn(a, l)).join('')}</div>

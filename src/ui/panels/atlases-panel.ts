@@ -3,6 +3,7 @@ import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-panel';
 import { packAtlas, hitTestAtlasTile, type AtlasTarget, type PackedAtlas, type AtlasTile } from '../../core/atlases';
 import { decodePngToRgba } from '../../core/model-studio';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { iconSvg } from '../components/icons';
 import { Splitter } from '../components/splitter';
 
@@ -250,7 +251,7 @@ export class AtlasesPanel {
             <span class="mono" style="font-size:10px;color:var(--dim);">${currentAtlas.width}×${currentAtlas.height}</span>
           </div>
           <div class="dcc-subbar">
-            <input type="text" id="atl-search-input" class="dcc-input" placeholder="Search texture tiles..." value="${this.escapeHtml(this.searchQuery)}" />
+            <input type="text" id="atl-search-input" class="dcc-input" placeholder="Search texture tiles..." value="${escapeHtml(this.searchQuery)}" />
           </div>
           <div id="atl-tiles-list" class="dcc-outliner">
             ${filteredTiles
@@ -259,13 +260,13 @@ export class AtlasesPanel {
                 const thumbUrl = pix ? renderRgbaThumbDataUrl(pix) : '';
                 const isSel = this.selectedTileName === tile.name;
                 return `
-                  <div class="atl-tile-item dcc-outliner-row ${isSel ? 'sel' : ''}" data-name="${this.escapeHtml(tile.name)}">
+                  <div class="atl-tile-item dcc-outliner-row ${isSel ? 'sel' : ''}" data-name="${escapeHtml(tile.name)}">
                     ${
                       thumbUrl
                         ? `<img src="${thumbUrl}" alt="" style="width:20px;height:20px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;" />`
                         : `<span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
                     }
-                    <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;">${this.escapeHtml(tile.name)}</span>
+                    <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;">${escapeHtml(tile.name)}</span>
                     <span class="mono" style="font-size:10px;color:var(--dim);flex-shrink:0;">${tile.width}×${tile.height}</span>
                   </div>
                 `;
@@ -310,7 +311,7 @@ export class AtlasesPanel {
             <span id="atl-hover-info" class="mono">
               ${
                 this.hoveredTile
-                  ? `Tile: ${this.escapeHtml(this.hoveredTile.name)} | (${this.hoveredTile.x}, ${this.hoveredTile.y}) | ${this.hoveredTile.width}×${this.hoveredTile.height}px`
+                  ? `Tile: ${escapeHtml(this.hoveredTile.name)} | (${this.hoveredTile.x}, ${this.hoveredTile.y}) | ${this.hoveredTile.width}×${this.hoveredTile.height}px`
                   : 'Hover or click any tile on the atlas canvas to inspect coordinates'
               }
             </span>
@@ -489,13 +490,6 @@ export class AtlasesPanel {
     });
   }
 
-  private escapeHtml(str: string): string {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
 
   unmount(): void {
     if (this.unsub) {

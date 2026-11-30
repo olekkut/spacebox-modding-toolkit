@@ -5,7 +5,6 @@ import { iconSvg } from './icons';
 
 export type RefKind = 'item' | 'block' | 'item_or_block' | 'projectile' | 'sound' | 'loot';
 
-const esc = escapeHtml;
 
 /** HTML for a chip showing a 16px icon (or a monochrome kind icon), the display name, and the ID. */
 export function refChipHtml(store: StudioStore, kind: RefKind, id: string, opts: { size?: number; showId?: boolean } = {}): string {
@@ -30,12 +29,12 @@ export function refChipHtml(store: StudioStore, kind: RefKind, id: string, opts:
     glyph = 'fileJson';
   }
   const icon = url
-    ? `<img src="${esc(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
+    ? `<img src="${escapeHtml(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
     : `<span style="width:${size}px;height:${size}px;display:inline-flex;align-items:center;justify-content:center;color:var(--dim);flex-shrink:0;">${iconSvg(glyph as never, size - 2)}</span>`;
   return chipShell(icon, name, id, opts.showId);
 }
 
 function chipShell(icon: string, name: string, id: string, showId = true): string {
-  const idPart = showId && name !== id ? ` <span class="mono" style="color:var(--dim);font-size:10px;">${esc(id)}</span>` : '';
-  return `<span class="ref-chip" data-ref-id="${esc(id)}" style="display:inline-flex;align-items:center;gap:5px;min-width:0;">${icon}<span style="font-weight:600;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</span>${idPart}</span>`;
+  const idPart = showId && name !== id ? ` <span class="mono" style="color:var(--dim);font-size:10px;">${escapeHtml(id)}</span>` : '';
+  return `<span class="ref-chip" data-ref-id="${escapeHtml(id)}" style="display:inline-flex;align-items:center;gap:5px;min-width:0;">${icon}<span style="font-weight:600;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)}</span>${idPart}</span>`;
 }

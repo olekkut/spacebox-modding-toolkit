@@ -55,12 +55,12 @@ import {
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
+import { downloadBlob } from './components/render-preserve';
 import { exportWikiPackZip } from './components/wiki-modal';
 import { escapeHtml } from '../core/syntax-highlight';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const esc = escapeHtml;
 const num = (n: number) => n.toLocaleString('en-US');
 
 interface Row { key: string; ids: string[]; count: number; targets: Set<string | null>; ruled: boolean }
@@ -402,14 +402,14 @@ function targetCell(r: Row): string {
   const b = S.gameSet.byId.get(t);
   const icon = b ? iconUrl(b) : undefined;
   const label = b?.name || t.replace(/^[^:]*:/, '');
-  return `<div class="tg${cls}" title="${esc(t)}">${icon ? `<img src="${icon}">` : ''}${esc(label)}</div>`;
+  return `<div class="tg${cls}" title="${escapeHtml(t)}">${icon ? `<img src="${icon}">` : ''}${escapeHtml(label)}</div>`;
 }
 
 function renderRows() {
   $('rows').innerHTML = buildRows().map((r) => {
     const on = S.selection?.key === r.key;
-    return `<div class="row${on ? ' sel' : ''}" data-key="${esc(r.key)}"><span class="sw" style="background:${mcSwatch(r.ids[0]!)}"></span>` +
-      `<span class="nm" title="${esc(r.ids.join(', '))}">${esc(r.key.replace(/^[a-z0-9_]+:/, ''))}</span><span class="ct">${num(r.count)}</span>${targetCell(r)}</div>`;
+    return `<div class="row${on ? ' sel' : ''}" data-key="${escapeHtml(r.key)}"><span class="sw" style="background:${mcSwatch(r.ids[0]!)}"></span>` +
+      `<span class="nm" title="${escapeHtml(r.ids.join(', '))}">${escapeHtml(r.key.replace(/^[a-z0-9_]+:/, ''))}</span><span class="ct">${num(r.count)}</span>${targetCell(r)}</div>`;
   }).join('');
 }
 
@@ -555,8 +555,8 @@ function renderPicker() {
     l.push(b);
   }
   $('picker').innerHTML = [...cats].map(([cat, list]) =>
-    `<div class="cat">${esc(cat)}</div><div class="grid">${list.map((b) =>
-      `<button data-id="${esc(b.id)}" title="${esc(b.name)} (${esc(b.id)})">${iconHtml(b)}${S.modBlockIds.has(b.id) ? '<span class="mod-dot" title="Active Mod Pack"></span>' : ''}${isMulti(b) ? `<span class="sz-badge">${b.size.join('×')}</span>` : ''}</button>`).join('')}</div>`).join('');
+    `<div class="cat">${escapeHtml(cat)}</div><div class="grid">${list.map((b) =>
+      `<button data-id="${escapeHtml(b.id)}" title="${escapeHtml(b.name)} (${escapeHtml(b.id)})">${iconHtml(b)}${S.modBlockIds.has(b.id) ? '<span class="mod-dot" title="Active Mod Pack"></span>' : ''}${isMulti(b) ? `<span class="sz-badge">${b.size.join('×')}</span>` : ''}</button>`).join('')}</div>`).join('');
   renderPickerState();
 }
 
@@ -585,8 +585,8 @@ function renderStates() {
   const varying = [...props].filter(([k, m]) => m.size > 1 || k in sel.props);
   el.innerHTML = varying.length
     ? `<div class="cat">Only these states (optional)</div>` + varying.map(([k, m]) =>
-      `<div class="facet"><span>${esc(k)}</span>${[...m].sort((a, b) => b[1] - a[1]).map(([v, n]) =>
-        `<button data-prop="${esc(k)}" data-val="${esc(v)}" class="${sel.props[k] === v ? 'on' : ''}" title="${num(n)} blocks">${esc(v)}</button>`).join('')}</div>`).join('')
+      `<div class="facet"><span>${escapeHtml(k)}</span>${[...m].sort((a, b) => b[1] - a[1]).map(([v, n]) =>
+        `<button data-prop="${escapeHtml(k)}" data-val="${escapeHtml(v)}" class="${sel.props[k] === v ? 'on' : ''}" title="${num(n)} blocks">${escapeHtml(v)}</button>`).join('')}</div>`).join('')
     : '';
 }
 
@@ -829,7 +829,7 @@ $('chk-aero').addEventListener('change', (e) => {
 $('btn-aero-zip').addEventListener('click', () => {
   const files: Record<string, Uint8Array> = {};
   for (const [rel, bytes] of Object.entries(buildAeroShapesFiles())) files[`${AERO_FOLDER_NAME}/${rel}`] = bytes;
-  download(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_AeroShapes.zip');
+  downloadBlob(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_AeroShapes.zip');
 });
 $('chk-doors').addEventListener('change', (e) => {
   S.doors = (e.target as HTMLInputElement).checked;
@@ -840,23 +840,16 @@ $('chk-doors').addEventListener('change', (e) => {
 $('btn-doors-zip').addEventListener('click', () => {
   const files: Record<string, Uint8Array> = {};
   for (const [rel, bytes] of Object.entries(buildDoorsFiles())) files[`${DOORS_FOLDER_NAME}/${rel}`] = bytes;
-  download(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_Blast_Doors.zip');
+  downloadBlob(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_Blast_Doors.zip');
 });
 $('btn-chroma-zip').addEventListener('click', () => {
   const files: Record<string, Uint8Array> = {};
   for (const [rel, bytes] of Object.entries(buildChromaHullFiles())) files[`${CHROMA_FOLDER_NAME}/${rel}`] = bytes;
-  download(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_ChromaHull.zip');
+  downloadBlob(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_ChromaHull.zip');
 });
 
-function download(blob: Blob, name: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
 
-$('btn-save-profile').addEventListener('click', () => download(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json'));
+$('btn-save-profile').addEventListener('click', () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json'));
 $('btn-load-profile').addEventListener('click', () => $('in-profile').click());
 $('in-profile').addEventListener('change', async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
@@ -931,7 +924,7 @@ $('toast-x').addEventListener('click', () => {
   ($('toast-note') as HTMLElement).style.display = 'none';
 });
 $('toast-dl').addEventListener('click', () => {
-  if (lastBytes) download(new Blob([lastBytes.bytes as BlobPart], { type: 'application/octet-stream' }), lastBytes.name);
+  if (lastBytes) downloadBlob(new Blob([lastBytes.bytes as BlobPart], { type: 'application/octet-stream' }), lastBytes.name);
 });
 
 const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
@@ -968,7 +961,7 @@ $('btn-export').addEventListener('click', async () => {
     });
     lastBytes = { bytes, name: file };
     await progress(90, 'Starting browser download...');
-    download(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
+    downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
     await progress(100, 'Export complete!');
     finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
     status(`Exported ${file}`);
@@ -1028,7 +1021,7 @@ function applyPreset() {
   } else if (genEl.expr.readOnly || genEl.expr.value.startsWith('(built-in')) genEl.expr.value = '';
   $('gen-t-val').textContent = genEl.t.value;
 }
-genEl.preset.innerHTML = PRESETS.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') + '<option value="">Custom expression</option>';
+genEl.preset.innerHTML = PRESETS.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('') + '<option value="">Custom expression</option>';
 applyPreset();
 genEl.preset.addEventListener('change', applyPreset);
 genEl.expr.addEventListener('input', () => {
@@ -1128,11 +1121,11 @@ function renderDocTabs() {
   if (sig === docTabsSig && host.querySelector('#doc-tab-new')) return;
   docTabsSig = sig;
   host.innerHTML = rows.map((r) => `
-    <div class="doc-tab${r.on ? ' on' : ''}"${r.on ? ' id="doc-tab-active"' : ''} data-session="${r.id}" role="tab" aria-selected="${r.on}" title="${esc(r.title)}">
+    <div class="doc-tab${r.on ? ' on' : ''}"${r.on ? ' id="doc-tab-active"' : ''} data-session="${r.id}" role="tab" aria-selected="${r.on}" title="${escapeHtml(r.title)}">
       ${ribbonIconSvg(r.icon, 13)}
-      <span class="doc-tab-title"${r.on ? ' id="doc-tab-name"' : ''}>${esc(r.title)}</span>
+      <span class="doc-tab-title"${r.on ? ' id="doc-tab-name"' : ''}>${escapeHtml(r.title)}</span>
       <span class="doc-dirty"${r.on ? ' id="doc-tab-dirty"' : ''} title="Unsaved changes"${r.dirty ? '' : ' hidden'}>&#8226;</span>
-      <button type="button" class="doc-tab-close" data-close-session="${r.id}" title="Close ${esc(r.title)}">&times;</button>
+      <button type="button" class="doc-tab-close" data-close-session="${r.id}" title="Close ${escapeHtml(r.title)}">&times;</button>
     </div>`).join('') + '<button type="button" id="doc-tab-new" class="doc-tab-new" title="New document (opens Start)">+</button>';
 }
 
@@ -1179,7 +1172,7 @@ function notifyStaleDeploy(context: string): void {
   status(`Update deployed on server; reload to open ${context}`);
   showInfoModal(
     'App Update Available',
-    `<p style="margin:0 0 10px">A newer version of <b>${esc(APP_BRAND.name)}</b> was deployed while this tab was open, so <code>${esc(context)}</code> could not load from the previous build.</p>
+    `<p style="margin:0 0 10px">A newer version of <b>${escapeHtml(APP_BRAND.name)}</b> was deployed while this tab was open, so <code>${escapeHtml(context)}</code> could not load from the previous build.</p>
      <p style="margin:0 0 12px;color:var(--dim)">Your open session is untouched and a browser recovery snapshot (<code>File &gt; Recover</code>) has been saved if you have unsaved edits. Save or export any local changes first if needed, then reload.</p>
      <div style="display:flex;justify-content:flex-end;gap:8px">
        <button type="button" id="app-stale-dismiss">Keep Working</button>
@@ -1366,8 +1359,8 @@ function mountStudioChrome() {
       const t = studioStore.historyTimeline();
       const when = (at?: number) => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
       const rows: string[] = [];
-      rows.push(`<div class="hist-row${t.past.length === 0 ? ' cur' : ''}" data-hist="${t.past.length}"><span class="hist-dot"></span><span>Opened ${esc(studioStore.project.meta.name || studioStore.project.meta.blockId)}</span></div>`);
-      t.past.forEach((e, i) => rows.push(`<div class="hist-row${i === t.past.length - 1 ? ' cur' : ''}" data-hist="${t.past.length - 1 - i}"><span class="hist-dot"></span><span>${esc(e.label)} ${i + 1}${e.parts !== undefined ? ` <small>${e.parts} parts before</small>` : ''}</span><small>${when(e.at)}</small></div>`));
+      rows.push(`<div class="hist-row${t.past.length === 0 ? ' cur' : ''}" data-hist="${t.past.length}"><span class="hist-dot"></span><span>Opened ${escapeHtml(studioStore.project.meta.name || studioStore.project.meta.blockId)}</span></div>`);
+      t.past.forEach((e, i) => rows.push(`<div class="hist-row${i === t.past.length - 1 ? ' cur' : ''}" data-hist="${t.past.length - 1 - i}"><span class="hist-dot"></span><span>${escapeHtml(e.label)} ${i + 1}${e.parts !== undefined ? ` <small>${e.parts} parts before</small>` : ''}</span><small>${when(e.at)}</small></div>`));
       for (let i = 0; i < t.future; i++) rows.push(`<div class="hist-row redo" data-hist="${-(i + 1)}"><span class="hist-dot"></span><span>Redo step ${i + 1}</span></div>`);
       list.innerHTML = rows.join('');
       const cnt = hist.querySelector('#st-history-count');
@@ -1704,7 +1697,7 @@ let shipsRightSplitter: Splitter | null = null;
         showInfoModal(
           `Keyboard Shortcuts (3D Studio: ${preset === 'blender' ? 'Blender' : 'Default'})`,
           `<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 12px">
-            ${rows.map(([k, v]) => `<kbd>${esc(k)}</kbd><span>${esc(v)}</span>`).join('')}
+            ${rows.map(([k, v]) => `<kbd>${escapeHtml(k)}</kbd><span>${escapeHtml(v)}</span>`).join('')}
           </div>`,
         );
         break;
@@ -1715,15 +1708,14 @@ let shipsRightSplitter: Splitter | null = null;
         const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
           ? previewMigration(studioStore.getValidationInput(), '0.1.5.1', '0.1.6')
           : null;
-        const escHtml = escapeHtml;
         const diagHtml = val.diagnostics.length === 0
           ? `<div style="color:var(--ok);margin-bottom:10px;">All active workspace entries pass ${prof.label} schema validation (0 errors, 0 warnings).</div>`
           : `<div style="margin-bottom:10px;">
               <div style="margin-bottom:6px;font-weight:600;">Active Workspace Diagnostics (${val.counts.error} errors, ${val.counts.warning} warnings, ${val.counts.deprecated} deprecated):</div>
               <div style="max-height:210px;overflow:auto;display:grid;gap:4px;">
                 ${val.diagnostics.slice(0, 40).map((d) => `<div style="padding:4px 6px;background:var(--panel2);border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};font-size:11.5px;">
-                  <b>${d.severity.toUpperCase()}</b> <code>${escHtml(d.entityId)}${d.field ? `.${escHtml(d.field)}` : ''}</code>: ${escHtml(d.message)}
-                  ${d.suggestion ? `<div style="color:var(--dim);font-size:11px;">Hint: ${escHtml(d.suggestion)}</div>` : ''}
+                  <b>${d.severity.toUpperCase()}</b> <code>${escapeHtml(d.entityId)}${d.field ? `.${escapeHtml(d.field)}` : ''}</code>: ${escapeHtml(d.message)}
+                  ${d.suggestion ? `<div style="color:var(--dim);font-size:11px;">Hint: ${escapeHtml(d.suggestion)}</div>` : ''}
                 </div>`).join('')}
               </div>
             </div>`;
@@ -1988,7 +1980,7 @@ let shipsRightSplitter: Splitter | null = null;
       },
       onDownload: async (id) => {
         const z = await studioStore.autosaveZip(id);
-        if (z) download(new Blob([z.bytes as BlobPart], { type: 'application/zip' }), z.name);
+        if (z) downloadBlob(new Blob([z.bytes as BlobPart], { type: 'application/zip' }), z.name);
       },
       onDelete: async (id) => { await studioStore.autosaves.remove(id); status('Recovery snapshot deleted'); },
       getUiScale: () => getUiScale(),

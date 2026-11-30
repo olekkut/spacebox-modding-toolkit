@@ -22,8 +22,7 @@ import type { MobJSON } from '../../core/mobs';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { findTextureBytes } from '../preview/preview-utils';
-
-const esc = escapeHtml;
+import { downloadBlob } from './render-preserve';
 
 /** Permits only absolute http: or https: URLs for external wiki links; rejects javascript:, data:, vbscript:, etc. */
 export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
@@ -38,15 +37,6 @@ export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
     /* invalid URL */
   }
   return null;
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
 function dataUrlToBytes(dataUrl: string): Uint8Array | null {
@@ -167,39 +157,39 @@ function showWikiModal(opts: WikiModalOptions): void {
 
   const previewBlock = opts.previewSrc
     ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;padding:8px;background:var(--panel2);border:1px solid var(--line);">
-         <img src="${esc(opts.previewSrc)}" alt="" width="88" height="88" style="width:88px;height:88px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#262830 0% 25%, #1c1d24 0% 50%) 50% / 14px 14px;border:1px solid var(--line2);flex-shrink:0;" />
+         <img src="${escapeHtml(opts.previewSrc)}" alt="" width="88" height="88" style="width:88px;height:88px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#262830 0% 25%, #1c1d24 0% 50%) 50% / 14px 14px;border:1px solid var(--line2);flex-shrink:0;" />
          <div style="min-width:0;display:flex;flex-direction:column;gap:4px;flex:1;">
            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-             <strong style="font-size:12.5px;">${esc(opts.page.title)}</strong>
-             ${safePageUrl ? `<a href="${esc(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#6bb3ff;text-decoration:none;border:1px solid var(--line2);padding:1px 6px;background:var(--bg);" title="Check or create this page on Spacebox Wiki">Open on Spacebox Wiki &#8599;</a>` : ''}
-             ${safeTplUrl ? `<a href="${esc(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:10.5px;color:#c084fc;text-decoration:none;" title="Inspect ${esc(tpl.name)} on Spacebox Wiki">${esc(tpl.name)} &#8599;</a>` : ''}
+             <strong style="font-size:12.5px;">${escapeHtml(opts.page.title)}</strong>
+             ${safePageUrl ? `<a href="${escapeHtml(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#6bb3ff;text-decoration:none;border:1px solid var(--line2);padding:1px 6px;background:var(--bg);" title="Check or create this page on Spacebox Wiki">Open on Spacebox Wiki &#8599;</a>` : ''}
+             ${safeTplUrl ? `<a href="${escapeHtml(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:10.5px;color:#c084fc;text-decoration:none;" title="Inspect ${escapeHtml(tpl.name)} on Spacebox Wiki">${escapeHtml(tpl.name)} &#8599;</a>` : ''}
            </div>
-           <div style="font-size:11px;color:var(--dim);">Wiki image filename: <code>${esc(opts.page.imageFilename)}</code></div>
+           <div style="font-size:11px;color:var(--dim);">Wiki image filename: <code>${escapeHtml(opts.page.imageFilename)}</code></div>
            <div style="font-size:10.5px;color:var(--dim);">Upload via <code>Tools &gt; Upload file</code> keeping this filename, or paste the uploaded <code>[[File:...]]</code> tag into <code>| image =</code>.</div>
          </div>
        </div>`
     : `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim);">
-         <span>Wiki image: <code>${esc(opts.page.imageFilename)}</code></span>
-         ${safePageUrl ? `<a href="${esc(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6bb3ff;text-decoration:none;">Open on Spacebox Wiki &#8599;</a>` : ''}
-         ${safeTplUrl ? `<a href="${esc(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="color:#c084fc;text-decoration:none;">${esc(tpl.name)} &#8599;</a>` : ''}
+         <span>Wiki image: <code>${escapeHtml(opts.page.imageFilename)}</code></span>
+         ${safePageUrl ? `<a href="${escapeHtml(safePageUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6bb3ff;text-decoration:none;">Open on Spacebox Wiki &#8599;</a>` : ''}
+         ${safeTplUrl ? `<a href="${escapeHtml(safeTplUrl)}" target="_blank" rel="noopener noreferrer" style="color:#c084fc;text-decoration:none;">${escapeHtml(tpl.name)} &#8599;</a>` : ''}
        </div>`;
 
   overlay.innerHTML = `
     <div style="background:var(--panel);border:1px solid var(--line2);max-width:720px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,0.65);overflow:hidden;">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--line);">
-        <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text);">MediaWiki Export (${esc(opts.kindLabel)}: ${esc(opts.page.title)})</strong>
+        <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text);">MediaWiki Export (${escapeHtml(opts.kindLabel)}: ${escapeHtml(opts.page.title)})</strong>
         <button type="button" id="app-wiki-close" style="padding:1px 6px;font-size:11px;">X</button>
       </div>
       <div style="padding:12px 14px;font-size:11.5px;color:var(--text);">
         ${previewBlock}
         <div style="display:flex;gap:4px;margin-bottom:6px;align-items:center;">
           <button type="button" id="app-wiki-tab-article" class="primary" style="padding:2px 8px;font-size:11px;">Article Source</button>
-          <button type="button" id="app-wiki-tab-template" style="padding:2px 8px;font-size:11px;">${esc(tpl.name)} XML</button>
-          <span style="margin-left:auto;font-size:10.5px;color:var(--dim);">Preset: ${esc(preset.name)}</span>
+          <button type="button" id="app-wiki-tab-template" style="padding:2px 8px;font-size:11px;">${escapeHtml(tpl.name)} XML</button>
+          <span style="margin-left:auto;font-size:10.5px;color:var(--dim);">Preset: ${escapeHtml(preset.name)}</span>
         </div>
         <pre id="app-wiki-code" class="mono" style="margin:0;width:100%;height:320px;overflow:auto;background:#0a0d13;color:#d6deeb;border:1px solid var(--line2);padding:10px;font-size:11.5px;line-height:1.48;box-sizing:border-box;white-space:pre-wrap;word-break:break-word;user-select:text;">${highlightWikitextHtml(opts.page.wikitext)}</pre>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:flex-end;align-items:center;">
-          ${hasPng ? `<button type="button" id="app-wiki-dl-png">Download ${esc(opts.page.imageFilename)}</button>` : ''}
+          ${hasPng ? `<button type="button" id="app-wiki-dl-png">Download ${escapeHtml(opts.page.imageFilename)}</button>` : ''}
           <button type="button" id="app-wiki-dl-wt">Download .wikitext</button>
           <button type="button" id="app-wiki-copy" class="primary">Copy Source</button>
         </div>

@@ -158,7 +158,7 @@ export class MobsPanel {
             </div>
           </div>
           <div class="dcc-subbar">
-            <input type="text" id="mo-search-in" class="dcc-input" value="${this.esc(this.filterText)}" placeholder="Search mobs..." />
+            <input type="text" id="mo-search-in" class="dcc-input" value="${escapeHtml(this.filterText)}" placeholder="Search mobs..." />
           </div>
           <div id="mo-list-container" class="dcc-outliner">
             ${this.renderListItemsHtml()}
@@ -170,8 +170,8 @@ export class MobsPanel {
           <div class="dcc-pane-hdr" style="background:var(--panel);flex-wrap:wrap;">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
               ${iconSvg('cube', 13)}
-              <strong style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(currentMob?.Name || this.selectedId || 'Mob')}</strong>
-              <code style="font-size:10.5px;color:var(--dim);">${this.esc(this.selectedId || '')}</code>
+              <strong style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(currentMob?.Name || this.selectedId || 'Mob')}</strong>
+              <code style="font-size:10.5px;color:var(--dim);">${escapeHtml(this.selectedId || '')}</code>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               <select id="mo-anim-sel" class="dcc-input" style="width:auto;height:20px;padding:0 5px;font-size:11px;">
@@ -213,7 +213,7 @@ export class MobsPanel {
         <aside id="mo-right-pane" class="dcc-pane" style="border-left:1px solid var(--line);overflow-y:auto;position:relative;">
           <div class="dcc-pane-hdr">
             <span>Mob Inspector</span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">Mobs/${this.esc(this.selectedId || 'mob')}.json</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">Mobs/${escapeHtml(this.selectedId || 'mob')}.json</span>
           </div>
           ${this.renderInspectorHtml()}
         </aside>
@@ -281,15 +281,15 @@ export class MobsPanel {
         const displayName = m.Name || k;
         const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
         return `
-          <div class="mo-list-card dcc-outliner-row ${isSelected ? 'sel' : ''}" data-id="${this.esc(k)}">
+          <div class="mo-list-card dcc-outliner-row ${isSelected ? 'sel' : ''}" data-id="${escapeHtml(k)}">
             <span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">
               ${iconSvg('cube', 11)}
             </span>
             <div style="flex:1;min-width:0;overflow:hidden;line-height:1.2;">
-              <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">${this.esc(k)}, HP ${m.Health}</div>
+              <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(k)}, HP ${m.Health}</div>
             </div>
-            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${this.esc(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -307,7 +307,7 @@ export class MobsPanel {
       .map(
         (bId, idx) => `
         <span class="mono" style="display:inline-flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid var(--line2);padding:1px 6px;border-radius:2px;font-size:10.5px;">
-          ${this.esc(bId)}
+          ${escapeHtml(bId)}
           <button type="button" class="mo-del-edible-btn" data-idx="${idx}" style="background:none;border:0;color:var(--dim);cursor:pointer;padding:0 2px;min-height:14px;">&times;</button>
         </span>
       `
@@ -329,11 +329,11 @@ export class MobsPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Mob ID</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-id-in" value="${this.esc(m.Id)}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-id-in" value="${escapeHtml(m.Id)}" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Display Name</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-name-in" value="${this.esc(m.Name ?? '')}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-name-in" value="${escapeHtml(m.Name ?? '')}" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Behaviour</span>
@@ -345,11 +345,11 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Model (.obj)</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-model-in" value="${this.esc(m.Model ?? '')}" placeholder="Models/Mobs/crawler.obj" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-model-in" value="${escapeHtml(m.Model ?? '')}" placeholder="Models/Mobs/crawler.obj" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Texture (.png)</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-texture-in" value="${this.esc(m.Texture ?? '')}" placeholder="Textures/Mobs/crawler.png" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-texture-in" value="${escapeHtml(m.Texture ?? '')}" placeholder="Textures/Mobs/crawler.png" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Scale</span>
@@ -465,28 +465,28 @@ export class MobsPanel {
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Loot Table</span>
           <div class="dcc-prop-val">
-            <input type="text" id="mo-loot-in" value="${this.esc(m.Loot ?? '')}" placeholder="e.g. mineral_parasite" />
+            <input type="text" id="mo-loot-in" value="${escapeHtml(m.Loot ?? '')}" placeholder="e.g. mineral_parasite" />
             <button type="button" id="mo-loot-pick-btn" class="dcc-icon-btn">...</button>
           </div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Alert Sound</span>
           <div class="dcc-prop-val">
-            <input type="text" id="mo-snd-alert-in" value="${this.esc(snd.Alert ?? '')}" />
+            <input type="text" id="mo-snd-alert-in" value="${escapeHtml(snd.Alert ?? '')}" />
             <button type="button" id="mo-snd-alert-pick" class="dcc-icon-btn">...</button>
           </div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Bite Sound</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-snd-bite-in" value="${this.esc(snd.Bite ?? '')}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-snd-bite-in" value="${escapeHtml(snd.Bite ?? '')}" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Hurt Sound</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-snd-hurt-in" value="${this.esc(snd.Hurt ?? '')}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-snd-hurt-in" value="${escapeHtml(snd.Hurt ?? '')}" /></div>
         </div>
         <div class="dcc-prop-row">
           <span class="dcc-prop-label">Death Sound</span>
-          <div class="dcc-prop-val"><input type="text" id="mo-snd-death-in" value="${this.esc(snd.Death ?? '')}" /></div>
+          <div class="dcc-prop-val"><input type="text" id="mo-snd-death-in" value="${escapeHtml(snd.Death ?? '')}" /></div>
         </div>
       </div>
 
@@ -1033,7 +1033,4 @@ export class MobsPanel {
     });
   }
 
-  private esc(s: string): string {
-    return escapeHtml(String(s));
-  }
 }
