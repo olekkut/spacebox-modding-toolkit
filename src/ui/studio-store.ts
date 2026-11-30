@@ -38,6 +38,11 @@ import { blockThumbCache } from './block-thumb-renderer';
 import { createFieldSchemaRegistry } from '../core/spacebox-help';
 import { parseFieldHelpFile, type FieldSchemaRegistry } from '../core/field-schema';
 import { resolveMobAsset } from '../core/mobs';
+import {
+  loadCachedInstallResources,
+  normalizeInstallResourcePath,
+  saveCachedInstallResources,
+} from './install-resources-cache';
 import { findTextureBytes } from './preview/preview-utils';
 import type { PlayerSpawnParameters, GameMode } from '../core/player';
 import type { ItemJSON } from '../core/items';
@@ -1703,47 +1708,176 @@ export class StudioStore {
 
   /**
    * Mob models/textures and the field-help file live in the game install's Resources folder, outside a GameSet
-   * folder. With the dev server running, fetch whichever of them the opened GameSet needs and is missing.
+   * folder. Restores any previously linked Resources/ assets from browser IndexedDB (works on hosted sites like
+   * Cloudflare Pages / GitHub Pages), and in local dev server mode also falls back to `/__dev/file`.
    */
   async hydrateInstallResources(): Promise<void> {
-    if (!import.meta.env?.DEV) return;
-    if (typeof fetch === 'undefined' || typeof location === 'undefined') return;
-    const need: string[] = [];
-    for (const m of this.entities.mobs.values()) {
-      for (const ref of [m.Model, m.Texture]) {
-        if (typeof ref !== 'string') continue;
-        const norm = ref.replace(/\\/g, '/');
-        if (/^Resources\//i.test(norm) && !resolveMobAsset(this.entities.mobAssets, ref)) need.push(norm);
+    // Persist any sibling Resources/ assets discovered when opening the Spacebox root folder.
+    const toPersist = new Map<string, Uint8Array>();
+    for (const [k, v] of this.entities.mobAssets.entries()) {
+      if (/^Resources\//i.test(k) && v.byteLength > 0) toPersist.set(k, v);
+    }
+    if (toPersist.size > 0) {
+      void saveCachedInstallResources(toPersist);
+    }
+
+    let changed = false;
+
+    // 1. Hydrate from persistent browser IndexedDB cache (populated when user links Spacebox/Resources once).
+    try {
+      const cached = await loadCachedInstallResources();
+      for (const [k, bytes] of cached.entries()) {
+        if (k.toLowerCase().endsWith('field-help.json')) {
+          if (this.fieldSchema.fields('BlockJSON').length < 40) {
+            this.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+            changed = true;
+          }
+        } else if (!this.entities.mobAssets.has(k)) {
+          this.entities.mobAssets.set(k, bytes);
+          changed = true;
+        }
+      }
+    } catch {
+      /* ignore IndexedDB errors */
+    }
+
+    // 2. Local Vite dev server fallback (`/__dev/file` only exists in dev mode).
+    if (import.meta.env?.DEV && typeof fetch !== 'undefined' && typeof location !== 'undefined') {
+      const need: string[] = [];
+      for (const m of this.entities.mobs.values()) {
+        for (const ref of [m.Model, m.Texture]) {
+          if (typeof ref !== 'string') continue;
+          const norm = ref.replace(/\\/g, '/');
+          if (/^Resources\//i.test(norm) && !resolveMobAsset(this.entities.mobAssets, ref)) need.push(norm);
+        }
+      }
+      const wantHelp = this.fieldSchema.fields('BlockJSON').length < 40;
+      if (wantHelp) need.push('Resources/Editor/field-help.json');
+      if (need.length > 0) {
+        await Promise.all(need.map(async (p) => {
+          try {
+            const res = await fetch(`/__dev/file?p=${encodeURIComponent(p)}`);
+            if (!res.ok) return;
+            // SPA hosts (e.g. Cloudflare Pages) return 200 OK with text/html (index.html) for unknown paths; never treat HTML as an asset.
+            const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
+            if (ctype.includes('text/html')) return;
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            if (bytes.length === 0) return;
+            if (p.toLowerCase().endsWith('.png') && !(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
+              return;
+            }
+            if (p.endsWith('field-help.json')) {
+              this.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+            } else {
+              if (p.toLowerCase().endsWith('.obj') && /^\s*<(!doctype|html)/i.test(new TextDecoder().decode(bytes.slice(0, 64)))) {
+                return;
+              }
+              this.entities.mobAssets.set(p, bytes);
+            }
+            changed = true;
+          } catch { /* dev server not available or file missing: previews fall back */ }
+        }));
       }
     }
-    const wantHelp = this.fieldSchema.fields('BlockJSON').length < 40;
-    if (wantHelp) need.push('Resources/Editor/field-help.json');
-    if (need.length === 0) return;
-    let changed = false;
-    await Promise.all(need.map(async (p) => {
-      try {
-        const res = await fetch(`/__dev/file?p=${encodeURIComponent(p)}`);
-        if (!res.ok) return;
-        // SPA hosts (e.g. Cloudflare Pages) return 200 OK with text/html (index.html) for unknown paths; never treat HTML as an asset.
-        const ctype = (res.headers.get('content-type') ?? '').toLowerCase();
-        if (ctype.includes('text/html')) return;
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (bytes.length === 0) return;
-        if (p.toLowerCase().endsWith('.png') && !(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
-          return;
-        }
-        if (p.endsWith('field-help.json')) {
-          this.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
-        } else {
-          if (p.toLowerCase().endsWith('.obj') && /^\s*<(!doctype|html)/i.test(new TextDecoder().decode(bytes.slice(0, 64)))) {
-            return;
-          }
-          this.entities.mobAssets.set(p, bytes);
-        }
-        changed = true;
-      } catch { /* dev server not available or file missing: previews fall back */ }
-    }));
+
     if (changed) this.notify('mob');
+  }
+
+  /**
+   * Lets a hosted web user pick their Spacebox `Resources` (or install root) folder once, caches mob `.obj`
+   * models, `.png` textures, and `field-help.json` in IndexedDB, and immediately updates live mob previews.
+   */
+  async linkInstallResourcesFolder(): Promise<string> {
+    const collected = new Map<string, Uint8Array>();
+
+    const ingest = (rawPath: string, bytes: Uint8Array): void => {
+      if (!bytes || bytes.byteLength === 0) return;
+      const key = normalizeInstallResourcePath(rawPath);
+      if (!key) return;
+      if (key.toLowerCase().endsWith('.png') && !(bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) return;
+      collected.set(key, bytes);
+    };
+
+    const picker = (window as unknown as { showDirectoryPicker?: (opts?: { mode?: string }) => Promise<ReadableDirectoryHandle> }).showDirectoryPicker;
+    if (picker) {
+      const dir = await picker({ mode: 'read' });
+      const walk = async (cur: ReadableDirectoryHandle, prefix: string, depth: number): Promise<void> => {
+        if (depth > 6) return;
+        for await (const [name, entry] of cur.entries()) {
+          const rel = prefix ? `${prefix}/${name}` : name;
+          if ('entries' in entry) {
+            // Skip huge unrelated folders like Mods/ or Saves/ if user selected the Spacebox install root
+            const lower = name.toLowerCase();
+            if (depth === 0 && (lower === 'saves' || lower === 'mods' || lower === 'screenshots' || lower === 'logs')) continue;
+            await walk(entry, rel, depth + 1);
+          } else if (/\.(obj|png|json)$/i.test(name)) {
+            if (!normalizeInstallResourcePath(rel)) continue;
+            const file = await entry.getFile();
+            ingest(rel, new Uint8Array(await file.arrayBuffer()));
+          }
+        }
+      };
+      await walk(dir, dir.name, 0);
+    } else {
+      // Fallback for browsers without File System Access API
+      const files = await new Promise<File[]>((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.setAttribute('webkitdirectory', '');
+        inp.multiple = true;
+        inp.onchange = () => resolve(Array.from(inp.files ?? []));
+        inp.click();
+      });
+      for (const f of files) {
+        const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+        if (!normalizeInstallResourcePath(rel)) continue;
+        ingest(rel, new Uint8Array(await f.arrayBuffer()));
+      }
+    }
+
+    if (collected.size === 0) {
+      return 'No Spacebox Resources mob models (.obj) or textures (.png) found in the selected folder.';
+    }
+
+    await saveCachedInstallResources(collected);
+    for (const [k, bytes] of collected.entries()) {
+      if (k.toLowerCase().endsWith('field-help.json')) {
+        this.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+      } else {
+        this.entities.mobAssets.set(k, bytes);
+      }
+    }
+    this.notify('mob');
+    return `Linked ${collected.size} Spacebox resource file(s) and cached locally for future sessions.`;
+  }
+
+  /** Loads picked `.obj` and/or `.png` files for a mob and caches `Resources/...` entries locally in IndexedDB. */
+  async loadMobAssetFiles(files: FileList | File[], mob?: MobJSON | null): Promise<string> {
+    const arr = Array.from(files);
+    if (arr.length === 0) return 'No files selected.';
+    const toCache = new Map<string, Uint8Array>();
+    let loaded = 0;
+
+    for (const f of arr) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (bytes.byteLength === 0) continue;
+      const lower = f.name.toLowerCase();
+      if (lower.endsWith('.obj')) {
+        const targetKey = (mob?.Model && mob.Model.trim()) ? mob.Model.replace(/\\/g, '/') : `Resources/Models/Mobs/${f.name}`;
+        this.entities.mobAssets.set(targetKey, bytes);
+        if (/^Resources\//i.test(targetKey)) toCache.set(targetKey, bytes);
+        loaded++;
+      } else if (lower.endsWith('.png')) {
+        const targetKey = (mob?.Texture && mob.Texture.trim()) ? mob.Texture.replace(/\\/g, '/') : `Resources/Textures/Mobs/${f.name}`;
+        this.entities.mobAssets.set(targetKey, bytes);
+        if (/^Resources\//i.test(targetKey)) toCache.set(targetKey, bytes);
+        loaded++;
+      }
+    }
+
+    if (toCache.size > 0) await saveCachedInstallResources(toCache);
+    if (loaded > 0) this.notify('mob');
+    return loaded > 0 ? `Loaded ${loaded} mob asset file(s).` : 'Select .obj model and/or .png texture files.';
   }
 
   async openWithDirectoryPicker(): Promise<string> {
@@ -1765,6 +1899,7 @@ export class StudioStore {
     await walk(dir, '');
     const ws = importWorkspaceFromFiles(raw);
     this.replaceWorkspace(ws, dir);
+    await this.hydrateInstallResources();
     return `Opened folder "${dir.name}" (${ws.projects.length} blocks, direct save enabled)`;
   }
 

@@ -54,6 +54,7 @@ export class MobsPanel {
     if (!this.selectedId && this.store.entities.mobs.size > 0) {
       this.selectedId = Array.from(this.store.entities.mobs.keys())[0]!;
     }
+    void this.store.hydrateInstallResources();
     this.render();
   }
 
@@ -136,6 +137,9 @@ export class MobsPanel {
     }
     const currentMob = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
     const wikiActive = isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), this.store.workspace.extendsMod);
+    const hasRealModel = Boolean(currentMob?.Model && resolveMobAsset(this.store.entities.mobAssets, currentMob.Model));
+    const hasRealTex = Boolean(currentMob?.Texture && resolveMobAsset(this.store.entities.mobAssets, currentMob.Texture));
+    const missingAssets = currentMob && (!hasRealModel || !hasRealTex);
 
     this.container.innerHTML = `
       <div id="mo-layout-root" class="mobs-panel-wrap" style="display:grid;grid-template-columns:var(--mo-left, 230px) minmax(240px, 1fr) var(--mo-right, 380px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);">
@@ -179,12 +183,26 @@ export class MobsPanel {
               <label style="font-size:11px;color:var(--dim);cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
                 <input type="checkbox" id="mo-cube-chk" /> 1m Cube
               </label>
+              <button type="button" id="mo-load-files-top-btn" class="dcc-icon-btn" title="Load .obj model &amp; .png texture files">${iconSvg('upload', 11)} Load .obj/.png</button>
               <button type="button" id="mo-reset-cam-btn" class="dcc-icon-btn">Reset</button>
               <button type="button" id="mo-raw-json-btn" class="dcc-icon-btn" title="Edit Raw Mob JSON">{ } JSON</button>
               ${wikiActive ? '<button type="button" id="mo-wiki-btn" class="dcc-icon-btn" title="Generate MediaWiki MobInfobox source &amp; 3D PNG">Wiki</button>' : ''}
             </div>
           </div>
           <div id="mo-preview-mount" style="flex:1;position:relative;overflow:hidden;background:var(--bg);"></div>
+          <input type="file" id="mo-asset-file-in" accept=".obj,.png" multiple style="display:none;" />
+          ${
+            missingAssets
+              ? `<div id="mo-missing-assets-bar" style="padding:7px 10px;background:var(--panel2);border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim);">
+                   <span style="flex:1;min-width:180px;">
+                     <strong style="color:var(--warn);">Fallback rig active:</strong>
+                     Game model/texture lives in Spacebox's <code>Resources/</code> folder (outside <code>Mods/GameSets/Default</code>). Link it once to render the real in-game 3D model.
+                   </span>
+                   <button type="button" id="mo-link-resources-btn" class="primary" style="padding:3px 9px;font-size:11px;">Link Spacebox Resources Folder</button>
+                   <button type="button" id="mo-load-files-btn" style="padding:3px 9px;font-size:11px;">Load .obj / .png</button>
+                 </div>`
+              : ''
+          }
         </section>
 
         <!-- RIGHT PANE: Docked 2-Column Property Inspector -->
@@ -655,6 +673,28 @@ export class MobsPanel {
       this.selectedId = Array.from(this.store.entities.mobs.keys())[0] ?? null;
       this.saveMobChanges(`Delete mob ${id}`);
       this.render();
+    });
+
+    // Link Spacebox Resources folder (one-time IndexedDB cache) or load .obj / .png directly
+    const linkResBtn = this.container.querySelector('#mo-link-resources-btn') as HTMLElement | null;
+    linkResBtn?.addEventListener('click', () => {
+      void this.store
+        .linkInstallResourcesFolder()
+        .then((msg) => this.cb.onStatus(msg))
+        .catch((err) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') return;
+          this.cb.onStatus(err instanceof Error ? err.message : String(err));
+        });
+    });
+
+    const assetFileIn = this.container.querySelector('#mo-asset-file-in') as HTMLInputElement | null;
+    const triggerFilePick = () => assetFileIn?.click();
+    (this.container.querySelector('#mo-load-files-btn') as HTMLElement | null)?.addEventListener('click', triggerFilePick);
+    (this.container.querySelector('#mo-load-files-top-btn') as HTMLElement | null)?.addEventListener('click', triggerFilePick);
+    assetFileIn?.addEventListener('change', () => {
+      if (!assetFileIn.files || assetFileIn.files.length === 0) return;
+      const m = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
+      void this.store.loadMobAssetFiles(assetFileIn.files, m).then((msg) => this.cb.onStatus(msg));
     });
 
     // Raw JSON & Wiki Modals

@@ -399,8 +399,17 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   }
   const byRel: Record<string, Uint8Array> = {};
   for (const [k, v] of Object.entries(files)) {
-    if (!k.startsWith(rootPrefix)) continue;
-    byRel[k.slice(rootPrefix.length)] = v;
+    if (k.startsWith(rootPrefix)) {
+      byRel[k.slice(rootPrefix.length)] = v;
+      continue;
+    }
+    // If the user opened the Spacebox install root (containing both Mods/GameSets/Default and sibling Resources/),
+    // preserve sibling Resources/ mob models, mob textures, and Editor/field-help.json so real in-game models render.
+    const resMatch = k.match(/(?:^|\/)(Resources\/(?:Models\/Mobs|Textures\/Mobs|Editor)\/.+)$/i);
+    if (resMatch && resMatch[1]) {
+      const normalized = resMatch[1].replace(/^resources\//i, 'Resources/');
+      if (!byRel[normalized]) byRel[normalized] = v;
+    }
   }
 
   let cfg: Record<string, unknown> = {};
@@ -1161,7 +1170,7 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
       ? Array.from(ws.mobAssets.entries())
       : Object.entries(ws.mobAssets);
     for (const [relPath, bytes] of mobAssetEntries) {
-      if (bytes && bytes.length > 0) {
+      if (bytes && bytes.length > 0 && !/^Resources\//i.test(relPath)) {
         files[relPath.startsWith('Mobs/') ? relPath : `Mobs/${relPath}`] = bytes;
       }
     }

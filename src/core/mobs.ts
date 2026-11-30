@@ -86,13 +86,18 @@ export interface MobJSON {
 export function resolveMobAsset(assets: Map<string, Uint8Array>, ref: string | undefined): Uint8Array | undefined {
   if (!ref) return undefined;
   const norm = (v: string) => v.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  const stripExt = (v: string) => v.replace(/\.(obj|png|jpe?g)$/i, '');
   const want = norm(ref);
   const wantBase = want.split('/').pop()!;
+  const wantStem = stripExt(wantBase);
   let byBase: Uint8Array | undefined;
+  let byStem: Uint8Array | undefined;
   for (const [k, v] of assets) {
     const key = norm(k);
     if (key === want || key.endsWith(`/${want}`) || want.endsWith(`/${key}`)) return v;
-    if (!byBase && key.split('/').pop() === wantBase) byBase = v;
+    const keyBase = key.split('/').pop()!;
+    if (!byBase && keyBase === wantBase) byBase = v;
+    if (!byStem && stripExt(keyBase) === wantStem) byStem = v;
   }
-  return byBase;
+  return byBase ?? byStem;
 }

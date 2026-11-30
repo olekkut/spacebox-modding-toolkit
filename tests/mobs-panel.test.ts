@@ -398,4 +398,58 @@ describe('MobsPanel Component Unit Tests', () => {
 
     preview.dispose();
   });
+
+  it('preserves sibling Resources/ mob models & textures when opening the Spacebox install root and toggles the missing-assets prompt', async () => {
+    const { importWorkspaceFromFiles, buildWorkspaceFiles } = await import('../src/core/studio-workspace');
+    const { normalizeInstallResourcePath } = await import('../src/ui/install-resources-cache');
+    const enc = new TextEncoder();
+    const fakeObj = enc.encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    expect(normalizeInstallResourcePath('Spacebox_v0.1.5.1/Resources/Models/Mobs/mineral_parasite.obj')).toBe(
+      'Resources/Models/Mobs/mineral_parasite.obj',
+    );
+    expect(normalizeInstallResourcePath('Resources/Textures/Mobs/mineral_parasite.png')).toBe(
+      'Resources/Textures/Mobs/mineral_parasite.png',
+    );
+    expect(normalizeInstallResourcePath('Models/Mobs/mineral_parasite.obj')).toBe(
+      'Resources/Models/Mobs/mineral_parasite.obj',
+    );
+
+    const ws = importWorkspaceFromFiles({
+      'Mods/GameSets/Default/config.json': enc.encode(JSON.stringify({ ModId: 'default', ModName: 'Default', Extends: 'empty' })),
+      'Mods/GameSets/Default/Mobs/mineral_parasite.json': enc.encode(
+        JSON.stringify({
+          Id: 'mineral_parasite',
+          Name: 'Mineral Parasite',
+          Behaviour: 'parasite',
+          Model: 'Resources/Models/Mobs/mineral_parasite.obj',
+          Texture: 'Resources/Textures/Mobs/mineral_parasite.png',
+          Health: 50,
+        }),
+      ),
+      'Resources/Models/Mobs/mineral_parasite.obj': fakeObj,
+      'Resources/Textures/Mobs/mineral_parasite.png': fakePng,
+    });
+
+    const assets = ws.mobAssets instanceof Map ? ws.mobAssets : new Map(Object.entries(ws.mobAssets ?? {}));
+    expect(assets.get('Resources/Models/Mobs/mineral_parasite.obj')).toBeDefined();
+    expect(assets.get('Resources/Textures/Mobs/mineral_parasite.png')).toBeDefined();
+
+    // Saving/exporting the mod must NOT copy external Resources/ install files into Mobs/Resources/...
+    const exported = buildWorkspaceFiles(ws);
+    expect(Object.keys(exported).some((k) => k.includes('Resources/Models/Mobs'))).toBe(false);
+
+    // MobsPanel shows missing-assets prompt when real model/texture are absent and hides it once present
+    const panel = new MobsPanel(container as any, store, cb);
+    panel.mount();
+    expect(container.querySelector('#mo-missing-assets-bar')).toBeTruthy();
+
+    store.entities.mobAssets.set('Resources/Models/Mobs/crawler_drone.obj', fakeObj);
+    store.entities.mobAssets.set('Resources/Textures/Mobs/crawler_droneTex.png', fakePng);
+    panel.render();
+    expect(Boolean(container.querySelector('#mo-missing-assets-bar'))).toBe(false);
+
+    panel.destroy();
+  });
 });
