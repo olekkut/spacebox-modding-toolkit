@@ -76,7 +76,7 @@ export const DEFAULT_VERSION_ID: SpaceboxVersionId = '0.1.5.1';
 /** Compares numeric dot-separated version strings (leading `v` ignored). Returns <0, 0, or >0. */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string): number[] =>
-    v.trim().replace(/^v/i, '').split('.').map((part) => {
+    String(v ?? '').trim().replace(/^v/i, '').split('.').map((part) => {
       const m = /^(\d+)/.exec(part.trim());
       return m ? Number(m[1]) : 0;
     });
@@ -438,7 +438,7 @@ function mapGameVersionString(raw: string): SpaceboxVersionId | null {
 export function detectTargetVersionFromConfig(
   config: Record<string, unknown> | null | undefined,
 ): VersionDetectionResult {
-  if (!config || typeof config !== 'object') {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return {
       versionId: DEFAULT_VERSION_ID,
       detected: false,

@@ -23,6 +23,17 @@ import {
   parseObjToStudioMesh,
   typeSectionFor,
 } from '../src/core/model-studio';
+import { compareVersions, detectTargetVersionFromConfig } from '../src/schema/versions';
+import {
+  validateBlockForVersion,
+  validateConfigForVersion,
+  validateItemForVersion,
+  validateMobForVersion,
+  validateProjectileForVersion,
+  validateWorkspaceForVersion,
+  type WorkspaceValidationInput,
+} from '../src/schema/validator';
+import { previewMigration } from '../src/schema/migrator';
 import {
   buildWorkspaceFiles,
   buildWorkspaceZip,
@@ -464,5 +475,72 @@ describe('Core & Schema Regressions — 3D Studio Mesh, Block Export, OBJ/.bbmod
       depth: 1,
     });
     expect(averageColor(packed1Bit)).toEqual([255, 255, 255]);
+  });
+});
+
+describe('Core & Schema Regressions — Multi-Version Schema Validator, Detector & Migrator', () => {
+  const asRecord = (v: unknown): Record<string, unknown> => v as Record<string, unknown>;
+  const asWsInput = (v: unknown): WorkspaceValidationInput => v as WorkspaceValidationInput;
+
+  it('rejects non-object entity roots cleanly and never crashes on null/array/primitive inputs across detector, validator, and migrator', () => {
+    expect(detectTargetVersionFromConfig(asRecord([]))).toMatchObject({
+      versionId: '0.1.5.1',
+      detected: false,
+    });
+    expect(validateConfigForVersion(asRecord([]), '0.1.6').some((d) => d.code === 'INVALID_ENTITY_ROOT')).toBe(true);
+    expect(validateBlockForVersion(asRecord(null), '0.1.6').some((d) => d.code === 'INVALID_ENTITY_ROOT')).toBe(true);
+    expect(validateItemForVersion(asRecord('str'), '0.1.6').some((d) => d.code === 'INVALID_ENTITY_ROOT')).toBe(true);
+    expect(validateProjectileForVersion(asRecord(123), '0.1.6').some((d) => d.code === 'INVALID_ENTITY_ROOT')).toBe(true);
+    expect(validateMobForVersion(asRecord(false), '0.1.6').some((d) => d.code === 'INVALID_ENTITY_ROOT')).toBe(true);
+
+    expect(validateWorkspaceForVersion(asWsInput(null), '0.1.6').counts.error).toBe(0);
+    expect(
+      previewMigration(
+        asWsInput({ config: null, blocks: [{ id: 'null_raw', raw: null }] }),
+        '0.1.5.1',
+        '0.1.6',
+      ).supported,
+    ).toBe(true);
+  });
+
+  it('enforces declared field value types, non-string/empty enums, and ComponentSchema.requires while preserving valid shorthand unions', () => {
+    const badBlock = {
+      ID: 'bad_types',
+      Type: 123,
+      Rotatable: 'yes',
+      OxygenGenerator: { Volume: 'fast' },
+      Door: { AutoCloseMode: '' },
+      Components: [42, 'dispenser'],
+    };
+    const diags = validateBlockForVersion(badBlock, '0.1.6', 'bad_types');
+    expect(diags.some((d) => d.field === 'Type' && d.severity === 'error')).toBe(true);
+    expect(diags.some((d) => d.field === 'Rotatable' && d.code === 'INVALID_FIELD_TYPE')).toBe(true);
+    expect(diags.some((d) => d.field === 'OxygenGenerator.Volume' && d.code === 'INVALID_FIELD_TYPE')).toBe(true);
+    expect(diags.some((d) => d.field === 'Door.AutoCloseMode' && d.code === 'INVALID_ENUM_VALUE')).toBe(true);
+    expect(diags.some((d) => d.field === 'Components' && d.code === 'INVALID_FIELD_TYPE')).toBe(true);
+    expect(diags.some((d) => d.field === 'Components' && d.code === 'MISSING_REQUIRED_COMPONENT' && d.severity === 'warning')).toBe(true);
+
+    // Valid shorthand unions: Extends array & string Textures.Active + satisfied dispenser -> storage dependency
+    expect(validateConfigForVersion({ ModId: 'm', Extends: ['default'], MinBaseVersion: '0.1.6' }, '0.1.6')).toEqual([]);
+    const goodDispenser = validateBlockForVersion(
+      { ID: 'disp', Type: 'modular', Textures: { Active: 'dispTex' }, Components: ['storage', 'dispenser'] },
+      '0.1.6',
+      'disp',
+    );
+    expect(goodDispenser).toEqual([]);
+  });
+
+  it('keeps previewMigration idempotent on MinBaseVersion 0.1.6 and matches Door.AutoClose case-insensitively', () => {
+    const preview = previewMigration(
+      {
+        config: { ModId: 'already_new', Extends: 'default', MinBaseVersion: '0.1.6' },
+        blocks: [{ id: 'ci_door', raw: { ID: 'ci_door', door: { autoclose: false } } }],
+      },
+      '0.1.5.1',
+      '0.1.6',
+    );
+    expect(preview.changes.some((c) => c.field === 'MinBaseVersion')).toBe(false);
+    expect(preview.changes.some((c) => c.field === 'Door.AutoCloseMode' && c.toValue === 'never')).toBe(true);
+    expect(compareVersions('v0.1.6', '0.1.6.0')).toBe(0);
   });
 });
