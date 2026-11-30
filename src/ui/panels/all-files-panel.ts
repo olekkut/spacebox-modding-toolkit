@@ -40,7 +40,7 @@ export class AllFilesPanel {
     this.callbacks = callbacks;
     this.ensureDefaultFiles();
     this.unsub = this.store.subscribe((kind) => {
-      if (kind === 'workspace' || kind === 'saved' || kind === 'meta') {
+      if (kind !== 'block' && this.container.children.length > 0) {
         this.render();
       }
     });
@@ -377,12 +377,22 @@ export class AllFilesPanel {
       }
 
       if (fileType.extension === 'ogg' || fileType.extension === 'wav' || fileType.extension === 'mp3') {
+        let audioUrl = '';
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && bytes.byteLength > 0) {
+          try {
+            const mime = fileType.extension === 'wav' ? 'audio/wav' : fileType.extension === 'mp3' ? 'audio/mpeg' : 'audio/ogg';
+            audioUrl = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mime }));
+            this.objectUrls.push(audioUrl);
+          } catch {
+            audioUrl = '';
+          }
+        }
         return `
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             <div style="color:var(--accent);">${iconSvg('fileAudio', 28)}</div>
             <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${fileType.extension.toUpperCase()})</div>
             <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
-            <audio controls style="width:280px;"></audio>
+            <audio controls${audioUrl ? ` src="${audioUrl}"` : ''} style="width:280px;"></audio>
           </div>
         `;
       }

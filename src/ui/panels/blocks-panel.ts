@@ -456,7 +456,7 @@ export class BlocksPanel {
           </div>
           ${(() => {
             if (!isFieldAvailableInVersion('Rotatable', 'block', this.store.targetVersion)) return '';
-            const raw = (project.meta.rawJson && typeof project.meta.rawJson === 'object' ? project.meta.rawJson : {}) as Record<string, unknown>;
+            const raw = (project.meta.rawBlockJson && typeof project.meta.rawBlockJson === 'object' ? project.meta.rawBlockJson : {}) as Record<string, unknown>;
             const doorObj = (project.meta.door && typeof project.meta.door === 'object' ? project.meta.door : (raw.Door as Record<string, unknown> | undefined) ?? {}) as Record<string, unknown>;
             const boolRow = (id: string, key: string, label: string) =>
               `<div class="dcc-prop-row"><span class="dcc-prop-label">${label}</span><div class="dcc-prop-val"><input type="checkbox" id="${id}" data-v016-bool="${key}" ${raw[key] === true ? 'checked' : ''} /></div></div>`;
@@ -891,7 +891,7 @@ export class BlocksPanel {
     // Core Input bindings
     const idInput = this.container.querySelector('#blk-id') as HTMLInputElement | null;
     idInput?.addEventListener('input', () => {
-      project.meta.blockId = idInput.value;
+      this.store.renameProjectBlockId(project, idInput.value);
       this.touch(project);
     });
 
@@ -982,8 +982,8 @@ export class BlocksPanel {
       inp.addEventListener('change', () => {
         const key = inp.dataset.v016Bool;
         if (!key) return;
-        if (!project.meta.rawJson || typeof project.meta.rawJson !== 'object') project.meta.rawJson = {};
-        const raw = project.meta.rawJson as Record<string, unknown>;
+        if (!project.meta.rawBlockJson || typeof project.meta.rawBlockJson !== 'object') project.meta.rawBlockJson = {};
+        const raw = project.meta.rawBlockJson as Record<string, unknown>;
         if (inp.checked) raw[key] = true;
         else delete raw[key];
         this.touch(project);

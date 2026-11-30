@@ -54,6 +54,9 @@ export class ItemsPanel {
 
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'workspace') {
+          this.ensureInitialData();
+        }
         if (kind === 'item' || kind === 'workspace') {
           if (detail?.entityId && detail.entityId !== 'order') {
             this.selectedId = detail.entityId;
@@ -109,10 +112,10 @@ export class ItemsPanel {
     if (this.store.entities.itemOrder.length === 0) {
       this.store.entities.itemOrder = Array.from(this.store.entities.items.keys());
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
-    this.ensureInitialData();
     if (!this.selectedId || !this.store.entities.items.has(this.selectedId)) {
       this.selectedId = this.store.entities.itemOrder[0] ?? Array.from(this.store.entities.items.keys())[0] ?? null;
     }
@@ -700,8 +703,15 @@ export class ItemsPanel {
       this.store.entities.items.set(id, newItem);
       this.store.entities.itemOrder.unshift(id); // new entries appear at the very top
       this.selectedId = id;
-      this.saveItemChanges(`Create item ${id}`);
-      this.render();
+      const filePath = `Items/${newItem.Category ?? 'Materials'}/${id}/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'item',
+        entityId: id,
+        filePath,
+        description: `Create item ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(newItem)) as ItemJSON,
+      });
     });
 
     // Move Up
@@ -715,7 +725,6 @@ export class ItemsPanel {
         order[idx - 1] = order[idx]!;
         order[idx] = prev;
         this.saveOrderChanges(`Move item ${this.selectedId} up`);
-        this.render();
       }
     });
 
@@ -730,7 +739,6 @@ export class ItemsPanel {
         order[idx + 1] = order[idx]!;
         order[idx] = next;
         this.saveOrderChanges(`Move item ${this.selectedId} down`);
-        this.render();
       }
     });
 
@@ -751,8 +759,15 @@ export class ItemsPanel {
       this.store.entities.items.set(id, cloned);
       this.store.entities.itemOrder.push(id);
       this.selectedId = id;
-      this.saveItemChanges(`Duplicate item ${original.ID} to ${id}`);
-      this.render();
+      const filePath = `Items/${cloned.Category ?? 'Materials'}/${id}/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'item',
+        entityId: id,
+        filePath,
+        description: `Duplicate item ${original.ID} to ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(cloned)) as ItemJSON,
+      });
     });
 
     // Delete Item
@@ -760,14 +775,24 @@ export class ItemsPanel {
     delBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;
       const id = this.selectedId;
+      const deleted = this.store.entities.items.get(id);
+      if (!deleted) return;
+      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ItemJSON;
+      const filePath = `Items/${deleted.Category ?? 'Materials'}/${id}/${id}.json`;
       this.store.entities.items.delete(id);
       const idx = this.store.entities.itemOrder.indexOf(id);
       if (idx >= 0) {
         this.store.entities.itemOrder.splice(idx, 1);
       }
       this.selectedId = this.store.entities.itemOrder[0] ?? null;
-      this.saveItemChanges(`Delete item ${id}`);
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'item',
+        entityId: id,
+        filePath,
+        description: `Delete item ${id}`,
+        before: beforeSnap,
+        after: null,
+      });
     });
 
     // Raw JSON Modal
@@ -1216,8 +1241,6 @@ export class ItemsPanel {
       before: JSON.parse(JSON.stringify(item)),
       after: JSON.parse(JSON.stringify(item)),
     });
-    this.store.markDirty(filePath, 'item');
-    this.store.notify('item', { entityId: item.ID, filePath, action: 'update' });
   }
 
   private saveOrderChanges(description: string): void {
@@ -1229,8 +1252,6 @@ export class ItemsPanel {
       before: [...this.store.entities.itemOrder],
       after: [...this.store.entities.itemOrder],
     });
-    this.store.markDirty('Items/order.json', 'item');
-    this.store.notify('item', { entityId: 'order', filePath: 'Items/order.json', action: 'reorder' });
   }
 
   private esc(s: string): string {

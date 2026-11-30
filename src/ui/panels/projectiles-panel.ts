@@ -34,6 +34,9 @@ export class ProjectilesPanel {
 
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'workspace') {
+          this.ensureInitialData();
+        }
         if (kind === 'projectile' || kind === 'workspace') {
           if (detail?.entityId) {
             this.selectedId = detail.entityId;
@@ -88,10 +91,10 @@ export class ProjectilesPanel {
       };
       this.store.entities.projectiles.set('plasma_bolt', defaultProj);
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
-    this.ensureInitialData();
     const projKeys = Array.from(this.store.entities.projectiles.keys());
     if (!this.selectedId || !this.store.entities.projectiles.has(this.selectedId)) {
       this.selectedId = projKeys[0] ?? null;
@@ -380,8 +383,15 @@ export class ProjectilesPanel {
       };
       this.store.entities.projectiles.set(id, newProj);
       this.selectedId = id;
-      this.saveProjectileChanges(`Create projectile ${id}`);
-      this.render();
+      const filePath = `Projectiles/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'projectile',
+        entityId: id,
+        filePath,
+        description: `Create projectile ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(newProj)) as ProjectileJSON,
+      });
     });
 
     // Duplicate
@@ -398,8 +408,15 @@ export class ProjectilesPanel {
       }
       this.store.entities.projectiles.set(id, cloned);
       this.selectedId = id;
-      this.saveProjectileChanges(`Duplicate projectile to ${id}`);
-      this.render();
+      const filePath = `Projectiles/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'projectile',
+        entityId: id,
+        filePath,
+        description: `Duplicate projectile to ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(cloned)) as ProjectileJSON,
+      });
     });
 
     // Delete
@@ -407,10 +424,20 @@ export class ProjectilesPanel {
     delBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;
       const id = this.selectedId;
+      const deleted = this.store.entities.projectiles.get(id);
+      if (!deleted) return;
+      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ProjectileJSON;
+      const filePath = `Projectiles/${id}.json`;
       this.store.entities.projectiles.delete(id);
       this.selectedId = Array.from(this.store.entities.projectiles.keys())[0] ?? null;
-      this.saveProjectileChanges(`Delete projectile ${id}`);
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'projectile',
+        entityId: id,
+        filePath,
+        description: `Delete projectile ${id}`,
+        before: beforeSnap,
+        after: null,
+      });
     });
 
     // Raw JSON Modal
@@ -596,8 +623,6 @@ export class ProjectilesPanel {
       before: JSON.parse(JSON.stringify(p)),
       after: JSON.parse(JSON.stringify(p)),
     });
-    this.store.markDirty(filePath, 'projectile');
-    this.store.notify('projectile', { entityId: this.selectedId, filePath, action: 'update' });
   }
 
   private esc(s: string): string {

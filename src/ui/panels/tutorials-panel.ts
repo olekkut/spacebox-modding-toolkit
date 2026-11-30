@@ -128,8 +128,16 @@ export class TutorialsPanel {
     this.ensureInitialData();
 
     if (!this.mounted) {
-      this.unsub = this.store.subscribe((kind) => {
+      this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'workspace') {
+          this.lastSavedTutorials.clear();
+          this.ensureInitialData();
+        }
         if (kind === 'tutorial' || kind === 'workspace') {
+          this.resyncSavedTutorials();
+          if (detail?.entityId && this.store.entities.tutorials.has(detail.entityId)) {
+            this.selectedTutorialId = detail.entityId;
+          }
           this.render();
         }
       });
@@ -208,6 +216,17 @@ export class TutorialsPanel {
       if (!this.lastSavedTutorials.has(id)) {
         this.lastSavedTutorials.set(id, JSON.parse(JSON.stringify(t)));
       }
+    }
+    this.store.seedMissingEntityBaselines();
+  }
+
+  private resyncSavedTutorials(): void {
+    const liveKeys = new Set(this.store.entities.tutorials.keys());
+    for (const k of Array.from(this.lastSavedTutorials.keys())) {
+      if (!liveKeys.has(k)) this.lastSavedTutorials.delete(k);
+    }
+    for (const [id, t] of this.store.entities.tutorials) {
+      this.lastSavedTutorials.set(id, JSON.parse(JSON.stringify(t)));
     }
   }
 
@@ -1320,8 +1339,6 @@ export class TutorialsPanel {
       before,
       after,
     });
-    this.store.markDirty(filePath, 'tutorial');
-    this.store.notify('tutorial', { entityId: tutId, filePath, action: 'update' });
   }
 
   private openRawJson(): void {

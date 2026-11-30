@@ -141,6 +141,7 @@ export class RecipesPanel {
     if (cats.length > 0 && (!this.selectedCategoryId || !cats.some((c) => c.Id === this.selectedCategoryId))) {
       this.selectedCategoryId = cats[0]?.Id ?? null;
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {

@@ -41,8 +41,16 @@ export class LootPanel {
     this.ensureInitialData();
 
     if (!this.mounted) {
-      this.unsub = this.store.subscribe((kind) => {
+      this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'workspace') {
+          this.lastSavedTable.clear();
+          this.ensureInitialData();
+        }
         if (kind === 'loot' || kind === 'workspace') {
+          this.resyncSavedTables();
+          if (detail?.entityId && this.store.entities.lootTables.has(detail.entityId)) {
+            this.selectedTableId = detail.entityId;
+          }
           this.render();
         }
       });
@@ -62,6 +70,16 @@ export class LootPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  private resyncSavedTables(): void {
+    const liveKeys = new Set(this.store.entities.lootTables.keys());
+    for (const k of Array.from(this.lastSavedTable.keys())) {
+      if (!liveKeys.has(k)) this.lastSavedTable.delete(k);
+    }
+    for (const [id, tbl] of this.store.entities.lootTables) {
+      this.lastSavedTable.set(id, JSON.parse(JSON.stringify(tbl)) as LootTable);
+    }
   }
 
   ensureInitialData(): void {
@@ -90,10 +108,17 @@ export class LootPanel {
         this.lastSavedTable.set(id, JSON.parse(JSON.stringify(tbl)));
       }
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
-    this.ensureInitialData();
+    if (!this.selectedTableId || !this.store.entities.lootTables.has(this.selectedTableId)) {
+      this.selectedTableId = Array.from(this.store.entities.lootTables.keys())[0] ?? null;
+    }
+    const curTbl = this.selectedTableId ? this.store.entities.lootTables.get(this.selectedTableId) : null;
+    if (curTbl && this.selectedEntryIndex >= curTbl.length) {
+      this.selectedEntryIndex = Math.max(0, curTbl.length - 1);
+    }
     const tablesMap = this.store.entities.lootTables;
     const allTableIds = Array.from(tablesMap.keys());
     const query = this.searchQuery.trim().toLowerCase();
@@ -445,7 +470,9 @@ export class LootPanel {
       btn.addEventListener('click', () => {
         const id = btn.dataset.id;
         if (id && this.store.entities.lootTables.has(id)) {
+          const oldTable = JSON.parse(JSON.stringify(this.store.entities.lootTables.get(id)!)) as LootTable;
           this.store.entities.lootTables.delete(id);
+          this.lastSavedTable.delete(id);
           const remaining = Array.from(this.store.entities.lootTables.keys());
           this.selectedTableId = remaining[0] ?? null;
           this.selectedEntryIndex = 0;
@@ -455,12 +482,9 @@ export class LootPanel {
             entityId: id,
             filePath,
             description: `Delete Loot Table ${id}`,
-            before: [],
+            before: oldTable,
             after: null,
           });
-          this.store.markDirty(filePath, 'loot');
-          this.store.notify('loot', { entityId: id, filePath, action: 'delete' });
-          this.render();
         }
       });
     });
@@ -476,33 +500,26 @@ export class LootPanel {
       if (newId && newId !== this.selectedTableId && !this.store.entities.lootTables.has(newId)) {
         const oldId = this.selectedTableId!;
         const table = this.store.entities.lootTables.get(oldId)!;
+        const beforeSnap = JSON.parse(JSON.stringify(table)) as LootTable;
+        const afterSnap = JSON.parse(JSON.stringify(table)) as LootTable;
         this.store.entities.lootTables.delete(oldId);
         this.store.entities.lootTables.set(newId, table);
+        this.lastSavedTable.delete(oldId);
+        this.lastSavedTable.set(newId, JSON.parse(JSON.stringify(table)) as LootTable);
         this.selectedTableId = newId;
 
-        // Push delete on old, update on new
         const oldPath = `Generation/Loot/${oldId}.json`;
         const newPath = `Generation/Loot/${newId}.json`;
         this.store.pushEntityChange({
           kind: 'loot',
-          entityId: oldId,
-          filePath: oldPath,
-          description: `Rename Loot Table ${oldId} to ${newId}`,
-          before: table,
-          after: null,
-        });
-        this.store.pushEntityChange({
-          kind: 'loot',
           entityId: newId,
+          previousEntityId: oldId,
           filePath: newPath,
-          description: `Create Renamed Table ${newId}`,
-          before: null,
-          after: table,
+          previousFilePath: oldPath,
+          description: `Rename Loot Table ${oldId} to ${newId}`,
+          before: beforeSnap,
+          after: afterSnap,
         });
-        this.store.markDirty(oldPath, 'loot');
-        this.store.markDirty(newPath, 'loot');
-        this.store.notify('loot', { entityId: newId, filePath: newPath, action: 'update' });
-        this.render();
       }
     };
     renameBtn?.addEventListener('click', handleRename);
@@ -741,8 +758,6 @@ export class LootPanel {
       before,
       after,
     });
-    this.store.markDirty(filePath, 'loot');
-    this.store.notify('loot', { entityId: tableId, filePath, action: 'update' });
   }
 
   private openRawJson(): void {

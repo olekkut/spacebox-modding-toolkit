@@ -102,6 +102,7 @@ export class PlayerPanel {
         },
       ];
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
@@ -702,6 +703,7 @@ export class PlayerPanel {
     // New Mode
     const newBtn = this.container.querySelector('#pl-new-mode-btn') as HTMLElement | null;
     newBtn?.addEventListener('click', () => {
+      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
       let nextId = 3;
       while (modes.some((m) => m.Id === nextId)) {
         nextId++;
@@ -717,7 +719,7 @@ export class PlayerPanel {
       };
       modes.push(newMode);
       this.selectedModeIndex = modes.length - 1;
-      this.saveModeChanges('Create new game mode');
+      this.saveGameModesListChanges(`Create new game mode ${newMode.Key}`, beforeModes, `GameModes/${newMode.Key}.json`);
       this.render();
     });
 
@@ -725,6 +727,7 @@ export class PlayerPanel {
     const dupBtn = this.container.querySelector('#pl-dup-mode-btn') as HTMLElement | null;
     dupBtn?.addEventListener('click', () => {
       if (!currentMode) return;
+      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
       let nextId = Math.max(3, currentMode.Id + 1);
       while (modes.some((m) => m.Id === nextId)) {
         nextId++;
@@ -735,7 +738,7 @@ export class PlayerPanel {
       cloned.Name = `${currentMode.Name} (Copy)`;
       modes.push(cloned);
       this.selectedModeIndex = modes.length - 1;
-      this.saveModeChanges(`Duplicate game mode ${currentMode.Key}`);
+      this.saveGameModesListChanges(`Duplicate game mode ${currentMode.Key}`, beforeModes, `GameModes/${cloned.Key}.json`);
       this.render();
     });
 
@@ -743,9 +746,11 @@ export class PlayerPanel {
     const delBtn = this.container.querySelector('#pl-del-mode-btn') as HTMLElement | null;
     delBtn?.addEventListener('click', () => {
       if (!currentMode || currentMode.Id <= 2) return;
+      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
+      const oldKey = currentMode.Key;
       modes.splice(this.selectedModeIndex, 1);
       this.selectedModeIndex = Math.max(0, this.selectedModeIndex - 1);
-      this.saveModeChanges(`Delete game mode ${currentMode.Key}`);
+      this.saveGameModesListChanges(`Delete game mode ${oldKey}`, beforeModes, `GameModes/${oldKey}.json`);
       this.render();
     });
 
@@ -761,9 +766,11 @@ export class PlayerPanel {
     const keyInput = this.container.querySelector('#pl-mode-key') as HTMLInputElement | null;
     keyInput?.addEventListener('change', () => {
       const v = keyInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-      if (v) {
+      if (v && v !== currentMode.Key) {
+        const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
         currentMode.Key = v;
-        this.saveModeChanges('Update mode Key');
+        this.saveGameModesListChanges('Update mode Key', beforeModes, `GameModes/${v}.json`);
+        this.render();
       }
     });
 
@@ -835,8 +842,6 @@ export class PlayerPanel {
       before: JSON.parse(JSON.stringify(player)),
       after: JSON.parse(JSON.stringify(player)),
     });
-    this.store.markDirty('Player/spawn_parameters.json', 'player');
-    this.store.notify('player');
   }
 
   private saveModeChanges(description: string): void {
@@ -850,8 +855,17 @@ export class PlayerPanel {
       before: JSON.parse(JSON.stringify(mode)),
       after: JSON.parse(JSON.stringify(mode)),
     });
-    this.store.markDirty(`GameModes/${mode.Key}.json`, 'player');
-    this.store.notify('player');
+  }
+
+  private saveGameModesListChanges(description: string, beforeModes: GameMode[], filePath: string): void {
+    this.store.pushEntityChange({
+      kind: 'player',
+      entityId: 'game_modes',
+      filePath,
+      description,
+      before: beforeModes,
+      after: JSON.parse(JSON.stringify(this.store.entities.gameModes)) as GameMode[],
+    });
   }
 
   private esc(s: string): string {

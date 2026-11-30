@@ -120,7 +120,9 @@ export interface WorkspaceSnapshot {
 export interface EntityHistoryEntry<T = unknown> {
   kind: StudioChangeKind;
   entityId: string;
+  previousEntityId?: string;
   filePath: string;
+  previousFilePath?: string;
   description: string;
   before: T;
   after: T;
@@ -759,6 +761,19 @@ export class StudioStore {
     return h;
   }
 
+  /** Updates a block's ID while migrating its per-block 3D Studio undo/redo stack to the new key. */
+  renameProjectBlockId(project: StudioProject, nextId: string): void {
+    const prevId = project.meta.blockId;
+    project.meta.blockId = nextId;
+    if (prevId !== nextId && this.undoMap.has(prevId)) {
+      const hist = this.undoMap.get(prevId)!;
+      this.undoMap.delete(prevId);
+      if (!this.undoMap.has(nextId)) {
+        this.undoMap.set(nextId, hist);
+      }
+    }
+  }
+
   /**
    * 3D Design history of the active block for the History panel: past steps (oldest first; block list changes come
    * before the block's own edits, matching the order `undo('studio')` walks them) and how many redo steps exist.
@@ -807,12 +822,21 @@ export class StudioStore {
    */
   private entityBaseline = new Map<string, string>();
 
-  private captureEntityBaselines(): void {
+  private populateBaselines(overwrite: boolean): void {
     const b = this.entityBaseline;
-    b.clear();
-    const put = (kind: string, id: string, v: unknown) => b.set(`${kind}:${id}`, JSON.stringify(v ?? null));
+    if (overwrite) b.clear();
+    const put = (kind: string, id: string, v: unknown) => {
+      const key = `${kind}:${id}`;
+      if (overwrite || !b.has(key)) b.set(key, JSON.stringify(v ?? null));
+    };
     const e = this.entities;
+    if (e.player) put('player', 'spawn_parameters', e.player);
+    if (e.gameModes && e.gameModes.length > 0) {
+      put('player', 'game_modes', e.gameModes);
+      for (const m of e.gameModes) put('player', `mode_${m.Key}`, m);
+    }
     for (const [id, v] of e.items) put('item', id, v);
+    if (e.itemOrder.length > 0 || e.items.size > 0) put('item', 'order', e.itemOrder);
     for (const [id, v] of e.projectiles) put('projectile', id, v);
     for (const [id, v] of e.blueprints) put('recipe', id, v);
     for (const [t, v] of e.machineRecipes) put('recipe', `machine:${t}`, v);
@@ -825,14 +849,35 @@ export class StudioStore {
     for (const [id, v] of e.biomes) put('generation', `biome:${id}`, v);
     if (e.generatorSettings) put('generation', 'generator', e.generatorSettings);
     for (const [id, v] of e.tutorials) put('tutorial', id, v);
+    if (e.packConfig) put('pack', 'config', e.packConfig);
+  }
+
+  private captureEntityBaselines(): void {
+    this.populateBaselines(true);
+  }
+
+  /** Seeds missing entity baselines after lazy panel default initialization without overwriting active baselines. */
+  seedMissingEntityBaselines(): void {
+    this.populateBaselines(false);
   }
 
   pushEntityChange<T>(entry: Omit<EntityHistoryEntry<T>, 'timestamp'>): void {
     const key = `${entry.kind}:${entry.entityId}`;
+    const beforeJson = JSON.stringify(entry.before ?? null);
     const afterJson = JSON.stringify(entry.after ?? null);
     const known = this.entityBaseline.get(key);
-    if (known !== undefined && JSON.stringify(entry.before ?? null) === afterJson && known !== afterJson) {
-      entry = { ...entry, before: JSON.parse(known) as T };
+    if (beforeJson === afterJson && !entry.previousEntityId) {
+      if (known !== undefined && known !== afterJson) {
+        entry = { ...entry, before: JSON.parse(known) as T };
+      } else if (known === undefined && entry.after !== null && entry.after !== undefined) {
+        entry = { ...entry, before: null as unknown as T };
+      }
+    }
+    if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
+      this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, 'null');
+      if (entry.previousFilePath) {
+        this.dirtyFiles.add(entry.previousFilePath.replace(/\\/g, '/'));
+      }
     }
     this.entityBaseline.set(key, afterJson);
     const fullEntry: EntityHistoryEntry = {
@@ -887,64 +932,97 @@ export class StudioStore {
   }
 
   private applyEntitySnapshot(kind: StudioChangeKind, entityId: string, value: unknown): void {
+    const cloned = value === undefined || value === null ? null : (JSON.parse(JSON.stringify(value)) as unknown);
     switch (kind) {
       case 'item':
-        if (value === undefined || value === null) this.entities.items.delete(entityId);
-        else this.entities.items.set(entityId, value as ItemJSON);
+        if (entityId === 'order') {
+          this.entities.itemOrder = Array.isArray(cloned) ? (cloned as string[]) : [];
+        } else if (cloned === null) {
+          this.entities.items.delete(entityId);
+          const idx = this.entities.itemOrder.indexOf(entityId);
+          if (idx >= 0) this.entities.itemOrder.splice(idx, 1);
+        } else {
+          this.entities.items.set(entityId, cloned as ItemJSON);
+          if (!this.entities.itemOrder.includes(entityId)) {
+            this.entities.itemOrder.push(entityId);
+          }
+        }
         break;
       case 'projectile':
-        if (value === undefined || value === null) this.entities.projectiles.delete(entityId);
-        else this.entities.projectiles.set(entityId, value as ProjectileJSON);
+        if (cloned === null) this.entities.projectiles.delete(entityId);
+        else this.entities.projectiles.set(entityId, cloned as ProjectileJSON);
         break;
       case 'recipe':
         if (entityId === 'categories') {
-          this.entities.categories = (value as CraftingCategories) ?? null;
+          this.entities.categories = (cloned as CraftingCategories) ?? null;
         } else if (entityId.startsWith('machine:')) {
           const type = entityId.slice('machine:'.length);
-          if (value === undefined || value === null) this.entities.machineRecipes.delete(type);
-          else this.entities.machineRecipes.set(type, value as MachineRecipeCatalog);
+          if (cloned === null) this.entities.machineRecipes.delete(type);
+          else this.entities.machineRecipes.set(type, cloned as MachineRecipeCatalog);
         } else {
-          if (value === undefined || value === null) this.entities.blueprints.delete(entityId);
-          else this.entities.blueprints.set(entityId, value as BlueprintJSON);
+          if (cloned === null) this.entities.blueprints.delete(entityId);
+          else this.entities.blueprints.set(entityId, cloned as BlueprintJSON);
         }
         break;
       case 'disassembly':
-        if (entityId === 'config') this.entities.disassemblyConfig = value as DisassemblyConfig;
-        else if (value === undefined || value === null) this.entities.disassemblyItems.delete(entityId);
-        else this.entities.disassemblyItems.set(entityId, value as DisassemblyItemJSON);
+        if (entityId === 'config') {
+          this.entities.disassemblyConfig = cloned as DisassemblyConfig | null;
+          this.entities.disassemblyItems.clear();
+          for (const item of this.entities.disassemblyConfig?.Items ?? []) {
+            if (item && item.Item) this.entities.disassemblyItems.set(item.Item, item);
+          }
+        } else if (cloned === null) {
+          this.entities.disassemblyItems.delete(entityId);
+        } else {
+          this.entities.disassemblyItems.set(entityId, cloned as DisassemblyItemJSON);
+        }
         break;
       case 'loot':
-        if (value === undefined || value === null) this.entities.lootTables.delete(entityId);
-        else this.entities.lootTables.set(entityId, value as LootTable);
+        if (cloned === null) this.entities.lootTables.delete(entityId);
+        else this.entities.lootTables.set(entityId, cloned as LootTable);
         break;
       case 'mob':
-        if (value === undefined || value === null) this.entities.mobs.delete(entityId);
-        else this.entities.mobs.set(entityId, value as MobJSON);
+        if (cloned === null) this.entities.mobs.delete(entityId);
+        else this.entities.mobs.set(entityId, cloned as MobJSON);
         break;
       case 'generation':
-        if (entityId === 'generator') this.entities.generatorSettings = value as GeneratorSettings;
+        if (entityId === 'generator') this.entities.generatorSettings = cloned as GeneratorSettings | null;
         else if (entityId.startsWith('biome:')) {
           const id = entityId.slice(6);
-          if (value === undefined || value === null) this.entities.biomes.delete(id);
-          else this.entities.biomes.set(id, value as BiomeConfig);
+          if (cloned === null) this.entities.biomes.delete(id);
+          else this.entities.biomes.set(id, cloned as BiomeConfig);
         } else {
-          if (value === undefined || value === null) this.entities.asteroids.delete(entityId);
-          else this.entities.asteroids.set(entityId, value as AsteroidConfig);
+          if (cloned === null) this.entities.asteroids.delete(entityId);
+          else this.entities.asteroids.set(entityId, cloned as AsteroidConfig);
         }
         break;
       case 'tutorial':
-        if (value === undefined || value === null) this.entities.tutorials.delete(entityId);
-        else this.entities.tutorials.set(entityId, value as TutorialJSON);
+        if (cloned === null) this.entities.tutorials.delete(entityId);
+        else this.entities.tutorials.set(entityId, cloned as TutorialJSON);
         break;
       case 'player':
-        this.entities.player = value as PlayerSpawnParameters;
+        if (entityId === 'game_modes') {
+          this.entities.gameModes = Array.isArray(cloned) ? (cloned as GameMode[]) : [];
+        } else if (entityId.startsWith('mode_')) {
+          const modeKey = entityId.slice('mode_'.length);
+          const idx = this.entities.gameModes.findIndex((m) => m.Key === modeKey);
+          if (cloned === null) {
+            if (idx >= 0) this.entities.gameModes.splice(idx, 1);
+          } else {
+            const modeVal = cloned as GameMode;
+            if (idx >= 0) this.entities.gameModes[idx] = modeVal;
+            else this.entities.gameModes.push(modeVal);
+          }
+        } else {
+          this.entities.player = cloned as PlayerSpawnParameters | null;
+        }
         break;
       case 'pack':
-        this.entities.packConfig = value as PackConfig;
+        this.entities.packConfig = cloned as PackConfig | null;
         break;
       case 'meta':
-        if (value && typeof value === 'object') {
-          const m = value as Record<string, unknown>;
+        if (cloned && typeof cloned === 'object') {
+          const m = cloned as Record<string, unknown>;
           if (m.Version) this.workspace.version = String(m.Version);
           if (m.ModName) this.workspace.modName = String(m.ModName);
           if (m.Description) this.workspace.description = String(m.Description);
@@ -1000,12 +1078,25 @@ export class StudioStore {
     const entry = this.entityUndo.pop();
     if (!entry) return false;
     this.entityRedo.push(entry);
+    if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
+      this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, 'null');
+      this.applyEntitySnapshot(entry.kind, entry.entityId, null);
+      this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, JSON.stringify(entry.before ?? null));
+      this.applyEntitySnapshot(entry.kind, entry.previousEntityId, entry.before);
+      this.notify(entry.kind, {
+        entityId: entry.previousEntityId,
+        filePath: entry.previousFilePath ?? entry.filePath,
+        action: 'update',
+        payload: entry.before,
+      });
+      return true;
+    }
     this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, JSON.stringify(entry.before ?? null));
     this.applyEntitySnapshot(entry.kind, entry.entityId, entry.before);
     this.notify(entry.kind, {
-      entityId: entry.entityId,
+      entityId: entry.before == null ? undefined : entry.entityId,
       filePath: entry.filePath,
-      action: 'update',
+      action: entry.before == null ? 'delete' : 'update',
       payload: entry.before,
     });
     return true;
@@ -1015,12 +1106,25 @@ export class StudioStore {
     const entry = this.entityRedo.pop();
     if (!entry) return false;
     this.entityUndo.push(entry);
+    if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
+      this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, 'null');
+      this.applyEntitySnapshot(entry.kind, entry.previousEntityId, null);
+      this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, JSON.stringify(entry.after ?? null));
+      this.applyEntitySnapshot(entry.kind, entry.entityId, entry.after);
+      this.notify(entry.kind, {
+        entityId: entry.entityId,
+        filePath: entry.filePath,
+        action: 'update',
+        payload: entry.after,
+      });
+      return true;
+    }
     this.entityBaseline.set(`${entry.kind}:${entry.entityId}`, JSON.stringify(entry.after ?? null));
     this.applyEntitySnapshot(entry.kind, entry.entityId, entry.after);
     this.notify(entry.kind, {
-      entityId: entry.entityId,
+      entityId: entry.after == null ? undefined : entry.entityId,
       filePath: entry.filePath,
-      action: 'update',
+      action: entry.after == null ? 'delete' : 'update',
       payload: entry.after,
     });
     return true;
@@ -1117,6 +1221,8 @@ export class StudioStore {
     this.undoMap.clear();
     this.wsUndo = [];
     this.wsRedo = [];
+    this.entityUndo = [];
+    this.entityRedo = [];
     this.activeBlockIndex = 0;
     this.selectedPartId = this.workspace.projects[0]?.elements[0]?.id ?? null;
     this.activeLayer = 'on';
@@ -1328,7 +1434,12 @@ export class StudioStore {
   /** Files the workspace would write (block JSON/PNG/OBJ, config, ...); built lazily and dropped on any change. */
   getGeneratedFiles(): Record<string, Uint8Array> {
     if (!this.generatedFilesCache) {
-      try { this.generatedFilesCache = buildWorkspaceFiles(this.workspace); } catch { this.generatedFilesCache = {}; }
+      try {
+        this.syncEntitiesToWorkspace();
+        this.generatedFilesCache = buildWorkspaceFiles(this.workspace);
+      } catch {
+        this.generatedFilesCache = {};
+      }
     }
     return this.generatedFilesCache;
   }
@@ -1618,6 +1729,7 @@ export class StudioStore {
     this.workspace.items = this.entities.items;
     this.workspace.itemOrder = this.entities.itemOrder;
     this.workspace.itemSprites = this.entities.itemSprites;
+    this.workspace.itemSpriteByItem = { ...this.entities.itemSpriteByItem };
     this.workspace.projectiles = this.entities.projectiles;
     this.workspace.mobs = this.entities.mobs;
     this.workspace.mobAssets = this.entities.mobAssets;
@@ -1635,8 +1747,18 @@ export class StudioStore {
     this.workspace.soundFiles = this.entities.soundFiles;
     this.workspace.blockTextures = this.entities.blockTextures;
     this.workspace.emissionTextures = this.entities.emissionTextures;
-    this.workspace.rawFiles = this.entities.rawFiles;
-    this.workspace.extraFiles = this.entities.rawFiles;
+    const mergedRaw = new Map(this.entities.rawFiles);
+    if (
+      this.entities.packConfig &&
+      (this.entities.packOverrides.size > 0 || this.dirtyFiles.has('pack.json') || mergedRaw.has('pack.json'))
+    ) {
+      mergedRaw.set('pack.json', new TextEncoder().encode(JSON.stringify(this.entities.packConfig, null, 2)));
+    }
+    for (const [relPath, bytes] of this.entities.packOverrides) {
+      mergedRaw.set(relPath, bytes);
+    }
+    this.workspace.rawFiles = mergedRaw;
+    this.workspace.extraFiles = mergedRaw;
   }
 
   async openFromFileList(list: FileList): Promise<string> {

@@ -40,6 +40,9 @@ export class MobsPanel {
 
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'workspace') {
+          this.ensureInitialData();
+        }
         if (kind === 'mob' || kind === 'workspace') {
           if (detail?.entityId) {
             this.selectedId = detail.entityId;
@@ -118,6 +121,7 @@ export class MobsPanel {
       this.store.entities.mobs.set('mineral_parasite', parasite);
       void this.store.hydrateInstallResources();
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
@@ -130,7 +134,6 @@ export class MobsPanel {
       this.rightSplitter = null;
     }
 
-    this.ensureInitialData();
     const mobKeys = Array.from(this.store.entities.mobs.keys());
     if (!this.selectedId || !this.store.entities.mobs.has(this.selectedId)) {
       this.selectedId = mobKeys[0] ?? null;
@@ -640,8 +643,15 @@ export class MobsPanel {
       };
       this.store.entities.mobs.set(id, newMob);
       this.selectedId = id;
-      this.saveMobChanges(`Create mob ${id}`);
-      this.render();
+      const filePath = `Mobs/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'mob',
+        entityId: id,
+        filePath,
+        description: `Create mob ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(newMob)) as MobJSON,
+      });
     });
 
     // Duplicate
@@ -660,8 +670,15 @@ export class MobsPanel {
       cloned.Name = `${original.Name} (Copy)`;
       this.store.entities.mobs.set(id, cloned);
       this.selectedId = id;
-      this.saveMobChanges(`Duplicate mob to ${id}`);
-      this.render();
+      const filePath = `Mobs/${id}.json`;
+      this.store.pushEntityChange({
+        kind: 'mob',
+        entityId: id,
+        filePath,
+        description: `Duplicate mob to ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(cloned)) as MobJSON,
+      });
     });
 
     // Delete
@@ -669,10 +686,20 @@ export class MobsPanel {
     delBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;
       const id = this.selectedId;
+      const deleted = this.store.entities.mobs.get(id);
+      if (!deleted) return;
+      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as MobJSON;
+      const filePath = `Mobs/${id}.json`;
       this.store.entities.mobs.delete(id);
       this.selectedId = Array.from(this.store.entities.mobs.keys())[0] ?? null;
-      this.saveMobChanges(`Delete mob ${id}`);
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'mob',
+        entityId: id,
+        filePath,
+        description: `Delete mob ${id}`,
+        before: beforeSnap,
+        after: null,
+      });
     });
 
     // Link Spacebox Resources folder (one-time IndexedDB cache) or load .obj / .png directly
@@ -1003,8 +1030,6 @@ export class MobsPanel {
       before: JSON.parse(JSON.stringify(m)),
       after: JSON.parse(JSON.stringify(m)),
     });
-    this.store.markDirty(filePath, 'mob');
-    this.store.notify('mob', { entityId: this.selectedId, filePath, action: 'update' });
   }
 
   private esc(s: string): string {

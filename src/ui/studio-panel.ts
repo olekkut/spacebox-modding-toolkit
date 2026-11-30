@@ -1819,7 +1819,7 @@ export class ModelStudioPanel {
         this.emitStoreChange('meta');
       });
     };
-    bindMeta('#st-blockid', (v) => { this.project.meta.blockId = v.trim(); });
+    bindMeta('#st-blockid', (v) => { this.store.renameProjectBlockId(this.project, v.trim()); });
     bindMeta('#st-name', (v) => { this.project.meta.name = v; });
     bindMeta('#st-desc', (v) => { this.project.meta.description = v; });
     this.q('#st-type').addEventListener('change', (e) => {

@@ -40,6 +40,11 @@ export class DisassemblyPanel {
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind) => {
         if (kind === 'disassembly' || kind === 'workspace' || kind === 'recipe') {
+          if (this.store.entities.disassemblyConfig) {
+            this.lastSavedConfig = JSON.parse(JSON.stringify(this.store.entities.disassemblyConfig));
+          } else {
+            this.lastSavedConfig = null;
+          }
           this.render();
         }
       });
@@ -108,6 +113,7 @@ export class DisassemblyPanel {
     if (!this.lastSavedConfig) {
       this.lastSavedConfig = JSON.parse(JSON.stringify(cfg));
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   render(): void {
@@ -692,8 +698,6 @@ export class DisassemblyPanel {
       before,
       after,
     });
-    this.store.markDirty(filePath, 'disassembly');
-    this.store.notify('disassembly', { entityId: 'config', filePath, action: 'update' });
   }
 
   private openRawJson(): void {
