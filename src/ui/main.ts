@@ -56,6 +56,7 @@ import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from './co
 import { bindQuickUndoButtons, runStoreHistory } from './components/quick-undo';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from './components/chunk-recovery';
 import { exportWikiPackZip } from './components/wiki-modal';
+import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -1528,6 +1529,9 @@ let shipsRightSplitter: Splitter | null = null;
       case 'file:load-gameset':
         $('in-gameset').click();
         break;
+      case 'file:load-default-online':
+        void loadDevGameSetSafe();
+        break;
       case 'file:open-structure':
         void switchWorkspace('ships').then(() => $('in-model').click());
         break;
@@ -1745,7 +1749,21 @@ let shipsRightSplitter: Splitter | null = null;
     if (import.meta.env.DEV) {
       try { dev = !!((await (await fetch('/__dev/info')).json()) as { gameset?: boolean }).gameset; } catch { dev = false; }
     }
-    if (dev) { try { await loadDevGameSet(); return; } catch { /* fall back to the folder picker */ } }
+    if (dev) {
+      try { await loadDevGameSet(); return; } catch { /* fall through to remote mirror */ }
+    }
+    try {
+      const res = await fetchRemoteDefaultGameSet({ onStatus: status });
+      await setGameSet(res.src);
+      rememberRecent(`Spacebox Default (${res.version})`, 'load-dev-gameset');
+      void switchWorkspace('mod', { modSection: 'overview' });
+      status(
+        `Spacebox ${res.version} Default GameSet loaded (${studioStore.workspace.projects.length} blocks, ${studioStore.entities.items.size} items${res.fromCache ? ', cached' : ''})`,
+      );
+      return;
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
     triggerMenuAction('file:load-gameset');
   };
   const welcome = new WelcomeModal(
@@ -1757,7 +1775,7 @@ let shipsRightSplitter: Splitter | null = null;
         case 'load-mechworks': triggerMenuAction('file:demo-mechworks'); break;
         case 'open-studio': void switchWorkspace('studio'); break;
         case 'open-ships': void switchWorkspace('ships'); break;
-        case 'load-dev-gameset': void loadDevGameSet(); break;
+        case 'load-dev-gameset': void loadDevGameSetSafe(); break;
         case 'demo-ship': void switchWorkspace('ships').then(() => loadDemo()); break;
       }
     },

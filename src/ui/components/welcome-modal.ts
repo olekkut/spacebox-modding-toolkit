@@ -154,7 +154,7 @@ export class WelcomeModal {
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">New / Start</div>${LEFT.map(([a, l]) => btn(a, l)).join('')}</div>
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">Recent &amp; Quick Demos</div>
             ${recent.length ? recent.map((r) => btn(r.action, r.label)).join('') : '<div style="color:var(--dim,#8c8c96);margin-bottom:6px;">No recent files yet.</div>'}
-            ${dev ? btn('load-dev-gameset', 'Load Default GameSet (Dev Server)') : ''}
+            ${btn('load-dev-gameset', dev ? 'Load Default GameSet (Local Dev)' : 'Load Spacebox Default GameSet (Online)')}
             ${btn('demo-ship', 'Try Demo Ship (Starter Corvette Mk1)')}
           </div>
         </div>

@@ -13,6 +13,7 @@ export type MenuActionId =
   | 'file:demo-mechworks'
   | 'file:save-folder'
   | 'file:load-gameset'
+  | 'file:load-default-online'
   | 'file:open-structure'
   | 'file:import-model'
   | 'file:export-mod-zip'
@@ -69,6 +70,7 @@ export const STUDIO_MENUS: MenuGroupDef[] = [
       { id: 'file:open-folder', label: 'Open Folder (Mod / GameSet)...', shortcut: 'Ctrl+O' },
       { id: 'file:demo-mechworks', label: 'Load MechWorks Demo' },
       { id: 'file:save-folder', label: 'Save Folder (Direct Disk Write)', shortcut: 'Ctrl+S' },
+      { id: 'file:load-default-online', label: 'Load Default GameSet (Online)' },
       { id: 'file:load-gameset', label: 'Load Base GameSet Folder...' },
       { separator: true },
       { id: 'file:open-structure', label: 'Open Ship / Structure (.sbs/.litematic)...' },
