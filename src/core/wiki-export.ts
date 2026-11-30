@@ -1,12 +1,14 @@
 // Clean-room MediaWiki page & Special:Import XML generator for Spacebox Blocks, Items, and Mobs.
 // Pure TypeScript: zero DOM or Three.js imports.
 
-import type { StudioProject } from './model-studio';
+import { decode as decodePng, encode as encodePng } from 'fast-png';
+import { decodePngToRgba, type StudioProject } from './model-studio';
 import type { ItemJSON } from './items';
 import type { MobJSON } from './mobs';
 import type { BlueprintJSON, CraftingCategories, MachineRecipeCatalog } from './recipes';
 import type { LootTable } from './loot';
 import type { AsteroidConfig } from './generation';
+import { BUILTIN_WIKI_PRESETS, type WikiParserPreset } from './wiki-prefs';
 
 export interface WikiPageOutput {
   title: string;
@@ -28,6 +30,8 @@ export interface WikiEntityContext {
   categories?: CraftingCategories | null;
   lootTables: Map<string, LootTable>;
   asteroids: Map<string, AsteroidConfig>;
+  /** Optional parser preset from Preferences -> Add-ons (defaults to Spacebox Miraheze Wiki). */
+  preset?: WikiParserPreset;
 }
 
 interface DropRef {
@@ -59,9 +63,96 @@ interface CraftUseRef {
   outQty: number;
 }
 
+export const SPACEBOX_WIKI_BASE = 'https://spacebox.miraheze.org/wiki';
+
+export const SPACEBOX_WIKI_LINKS = {
+  mainPage: `${SPACEBOX_WIKI_BASE}/Main_Page`,
+  blocks: `${SPACEBOX_WIKI_BASE}/Blocks`,
+  mobs: `${SPACEBOX_WIKI_BASE}/Mobs`,
+  categoryBlocks: `${SPACEBOX_WIKI_BASE}/Category:Blocks`,
+  categoryItems: `${SPACEBOX_WIKI_BASE}/Category:Items`,
+  categoryMobs: `${SPACEBOX_WIKI_BASE}/Category:Mobs`,
+  templateBlockInfobox: `${SPACEBOX_WIKI_BASE}/Template:BlockInfobox`,
+  templateItemInfobox: `${SPACEBOX_WIKI_BASE}/Template:ItemInfobox`,
+  templateMobInfobox: `${SPACEBOX_WIKI_BASE}/Template:MobInfobox`,
+} as const;
+
+export const TEMPLATE_BLOCK_INFOBOX_XML = `<infobox theme="spacebox-block">
+  <title source="title">
+    <default>{{PAGENAME}}</default>
+  </title>
+
+  <image source="image">
+    <caption source="caption"/>
+  </image>
+
+  <group>
+    <header>Specifications</header>
+    <data source="Power">
+      <label>Power to Drill</label>
+      <format>{{{Power}}}</format>
+    </data>
+    <data source="Mass">
+      <label>Mass</label>
+      <format>{{{Mass}}} kg</format>
+    </data>
+    <data source="Health">
+      <label>Durability / HP</label>
+    </data>
+  </group>
+
+  <group collapse="open">
+    <header>Crafting &amp; Acquisition</header>
+    <data source="Recipe">
+      <label>Recipe</label>
+    </data>
+  </group>
+</infobox>
+`;
+
+export const TEMPLATE_ITEM_INFOBOX_XML = `<infobox theme="spacebox-item">
+  <title source="title">
+    <default>{{PAGENAME}}</default>
+  </title>
+  <image source="image">
+    <caption source="caption"/>
+  </image>
+  <group>
+    <header>Specifications</header>
+    <data source="Type"><label>Type</label></data>
+    <data source="Stack"><label>Max Stack</label></data>
+    <data source="Tier"><label>Tier</label></data>
+    <data source="Durability"><label>Durability</label></data>
+  </group>
+</infobox>
+`;
+
+export const TEMPLATE_MOB_INFOBOX_XML = `<infobox theme="spacebox-mob">
+  <title source="title">
+    <default>{{PAGENAME}}</default>
+  </title>
+  <image source="image">
+    <caption source="caption"/>
+  </image>
+  <group>
+    <header>Specifications</header>
+    <data source="Health"><label>Health</label></data>
+    <data source="Damage"><label>Damage</label></data>
+    <data source="Speed"><label>Speed</label></data>
+    <data source="Behaviour"><label>Behaviour</label></data>
+  </group>
+</infobox>
+`;
+
 /** Converts a display name to a safe MediaWiki URL/file slug. */
 export function wikiPageSlug(name: string): string {
   return name.trim().replace(/\s+/g, '_').replace(/[<>:"/\\|?*]/g, '_');
+}
+
+/** Builds a direct Spacebox Miraheze Wiki URL for an entry title (e.g. "Iron Ore" -> ".../wiki/Iron_Ore"). */
+export function wikiPageUrl(title: string, baseUrl = SPACEBOX_WIKI_BASE): string {
+  const slug = wikiPageSlug(title || 'Main_Page');
+  return `${baseUrl.replace(/\/+$/, '')}/${encodeURIComponent(slug).replace(/%3A/g, ':')}`;
 }
 
 /**
@@ -277,6 +368,7 @@ function blockCategoryLabel(project: StudioProject, catNames: Map<string, string
 }
 
 export function generateBlockWiki(ctx: WikiEntityContext, project: StudioProject): WikiPageOutput {
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const idx = buildLookupIndex(ctx);
   const m = project.meta;
   const raw = (m.rawBlockJson ?? {}) as Record<string, unknown>;
@@ -284,17 +376,25 @@ export function generateBlockWiki(ctx: WikiEntityContext, project: StudioProject
   const title = (m.name || bid).trim();
   const slug = wikiPageSlug(title);
   const imageFilename = wikiImageFilename(title);
+  const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
   const btype = String(m.rawType ?? m.type ?? 'block').toLowerCase();
   const power = m.powerToDrill ?? Number(raw.PowerToDrill ?? 0);
   const mass = m.mass ?? Number(raw.Mass ?? 1);
   const dur = m.durability ?? (typeof raw.Durability === 'number' ? raw.Durability : undefined);
   const catLbl = blockCategoryLabel(project, idx.catNames);
 
+  const bpForInfobox = idx.craftByProduct.get(bid);
+  const recipeInline = preset.includeRecipeInInfobox && bpForInfobox && bpForInfobox.Ingredients.length > 0
+    ? bpForInfobox.Ingredients.map((ing) => `${ing.Quantity || 1}x [[${displayName(idx.idToName, ing.Item)}]]`).join('<br/>')
+    : '';
+
   const lines: string[] = [
-    '{{BlockInfobox',
-    `| image = ${imageFilename}`,
+    `{{${preset.blockTemplate || 'BlockInfobox'}`,
+    `| image = ${imageValue}`,
     `| Mass = ${mass}`,
     `| Power = ${power}`,
+    ...(dur !== undefined ? [`| Health = ${dur}`] : []),
+    ...(recipeInline ? [`| Recipe = ${recipeInline}`] : []),
     '}}',
     '',
   ];
@@ -337,116 +437,124 @@ export function generateBlockWiki(ctx: WikiEntityContext, project: StudioProject
   const exp = (m.explosive ?? raw.Explosive) as Record<string, unknown> | undefined;
   if (exp?.Radius !== undefined) specs.push(`* '''Blast radius:''' ${exp.Radius} blocks`);
   if (exp?.Damage !== undefined) specs.push(`* '''Blast damage:''' ${exp.Damage}`);
-  if (specs.length > 0) {
+  if (preset.includeSpecs && specs.length > 0) {
     lines.push('== Specifications ==', ...specs, '');
   }
 
   // Obtaining
-  lines.push('== Obtaining ==', '=== Breaking ===');
-  lines.push(`${title} can be obtained by mining it with ${drillRequirementPhrase(power, idx.tierMinDrill)}.`, '');
+  if (preset.includeObtaining) {
+    lines.push('== Obtaining ==', '=== Breaking ===');
+    lines.push(`${title} can be obtained by mining it with ${drillRequirementPhrase(power, idx.tierMinDrill)}.`, '');
 
-  if (spawns.length > 0) {
-    lines.push('=== Natural Generation ===');
-    for (const s of spawns) lines.push(`* Found in '''${s.asteroid}''' (${s.kind}).`);
-    lines.push('');
-  }
+    if (spawns.length > 0) {
+      lines.push('=== Natural Generation ===');
+      for (const s of spawns) lines.push(`* Found in '''${s.asteroid}''' (${s.kind}).`);
+      lines.push('');
+    }
 
-  const allDrops = idx.dropsByItem.get(bid) ?? [];
-  const mobDrops = allDrops.filter((d) => d.kind === 'mob');
-  const chestDrops = allDrops.filter((d) => d.kind === 'chest');
-  if (mobDrops.length > 0) {
-    lines.push('=== Mob Drops ===');
-    for (const d of mobDrops) {
-      const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
-      lines.push(`* A '''${d.sourceLabel}''' has a ${d.probability}% chance to drop ${cnt} ${title} on death.`);
+    if (preset.includeMobDrops) {
+      const allDrops = idx.dropsByItem.get(bid) ?? [];
+      const mobDrops = allDrops.filter((d) => d.kind === 'mob');
+      const chestDrops = allDrops.filter((d) => d.kind === 'chest');
+      if (mobDrops.length > 0) {
+        lines.push('=== Mob Drops ===');
+        for (const d of mobDrops) {
+          const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
+          lines.push(`* A '''${d.sourceLabel}''' has a ${d.probability}% chance to drop ${cnt} ${title} on death.`);
+        }
+        lines.push('');
+      }
+      if (chestDrops.length > 0) {
+        lines.push('=== Loot Chests ===');
+        for (const d of chestDrops) {
+          const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
+          lines.push(`* '''${d.sourceLabel}''': ${d.probability}% chance (${cnt}).`);
+        }
+        lines.push('');
+      }
     }
-    lines.push('');
-  }
-  if (chestDrops.length > 0) {
-    lines.push('=== Loot Chests ===');
-    for (const d of chestDrops) {
-      const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
-      lines.push(`* '''${d.sourceLabel}''': ${d.probability}% chance (${cnt}).`);
-    }
-    lines.push('');
-  }
 
-  const bp = idx.craftByProduct.get(bid);
-  if (bp && bp.Ingredients.length > 0) {
-    lines.push('=== Crafting ===');
-    lines.push(`Produces '''${bp.Product.Quantity || 1}x ${title}''' from:`);
-    for (const ing of bp.Ingredients) {
-      lines.push(`* ${ing.Quantity || 1}x [[${displayName(idx.idToName, ing.Item)}]]`);
+    const bp = idx.craftByProduct.get(bid);
+    if (bp && bp.Ingredients.length > 0) {
+      lines.push('=== Crafting ===');
+      lines.push(`Produces '''${bp.Product.Quantity || 1}x ${title}''' from:`);
+      for (const ing of bp.Ingredients) {
+        lines.push(`* ${ing.Quantity || 1}x [[${displayName(idx.idToName, ing.Item)}]]`);
+      }
+      lines.push('');
     }
-    lines.push('');
   }
 
   // Usage
-  lines.push('== Usage ==');
-  let hasUsage = false;
-  const fUses = idx.machineUses.get('furnace')?.get(bid) ?? [];
-  if (fUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Smelting (Furnace) ===');
-    for (const u of fUses) {
-      lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+  if (preset.includeUsage) {
+    lines.push('== Usage ==');
+    let hasUsage = false;
+    const fUses = idx.machineUses.get('furnace')?.get(bid) ?? [];
+    if (fUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Smelting (Furnace) ===');
+      for (const u of fUses) {
+        lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const cUses = idx.machineUses.get('crusher')?.get(bid) ?? [];
-  if (cUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Crushing (Crusher) ===');
-    for (const u of cUses) {
-      lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+    const cUses = idx.machineUses.get('crusher')?.get(bid) ?? [];
+    if (cUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Crushing (Crusher) ===');
+      for (const u of cUses) {
+        lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const craftUses = idx.usedInCrafts.get(bid) ?? [];
-  if (craftUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Crafting Ingredient ===');
-    const seen = new Set<string>();
-    for (const u of craftUses) {
-      if (seen.has(u.productId)) continue;
-      seen.add(u.productId);
-      lines.push(`* Used to craft [[${displayName(idx.idToName, u.productId)}]] (${u.inQty}x required)`);
+    const craftUses = idx.usedInCrafts.get(bid) ?? [];
+    if (craftUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Crafting Ingredient ===');
+      const seen = new Set<string>();
+      for (const u of craftUses) {
+        if (seen.has(u.productId)) continue;
+        seen.add(u.productId);
+        lines.push(`* Used to craft [[${displayName(idx.idToName, u.productId)}]] (${u.inQty}x required)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  if (!hasUsage) {
-    const fallback = btype === 'storage'
-      ? `${title} is placed on ships or stations to store items.`
-      : btype === 'generator'
-      ? `${title} supplies electrical power to connected ship or station systems.`
-      : btype === 'thruster'
-      ? `${title} provides propulsion for player-built ships.`
-      : btype === 'cannon'
-      ? `${title} mounts on ships or stations for combat defense and offense.`
-      : btype === 'door'
-      ? `${title} provides an opening hatch or airlock barrier for ships and bases.`
-      : `${title} is used in ship and station construction.`;
-    lines.push(fallback, '');
+    if (!hasUsage) {
+      const fallback = btype === 'storage'
+        ? `${title} is placed on ships or stations to store items.`
+        : btype === 'generator'
+        ? `${title} supplies electrical power to connected ship or station systems.`
+        : btype === 'thruster'
+        ? `${title} provides propulsion for player-built ships.`
+        : btype === 'cannon'
+        ? `${title} mounts on ships or stations for combat defense and offense.`
+        : btype === 'door'
+        ? `${title} provides an opening hatch or airlock barrier for ships and bases.`
+        : `${title} is used in ship and station construction.`;
+      lines.push(fallback, '');
+    }
   }
 
-  lines.push('[[Category:Blocks]]');
+  lines.push(`[[Category:${preset.blockCategory || 'Blocks'}]]`);
   return { title, slug, filename: `${slug}.wikitext`, imageFilename, wikitext: `${lines.join('\n').trim()}\n` };
 }
 
 export function generateItemWiki(ctx: WikiEntityContext, itemId: string, item: ItemJSON): WikiPageOutput {
   const idx = buildLookupIndex(ctx);
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const rec = item as unknown as Record<string, unknown>;
   const title = String(rec.Name ?? itemId).trim();
   const slug = wikiPageSlug(title);
   const imageFilename = wikiImageFilename(title);
+  const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
   const itype = String(rec.Type ?? 'item');
   const maxStack = rec.MaxStack ?? 64;
   const cat = String(rec.Category ?? '').toLowerCase();
   const catLbl = idx.catNames.get(cat) ?? (cat || itype);
 
   const lines: string[] = [
-    '{{ItemInfobox',
-    `| image = ${imageFilename}`,
+    `{{${preset.itemTemplate || 'ItemInfobox'}`,
+    `| image = ${imageValue}`,
     `| Type = ${itype}`,
     `| Stack = ${maxStack}`,
     ...(typeof rec.Tier === 'number' ? [`| Tier = ${rec.Tier}`] : []),
@@ -470,100 +578,113 @@ export function generateItemWiki(ctx: WikiEntityContext, itemId: string, item: I
   if (typeof rec.HealAmount === 'number') specs.push(`* '''Restores health:''' ${rec.HealAmount}`);
   if (typeof rec.OxygenAmount === 'number') specs.push(`* '''Restores oxygen:''' ${rec.OxygenAmount}`);
   if (typeof rec.Durability === 'number') specs.push(`* '''Durability:''' ${rec.Durability}`);
-  if (specs.length > 0) lines.push('== Specifications ==', ...specs, '');
+  if (preset.includeSpecs && specs.length > 0) lines.push('== Specifications ==', ...specs, '');
 
   // Obtaining
-  lines.push('== Obtaining ==');
-  let hasObtain = false;
-  const bp = idx.craftByProduct.get(itemId);
-  if (bp && bp.Ingredients.length > 0) {
-    hasObtain = true;
-    lines.push('=== Crafting ===');
-    lines.push(`Produces '''${bp.Product.Quantity || 1}x ${title}''' from:`);
-    for (const ing of bp.Ingredients) {
-      lines.push(`* ${ing.Quantity || 1}x [[${displayName(idx.idToName, ing.Item)}]]`);
+  if (preset.includeObtaining) {
+    lines.push('== Obtaining ==');
+    let hasObtain = false;
+    const bp = idx.craftByProduct.get(itemId);
+    if (bp && bp.Ingredients.length > 0) {
+      hasObtain = true;
+      lines.push('=== Crafting ===');
+      lines.push(`Produces '''${bp.Product.Quantity || 1}x ${title}''' from:`);
+      for (const ing of bp.Ingredients) {
+        lines.push(`* ${ing.Quantity || 1}x [[${displayName(idx.idToName, ing.Item)}]]`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const mSources = idx.machineSources.get(itemId) ?? [];
-  if (mSources.length > 0) {
-    hasObtain = true;
-    lines.push('=== Processing ===');
-    for (const s of mSources) {
-      const mLbl = s.machine.charAt(0).toUpperCase() + s.machine.slice(1);
-      lines.push(`* '''${mLbl}:''' ${s.inQty}x [[${displayName(idx.idToName, s.ingredientId)}]] -> ${s.outQty}x ${title} (${s.durationSec}s)`);
+    const mSources = idx.machineSources.get(itemId) ?? [];
+    if (mSources.length > 0) {
+      hasObtain = true;
+      lines.push('=== Processing ===');
+      for (const s of mSources) {
+        const mLbl = s.machine.charAt(0).toUpperCase() + s.machine.slice(1);
+        lines.push(`* '''${mLbl}:''' ${s.inQty}x [[${displayName(idx.idToName, s.ingredientId)}]] -> ${s.outQty}x ${title} (${s.durationSec}s)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const drops = idx.dropsByItem.get(itemId) ?? [];
-  if (drops.length > 0) {
-    hasObtain = true;
-    lines.push('=== Drops & Loot ===');
-    for (const d of drops) {
-      const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
-      lines.push(`* '''${d.sourceLabel}''': ${d.probability}% chance (${cnt}).`);
+    if (preset.includeMobDrops) {
+      const drops = idx.dropsByItem.get(itemId) ?? [];
+      if (drops.length > 0) {
+        hasObtain = true;
+        lines.push('=== Drops & Loot ===');
+        for (const d of drops) {
+          const cnt = d.minCount === d.maxCount ? `${d.minCount}` : `${d.minCount}-${d.maxCount}`;
+          lines.push(`* '''${d.sourceLabel}''': ${d.probability}% chance (${cnt}).`);
+        }
+        lines.push('');
+      }
     }
-    lines.push('');
-  }
-  if (!hasObtain) {
-    lines.push(`${title} is obtained through gameplay or custom mod loot tables.`, '');
+    if (!hasObtain) {
+      lines.push(`${title} is obtained through gameplay or custom mod loot tables.`, '');
+    }
   }
 
   // Usage
-  lines.push('== Usage ==');
-  let hasUsage = false;
-  const craftUses = idx.usedInCrafts.get(itemId) ?? [];
-  if (craftUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Crafting Ingredient ===');
-    const seen = new Set<string>();
-    for (const u of craftUses) {
-      if (seen.has(u.productId)) continue;
-      seen.add(u.productId);
-      lines.push(`* Used to craft [[${displayName(idx.idToName, u.productId)}]] (${u.inQty}x required)`);
+  if (preset.includeUsage) {
+    lines.push('== Usage ==');
+    let hasUsage = false;
+    const craftUses = idx.usedInCrafts.get(itemId) ?? [];
+    if (craftUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Crafting Ingredient ===');
+      const seen = new Set<string>();
+      for (const u of craftUses) {
+        if (seen.has(u.productId)) continue;
+        seen.add(u.productId);
+        lines.push(`* Used to craft [[${displayName(idx.idToName, u.productId)}]] (${u.inQty}x required)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const fUses = idx.machineUses.get('furnace')?.get(itemId) ?? [];
-  if (fUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Smelting (Furnace) ===');
-    for (const u of fUses) {
-      lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+    const fUses = idx.machineUses.get('furnace')?.get(itemId) ?? [];
+    if (fUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Smelting (Furnace) ===');
+      for (const u of fUses) {
+        lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  const cUses = idx.machineUses.get('crusher')?.get(itemId) ?? [];
-  if (cUses.length > 0) {
-    hasUsage = true;
-    lines.push('=== Crushing (Crusher) ===');
-    for (const u of cUses) {
-      lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+    const cUses = idx.machineUses.get('crusher')?.get(itemId) ?? [];
+    if (cUses.length > 0) {
+      hasUsage = true;
+      lines.push('=== Crushing (Crusher) ===');
+      for (const u of cUses) {
+        lines.push(`* ${u.inQty}x ${title} -> ${u.outQty}x [[${displayName(idx.idToName, u.productId)}]] (${u.durationSec}s)`);
+      }
+      lines.push('');
     }
-    lines.push('');
-  }
-  if (!hasUsage) {
-    lines.push(`${title} is equipped or used directly by the player.`, '');
+    if (!hasUsage) {
+      lines.push(`${title} is equipped or used directly by the player.`, '');
+    }
   }
 
-  lines.push('[[Category:Items]]');
+  lines.push(`[[Category:${preset.itemCategory || 'Items'}]]`);
   return { title, slug, filename: `${slug}.wikitext`, imageFilename, wikitext: `${lines.join('\n').trim()}\n` };
 }
 
 export function generateMobWiki(ctx: WikiEntityContext, mobId: string, mob: MobJSON): WikiPageOutput {
   const idx = buildLookupIndex(ctx);
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const rec = mob as unknown as Record<string, unknown>;
   const title = String(rec.Name ?? mobId).trim();
   const slug = wikiPageSlug(title);
   const imageFilename = wikiImageFilename(title);
-  const health = rec.MaxHealth ?? rec.Health ?? '-';
-  const damage = rec.Damage ?? rec.AttackDamage ?? '-';
-  const speed = rec.MoveSpeed ?? rec.Speed ?? '-';
+  const imageValue = preset.imageSyntax === 'file-thumb' ? `[[File:${imageFilename}|thumb]]` : imageFilename;
+  const health = rec.Health ?? rec.MaxHealth ?? '-';
+  const damage =
+    typeof rec.MinDamage === 'number' && typeof rec.MaxDamage === 'number'
+      ? rec.MinDamage === rec.MaxDamage
+        ? String(rec.MinDamage)
+        : `${rec.MinDamage}-${rec.MaxDamage}`
+      : (rec.Damage ?? rec.AttackDamage ?? '-');
+  const speed = rec.Speed ?? rec.MoveSpeed ?? '-';
   const behaviour = String(rec.Behaviour ?? 'parasite');
 
   const lines: string[] = [
-    '{{MobInfobox',
-    `| image = ${imageFilename}`,
+    `{{${preset.mobTemplate || 'MobInfobox'}`,
+    `| image = ${imageValue}`,
     `| Health = ${health}`,
     `| Damage = ${damage}`,
     `| Speed = ${speed}`,
@@ -585,7 +706,7 @@ export function generateMobWiki(ctx: WikiEntityContext, mobId: string, mob: MobJ
   if (rec.HearingRange !== undefined) specs.push(`* '''Hearing range:''' ${rec.HearingRange} blocks`);
   if (rec.AttackRange !== undefined) specs.push(`* '''Attack range:''' ${rec.AttackRange} blocks`);
   if (rec.AttackCooldown !== undefined) specs.push(`* '''Attack cooldown:''' ${rec.AttackCooldown}s`);
-  if (specs.length > 0) lines.push('== Behavior & Stats ==', ...specs, '');
+  if (preset.includeSpecs && specs.length > 0) lines.push('== Behavior & Stats ==', ...specs, '');
 
   if (spawns.length > 0) {
     lines.push('== Spawning ==');
@@ -603,28 +724,31 @@ export function generateMobWiki(ctx: WikiEntityContext, mobId: string, mob: MobJ
   }
 
   // Drops from matching loot table
-  const ltKey = Array.from(ctx.lootTables.keys()).find((k) => k.toLowerCase() === mobId.toLowerCase());
-  const lt = ltKey ? ctx.lootTables.get(ltKey) : undefined;
-  if (Array.isArray(lt) && lt.length > 0) {
-    lines.push('== Drops ==');
-    for (const ent of lt) {
-      const e = ent as unknown as Record<string, unknown>;
-      const id = String(e.ID ?? '');
-      if (!id) continue;
-      const mn = Number(e.MinCount ?? 1);
-      const mx = Number(e.MaxCount ?? mn);
-      const cnt = mn === mx ? `${mn}` : `${mn}-${mx}`;
-      lines.push(`* [[${displayName(idx.idToName, id)}]]: ${e.Probability ?? 0}% chance (${cnt}).`);
+  if (preset.includeMobDrops) {
+    const ltKey = Array.from(ctx.lootTables.keys()).find((k) => k.toLowerCase() === mobId.toLowerCase());
+    const lt = ltKey ? ctx.lootTables.get(ltKey) : undefined;
+    if (Array.isArray(lt) && lt.length > 0) {
+      lines.push('== Drops ==');
+      for (const ent of lt) {
+        const e = ent as unknown as Record<string, unknown>;
+        const id = String(e.ID ?? '');
+        if (!id) continue;
+        const mn = Number(e.MinCount ?? 1);
+        const mx = Number(e.MaxCount ?? mn);
+        const cnt = mn === mx ? `${mn}` : `${mn}-${mx}`;
+        lines.push(`* [[${displayName(idx.idToName, id)}]]: ${e.Probability ?? 0}% chance (${cnt}).`);
+      }
+      lines.push('');
     }
-    lines.push('');
   }
 
-  lines.push('[[Category:Mobs]]');
+  lines.push(`[[Category:${preset.mobCategory || 'Mobs'}]]`);
   return { title, slug, filename: `${slug}.wikitext`, imageFilename, wikitext: `${lines.join('\n').trim()}\n` };
 }
 
 export function generateBlocksIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
   const idx = buildLookupIndex(ctx);
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const grouped = new Map<string, StudioProject[]>();
   for (const p of ctx.blocks) {
     const cat = blockCategoryLabel(p, idx.catNames);
@@ -640,7 +764,7 @@ export function generateBlocksIndexWiki(ctx: WikiEntityContext): WikiPageOutput 
     'When placed, blocks snap to the three-dimensional grid of the nearest asteroid, ship, or structure. If there is no asteroid, ship, or structure within a certain distance of the newly placed block, a new ship will be created. When broken, blocks emit sounds and particles.',
     '',
     '== List of blocks ==',
-    '[[:Category:Blocks|Browse all blocks alphabetically]]',
+    `[[:Category:${preset.blockCategory || 'Blocks'}|Browse all blocks alphabetically]]`,
     '',
   ];
 
@@ -661,11 +785,12 @@ export function generateBlocksIndexWiki(ctx: WikiEntityContext): WikiPageOutput 
 }
 
 export function generateItemsIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const lines: string[] = [
     'Items are tools, weapons, equipment, crafting components, and consumables in Spacebox.',
     '',
     '== List of items ==',
-    '[[:Category:Items|Browse all items alphabetically]]',
+    `[[:Category:${preset.itemCategory || 'Items'}|Browse all items alphabetically]]`,
     '',
     '{| class="wikitable sortable"',
     '! Item !! Type !! Category !! Max Stack',
@@ -684,11 +809,12 @@ export function generateItemsIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
 }
 
 export function generateMobsIndexWiki(ctx: WikiEntityContext): WikiPageOutput {
+  const preset = ctx.preset ?? BUILTIN_WIKI_PRESETS[0]!;
   const lines: string[] = [
     'Mobs are creatures and entities encountered across asteroids and stations in Spacebox.',
     '',
     '== List of mobs ==',
-    '[[:Category:Mobs|Browse all mobs alphabetically]]',
+    `[[:Category:${preset.mobCategory || 'Mobs'}|Browse all mobs alphabetically]]`,
     '',
     '{| class="wikitable sortable"',
     '! Mob !! Behaviour !! Health !! Damage',
@@ -741,6 +867,57 @@ export function buildMediaWikiImportXml(
   return out.join('\n');
 }
 
+/**
+ * Upscales a pixel-art PNG by the largest integer multiplier that fits within `targetSize`
+ * using strict nearest-neighbor pixel replication (zero blurring or color blending).
+ * Returns original bytes unchanged if the image is already >= `targetSize` or cannot be decoded.
+ */
+export function upscalePixelPngNearest(pngBytes: Uint8Array, targetSize: number): Uint8Array {
+  if (!pngBytes || pngBytes.byteLength === 0 || targetSize <= 0) return pngBytes;
+  try {
+    const info = decodePng(pngBytes);
+    const srcW = info.width;
+    const srcH = info.height;
+    const maxDim = Math.max(srcW, srcH);
+    if (maxDim <= 0 || maxDim >= targetSize) return pngBytes;
+    const scale = Math.floor(targetSize / maxDim);
+    if (scale <= 1) return pngBytes;
+
+    const srcRgba = decodePngToRgba(pngBytes, srcW, srcH);
+    const outW = srcW * scale;
+    const outH = srcH * scale;
+    const outRgba = new Uint8Array(outW * outH * 4);
+
+    for (let sy = 0; sy < srcH; sy++) {
+      const rowBase = sy * srcW;
+      for (let sx = 0; sx < srcW; sx++) {
+        const si = (rowBase + sx) * 4;
+        const r = srcRgba[si]!;
+        const g = srcRgba[si + 1]!;
+        const b = srcRgba[si + 2]!;
+        const a = srcRgba[si + 3]!;
+        if (a === 0) continue;
+        const dyStart = sy * scale;
+        const dxStart = sx * scale;
+        for (let oy = 0; oy < scale; oy++) {
+          let di = ((dyStart + oy) * outW + dxStart) * 4;
+          for (let ox = 0; ox < scale; ox++) {
+            outRgba[di] = r;
+            outRgba[di + 1] = g;
+            outRgba[di + 2] = b;
+            outRgba[di + 3] = a;
+            di += 4;
+          }
+        }
+      }
+    }
+
+    return new Uint8Array(encodePng({ width: outW, height: outH, data: outRgba, channels: 4, depth: 8 }));
+  } catch {
+    return pngBytes;
+  }
+}
+
 /** Packages all Block, Item, and Mob wiki pages + overview indexes + Special:Import XML into a file map. */
 export function buildWikiExportFiles(ctx: WikiEntityContext): Record<string, Uint8Array> {
   const enc = new TextEncoder();
@@ -780,6 +957,10 @@ export function buildWikiExportFiles(ctx: WikiEntityContext): Record<string, Uin
     files[`mobs/${page.filename}`] = enc.encode(page.wikitext);
     xmlPages.push(page);
   }
+
+  files['templates/Template_BlockInfobox.wikitext'] = enc.encode(TEMPLATE_BLOCK_INFOBOX_XML);
+  files['templates/Template_ItemInfobox.wikitext'] = enc.encode(TEMPLATE_ITEM_INFOBOX_XML);
+  files['templates/Template_MobInfobox.wikitext'] = enc.encode(TEMPLATE_MOB_INFOBOX_XML);
 
   const xml = buildMediaWikiImportXml(xmlPages, {
     siteName: `${ctx.modName || ctx.modId} Wiki`,

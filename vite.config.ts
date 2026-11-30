@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -97,9 +98,28 @@ function nucleationWasm(): Plugin {
   };
 }
 
+function detectBuildChannel(): 'main' | 'dev' {
+  const raw =
+    process.env.VITE_APP_CHANNEL ||
+    process.env.CF_PAGES_BRANCH ||
+    process.env.GITHUB_REF_NAME ||
+    (() => {
+      try {
+        return execSync('git rev-parse --abbrev-ref HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      } catch {
+        return 'main';
+      }
+    })();
+  const norm = raw.trim().toLowerCase();
+  return norm === 'main' || norm === 'master' ? 'main' : 'dev';
+}
+
 // Set base to the repository name when publishing to GitHub Pages.
 export default defineConfig({
   base: './',
+  define: {
+    __APP_CHANNEL__: JSON.stringify(detectBuildChannel()),
+  },
   plugins: [devFiles(), nucleationWasm()],
   optimizeDeps: { include: ['three', 'fast-png', 'fflate'], exclude: ['nucleation'], rolldownOptions: {} },
   build: { target: 'esnext' },

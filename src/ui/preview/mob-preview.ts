@@ -49,6 +49,7 @@ export class MobPreview {
   // Hurt particles
   private hurtParticleGroup = new THREE.Group();
   private hurtFlashTimer = 0;
+  private floorGrid: THREE.GridHelper | null = null;
 
   private lastTime = 0;
   private animTimer = 0;
@@ -61,6 +62,7 @@ export class MobPreview {
 
     const grid = new THREE.GridHelper(12, 12, 0x383842, 0x222227);
     grid.position.y = 0;
+    this.floorGrid = grid;
     this.scene.add(grid);
 
     this.scene.add(this.rootGroup);
@@ -157,6 +159,70 @@ export class MobPreview {
     if (this.controls) {
       this.controls.target.set(0, 0.4 * scale, 0);
       this.controls.update();
+    }
+  }
+
+  /**
+   * Renders a clean 600x600 transparent isometric 3/4 PNG of the currently loaded mob for MediaWiki infoboxes.
+   * Restores background, helpers, camera, and viewport size immediately afterwards.
+   */
+  public renderWikiPng(size = 600): string | null {
+    if (!this.renderer) return null;
+    const r = this.renderer;
+    const prevBg = this.scene.background;
+    const prevGrid = this.floorGrid?.visible ?? true;
+    const prevRanges = this.rangesGroup.visible;
+    const prevRef = this.blockRefGroup.visible;
+    const prevParticles = this.hurtParticleGroup.visible;
+    const prevPos = this.camera.position.clone();
+    const prevQuat = this.camera.quaternion.clone();
+    const prevFov = this.camera.fov;
+    const prevAspect = this.camera.aspect;
+
+    try {
+      this.scene.background = null;
+      if (this.floorGrid) this.floorGrid.visible = false;
+      this.rangesGroup.visible = false;
+      this.blockRefGroup.visible = false;
+      this.hurtParticleGroup.visible = false;
+
+      // Frame the mob cleanly in an isometric 3/4 pose
+      this.rootGroup.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(this.rootGroup);
+      const center = box.isEmpty() ? new THREE.Vector3(0, 0.4, 0) : box.getCenter(new THREE.Vector3());
+      const sphere = box.isEmpty() ? new THREE.Sphere(center, 0.7) : box.getBoundingSphere(new THREE.Sphere());
+      const radius = Math.max(0.25, sphere.radius);
+
+      const fovDeg = 28;
+      this.camera.fov = fovDeg;
+      this.camera.aspect = 1;
+      this.camera.updateProjectionMatrix();
+
+      const isoDir = new THREE.Vector3(0.82, 0.56, 0.85).normalize();
+      const dist = (radius / Math.sin(THREE.MathUtils.degToRad(fovDeg * 0.5))) * 1.18;
+      this.camera.position.copy(center).addScaledVector(isoDir, dist);
+      this.camera.lookAt(center);
+
+      r.setClearColor(0x000000, 0);
+      r.setSize(size, size, false);
+      r.render(this.scene, this.camera);
+      return r.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    } finally {
+      this.scene.background = prevBg;
+      if (this.floorGrid) this.floorGrid.visible = prevGrid;
+      this.rangesGroup.visible = prevRanges;
+      this.blockRefGroup.visible = prevRef;
+      this.hurtParticleGroup.visible = prevParticles;
+      this.camera.position.copy(prevPos);
+      this.camera.quaternion.copy(prevQuat);
+      this.camera.fov = prevFov;
+      this.camera.aspect = prevAspect;
+      this.camera.updateProjectionMatrix();
+      r.setClearColor(0x141416, 1);
+      this.resize();
+      r.render(this.scene, this.camera);
     }
   }
 

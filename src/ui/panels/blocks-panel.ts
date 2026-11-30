@@ -17,12 +17,15 @@ import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../com
 import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
 import { validateBlockForVersion } from '../../schema/validator';
 import { openBlockWikiModal } from '../components/wiki-modal';
+import { wikiPageUrl } from '../../core/wiki-export';
+import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class BlocksPanel {
   private container: HTMLElement;
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubWiki: (() => void) | null = null;
   private selectedIndex = 0;
   private searchQuery = '';
   private isPreviewInactive = false;
@@ -48,6 +51,7 @@ export class BlocksPanel {
         this.render();
       }
     });
+    this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
   }
 
   private ensureInitialData(): void {
@@ -213,6 +217,11 @@ export class BlocksPanel {
         return id.includes(q) || nm.includes(q) || cat.includes(q);
       });
 
+    const wikiPrefs = loadWikiAddonPrefs();
+    const wikiActive = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod);
+    const showWikiLinks = wikiActive && wikiPrefs.showListLinks;
+    const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+
     this.container.innerHTML = `
       <div id="blk-layout-root" class="blocks-panel" style="display:grid;grid-template-columns:var(--blk-left, 230px) minmax(260px, 1fr) var(--blk-right, 340px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
         <!-- LEFT PANE: Catalog Outliner -->
@@ -244,19 +253,22 @@ export class BlocksPanel {
                 const isSel = idx === this.selectedIndex;
                 const thumbUrl = blockThumbCache.renderProjectThumb(p);
                 const typeTag = String(p.meta.type || 'solid').slice(0, 6);
+                const displayName = p.meta.name || p.meta.blockId;
+                const wikiHref = wikiPageUrl(displayName, wikiBase);
                 return `
-                  <button type="button" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
+                  <div role="button" tabindex="0" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
                     ${
                       thumbUrl
                         ? `<img src="${thumbUrl}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
                         : `<span style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
                     }
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
-                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.name || p.meta.blockId)}</span>
+                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(displayName)}</span>
                       <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.escapeHtml(p.meta.blockId)}</span>
                     </div>
                     <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${this.escapeHtml(typeTag)}</span>
-                  </button>
+                    ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.escapeHtml(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+                  </div>
                 `;
               })
               .join('')}
@@ -688,7 +700,8 @@ export class BlocksPanel {
 
     // Outliner rows click
     this.container.querySelectorAll<HTMLElement>('.blk-row-item').forEach((row) => {
-      row.addEventListener('click', () => {
+      row.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('a.dcc-wiki-link')) return;
         const idx = parseInt(row.dataset.idx || '0', 10);
         if (!Number.isNaN(idx)) {
           this.selectedIndex = idx;
@@ -1068,6 +1081,10 @@ export class BlocksPanel {
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
+    }
+    if (this.unsubWiki) {
+      this.unsubWiki();
+      this.unsubWiki = null;
     }
     if (this.blockPreview) {
       this.blockPreview.destroy();

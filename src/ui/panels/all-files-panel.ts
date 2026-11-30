@@ -11,6 +11,7 @@ import {
 } from '../../core/all-files';
 import { parseLooseJson } from '../../core/gameset';
 import { parseObjToStudioMesh } from '../../core/model-studio';
+import { highlightJsonHtml, highlightWikitextHtml } from '../../core/syntax-highlight';
 import { safeCreateRenderer, disposeThreeScene, createDefaultLights, disposeRenderer, trackPreview, untrackPreview } from '../preview/preview-utils';
 import { iconSvg, iconForExtension } from '../components/icons';
 import { Splitter } from '../components/splitter';
@@ -408,12 +409,19 @@ export class AllFilesPanel {
       `;
     }
 
+    const renderedCode =
+      fileType.extension === 'json'
+        ? highlightJsonHtml(text)
+        : fileType.extension === 'wikitext' || fileType.extension === 'wiki'
+        ? highlightWikitextHtml(text)
+        : this.escapeHtml(text);
+
     return `
       <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel);">
         <div class="dcc-subbar" style="justify-content:space-between;background:var(--panel2);">
           <span style="font-size:11px;color:var(--dim);">Structured File View (${bytes.byteLength} bytes)</span>
         </div>
-        <pre id="fil-structured-view" class="mono" style="margin:0;padding:8px 10px;font-size:11.5px;line-height:1.45;color:var(--text);overflow:auto;flex:1;background:#141417;">${this.escapeHtml(text)}</pre>
+        <pre id="fil-structured-view" class="mono" style="margin:0;padding:8px 10px;font-size:11.5px;line-height:1.45;color:var(--text);overflow:auto;flex:1;background:#0a0d13;">${renderedCode}</pre>
       </div>
     `;
   }

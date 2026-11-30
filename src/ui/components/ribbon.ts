@@ -66,6 +66,7 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
     ] },
     { name: 'Inspector', buttons: [
       b('rb-raw', 'Raw JSON', 'json', 'Show the raw JSON of the selected entry', { find: /^(\{\s*\}\s*)?(Raw )?JSON$/i }),
+      b('rb-wiki', 'Wiki', 'exportZip', 'Generate MediaWiki infobox source & 600px 3D PNG for the selected entry', { find: /^Wiki$/i }),
       b('rb-reset', 'Reset Default', 'reset', 'Reset the view or value to its default', { find: /^Reset( Default| view)?$/i }),
       b('rb-mesh', 'Edit 3D Mesh', 'mesh3d', 'Open the selected block in 3D Design', { find: /^Edit 3D Mesh$/i }),
     ] },
@@ -82,6 +83,7 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
     { name: 'Package', buttons: [
       b('rb-save', 'Save Folder', 'save', 'Write the mod folder to disk (Ctrl+S)', { action: 'file:save-folder' }),
       b('rb-zip', 'Export .zip', 'exportZip', 'Export the mod pack as a .zip', { action: 'file:export-mod-zip' }),
+      b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { action: 'tools:export-wiki-pack' }),
       b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { check: '#chk-sync-mod' }, '#chk-sync-mod'),
     ] },
     WINDOW_GROUP,

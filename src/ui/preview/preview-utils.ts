@@ -6,7 +6,7 @@ import { graphicsAntialias } from '../components/graphics-prefs';
  * Returns null if WebGL is unavailable (e.g. in headless Node.js/Vitest tests).
  */
 export function safeCreateRenderer(
-  opts: THREE.WebGLRendererParameters = { antialias: graphicsAntialias(), preserveDrawingBuffer: true }
+  opts: THREE.WebGLRendererParameters = { alpha: true, antialias: graphicsAntialias(), preserveDrawingBuffer: true }
 ): THREE.WebGLRenderer | null {
   try {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -20,7 +20,12 @@ export function safeCreateRenderer(
       oldest.dispose();
     }
     const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    const ctxAttrs: WebGLContextAttributes = {
+      alpha: opts.alpha ?? true,
+      antialias: opts.antialias ?? true,
+      preserveDrawingBuffer: opts.preserveDrawingBuffer ?? true,
+    };
+    const gl = canvas.getContext('webgl2', ctxAttrs) || canvas.getContext('webgl', ctxAttrs) || canvas.getContext('experimental-webgl', ctxAttrs);
     if (!gl) {
       return null;
     }

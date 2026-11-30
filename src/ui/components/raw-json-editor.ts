@@ -2,6 +2,7 @@
 // formatting, and applying loose-JSON edits for Spacebox GameSet entities.
 
 import { parseLooseJson, serializeJson } from '../../core/json';
+import { highlightJsonHtml } from '../../core/syntax-highlight';
 
 export interface RawJsonEditorOptions {
   title?: string;
@@ -23,6 +24,7 @@ export class RawJsonEditorComponent {
   private errorPosition: { line: number; col: number } | null = null;
   private modalEl: HTMLElement | null = null;
   private textareaEl: HTMLTextAreaElement | null = null;
+  private highlightEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
   private applyBtnEl: HTMLButtonElement | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -157,29 +159,73 @@ export class RawJsonEditorComponent {
     this.statusEl = status;
     card.appendChild(status);
 
-    // Textarea Editor
+    // Live Syntax-Highlighted JSON Editor (highlighted <pre> backdrop + transparent editable <textarea>)
+    const editorHost = document.createElement('div');
+    editorHost.className = 'st-rawjson-host';
+    editorHost.style.position = 'relative';
+    editorHost.style.flex = '1';
+    editorHost.style.minHeight = isModal ? '380px' : '240px';
+    editorHost.style.background = '#0a0d13';
+    editorHost.style.border = '1px solid var(--line2,#333f55)';
+    editorHost.style.borderRadius = '4px';
+    editorHost.style.overflow = 'hidden';
+
+    const pre = document.createElement('pre');
+    pre.className = 'st-rawjson-hl mono';
+    pre.setAttribute?.('aria-hidden', 'true');
+    pre.style.position = 'absolute';
+    pre.style.inset = '0';
+    pre.style.margin = '0';
+    pre.style.padding = '8px';
+    pre.style.fontFamily = '"Cascadia Mono", Consolas, monospace';
+    pre.style.fontSize = '12px';
+    pre.style.lineHeight = '1.45';
+    pre.style.whiteSpace = 'pre';
+    pre.style.overflow = 'hidden';
+    pre.style.pointerEvents = 'none';
+    pre.style.color = '#d6deeb';
+    pre.innerHTML = highlightJsonHtml(this.rawText) + '\n';
+    this.highlightEl = pre;
+
     const ta = document.createElement('textarea');
     ta.className = 'st-rawjson mono';
     ta.spellcheck = false;
     ta.wrap = 'off';
     ta.value = this.rawText;
     ta.readOnly = !!this.options.readOnly;
+    ta.style.position = 'relative';
     ta.style.width = '100%';
+    ta.style.height = '100%';
     ta.style.minHeight = isModal ? '380px' : '240px';
-    ta.style.flex = '1';
-    ta.style.resize = 'vertical';
+    ta.style.resize = 'none';
     ta.style.boxSizing = 'border-box';
     ta.style.fontFamily = '"Cascadia Mono", Consolas, monospace';
     ta.style.fontSize = '12px';
-    ta.style.lineHeight = '1.4';
-    ta.style.background = '#0a0d13';
-    ta.style.color = '#b8c6db';
-    ta.style.border = '1px solid var(--line2,#333f55)';
-    ta.style.borderRadius = '4px';
+    ta.style.lineHeight = '1.45';
+    ta.style.background = 'transparent';
+    ta.style.color = 'transparent';
+    ta.style.caretColor = '#e8a321';
+    ta.style.border = '0';
     ta.style.padding = '8px';
+    ta.style.whiteSpace = 'pre';
+    ta.style.overflow = 'auto';
 
+    const syncHighlight = () => {
+      if (this.highlightEl) {
+        this.highlightEl.innerHTML = highlightJsonHtml(ta.value) + '\n';
+        this.highlightEl.scrollTop = ta.scrollTop;
+        this.highlightEl.scrollLeft = ta.scrollLeft;
+      }
+    };
+    ta.addEventListener('scroll', () => {
+      if (this.highlightEl) {
+        this.highlightEl.scrollTop = ta.scrollTop;
+        this.highlightEl.scrollLeft = ta.scrollLeft;
+      }
+    });
     ta.addEventListener('input', () => {
       this.rawText = ta.value;
+      syncHighlight();
       if (this.debounceTimer) clearTimeout(this.debounceTimer);
       this.debounceTimer = setTimeout(() => {
         this.validateNow();
@@ -187,7 +233,9 @@ export class RawJsonEditorComponent {
     });
 
     this.textareaEl = ta;
-    card.appendChild(ta);
+    editorHost.appendChild(pre);
+    editorHost.appendChild(ta);
+    card.appendChild(editorHost);
 
     wrap.appendChild(card);
     parent.appendChild(wrap);
@@ -230,6 +278,7 @@ export class RawJsonEditorComponent {
     if (this.textareaEl) {
       this.textareaEl.value = this.rawText;
     }
+    if (this.highlightEl) this.highlightEl.innerHTML = highlightJsonHtml(this.rawText) + '\n';
   }
 
   getValue<T = unknown>(): T {
@@ -242,6 +291,7 @@ export class RawJsonEditorComponent {
     if (this.textareaEl) {
       this.textareaEl.value = this.rawText;
     }
+    if (this.highlightEl) this.highlightEl.innerHTML = highlightJsonHtml(this.rawText) + '\n';
     this.validateNow();
   }
 
@@ -250,6 +300,7 @@ export class RawJsonEditorComponent {
     if (this.textareaEl) {
       this.textareaEl.value = this.rawText;
     }
+    if (this.highlightEl) this.highlightEl.innerHTML = highlightJsonHtml(this.rawText) + '\n';
     this.updateStatusUI();
   }
 

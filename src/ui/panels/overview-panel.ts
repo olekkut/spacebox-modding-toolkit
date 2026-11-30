@@ -8,12 +8,15 @@ import { iconSvg } from '../components/icons';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
 import { canMigrate, previewMigration } from '../../schema/migrator';
+import { exportWikiPackZip } from '../components/wiki-modal';
+import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class OverviewPanel {
   private container: HTMLElement;
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubWiki: (() => void) | null = null;
   private dynamicParamsEditor: DynamicParamsEditor | null = null;
   private rawJsonModal: RawJsonEditorComponent | null = null;
   private iconObjectUrl: string | null = null;
@@ -27,6 +30,7 @@ export class OverviewPanel {
         this.render();
       }
     });
+    this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
   }
 
   private getConfigObject(): Record<string, unknown> {
@@ -187,6 +191,42 @@ export class OverviewPanel {
                 : ''
             }
           </div>
+
+          ${(() => {
+            const wikiPrefs = loadWikiAddonPrefs();
+            const wikiActive = isWikiAddonActiveForWorkspace(wikiPrefs, String(cfg.Extends ?? ws.extendsMod ?? ''));
+            if (!wikiActive) return '';
+            const preset = getActiveWikiPreset(wikiPrefs);
+            const base = (preset.baseUrl || 'https://spacebox.miraheze.org/wiki').replace(/\/+$/, '');
+            const links: Array<[string, string]> = [
+              ['Main Page', `${base}/Main_Page`],
+              ['Blocks', `${base}/Blocks`],
+              ['Mobs', `${base}/Mobs`],
+              [`Cat:${preset.blockCategory || 'Blocks'}`, `${base}/Category:${encodeURIComponent(preset.blockCategory || 'Blocks')}`],
+              [`Cat:${preset.itemCategory || 'Items'}`, `${base}/Category:${encodeURIComponent(preset.itemCategory || 'Items')}`],
+              [`Cat:${preset.mobCategory || 'Mobs'}`, `${base}/Category:${encodeURIComponent(preset.mobCategory || 'Mobs')}`],
+              [`Tpl:${preset.blockTemplate || 'BlockInfobox'}`, `${base}/Template:${encodeURIComponent(preset.blockTemplate || 'BlockInfobox')}`],
+              [`Tpl:${preset.itemTemplate || 'ItemInfobox'}`, `${base}/Template:${encodeURIComponent(preset.itemTemplate || 'ItemInfobox')}`],
+              [`Tpl:${preset.mobTemplate || 'MobInfobox'}`, `${base}/Template:${encodeURIComponent(preset.mobTemplate || 'MobInfobox')}`],
+            ];
+            return `
+          <div class="dcc-sec-hdr">
+            <span>MediaWiki Export</span>
+            <span class="chev">▾</span>
+          </div>
+          <div class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:8px;font-size:11px;">
+            <button type="button" id="ov-export-wiki-zip" class="primary" style="width:100%;padding:5px 8px;font-size:11.5px;" title="Generate all Blocks, Items, and Mobs wikitext, 600px 3D PNGs, Templates, and Special:Import XML in one zip">Export All-in-One Wiki Pack (.zip)</button>
+            <div style="font-size:10px;color:var(--dim);">Preset: <strong style="color:var(--text);">${this.escapeHtml(preset.name)}</strong> (configure in Preferences &gt; Add-ons)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;">
+              ${links
+                .map(
+                  ([lbl, href]) =>
+                    `<a href="${this.escapeHtml(href)}" target="_blank" rel="noopener noreferrer" style="font-size:10px;padding:2px 5px;background:var(--panel2);border:1px solid var(--line2);color:#6bb3ff;text-decoration:none;border-radius:2px;">${this.escapeHtml(lbl)} &#8599;</a>`,
+                )
+                .join('')}
+            </div>
+          </div>`;
+          })()}
         </aside>
 
         <!-- RIGHT PANE: Docked 2-Column Property Grid for config.json -->
@@ -336,6 +376,16 @@ export class OverviewPanel {
       }
     });
 
+    const wikiPackBtn = this.container.querySelector('#ov-export-wiki-zip') as HTMLButtonElement | null;
+    wikiPackBtn?.addEventListener('click', () => {
+      try {
+        const msg = exportWikiPackZip(this.store, true);
+        this.callbacks?.onStatus(msg);
+      } catch (err) {
+        this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+      }
+    });
+
     // "..." menu per field: reset to the documented default, copy/paste JSON, remove optional fields.
     const menuFor = (selector: string, key: string, optional: boolean, onRemove?: () => void) => {
       const el = this.container.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
@@ -419,6 +469,10 @@ export class OverviewPanel {
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
+    }
+    if (this.unsubWiki) {
+      this.unsubWiki();
+      this.unsubWiki = null;
     }
     if (this.dynamicParamsEditor) {
       this.dynamicParamsEditor.destroy();

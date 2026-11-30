@@ -8,6 +8,8 @@ import { MobPreview, type MobAnimationState } from '../preview/mob-preview';
 import { iconSvg } from '../components/icons';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { openMobWikiModal } from '../components/wiki-modal';
+import { wikiPageUrl } from '../../core/wiki-export';
+import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class MobsPanel {
   private container: HTMLElement;
@@ -19,6 +21,7 @@ export class MobsPanel {
   private preview: MobPreview | null = null;
   private dynamicParams: DynamicParamsEditor | null = null;
   private unsub: (() => void) | null = null;
+  private unsubWiki: (() => void) | null = null;
   private mounted = false;
   private leftSplitter: Splitter | null = null;
   private rightSplitter: Splitter | null = null;
@@ -44,6 +47,7 @@ export class MobsPanel {
           this.render();
         }
       });
+      this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
       this.mounted = true;
     }
 
@@ -57,6 +61,10 @@ export class MobsPanel {
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
+    }
+    if (this.unsubWiki) {
+      this.unsubWiki();
+      this.unsubWiki = null;
     }
     if (this.preview) {
       this.preview.dispose();
@@ -127,6 +135,7 @@ export class MobsPanel {
       this.selectedId = mobKeys[0] ?? null;
     }
     const currentMob = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
+    const wikiActive = isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), this.store.workspace.extendsMod);
 
     this.container.innerHTML = `
       <div id="mo-layout-root" class="mobs-panel-wrap" style="display:grid;grid-template-columns:var(--mo-left, 230px) minmax(240px, 1fr) var(--mo-right, 380px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);">
@@ -172,7 +181,7 @@ export class MobsPanel {
               </label>
               <button type="button" id="mo-reset-cam-btn" class="dcc-icon-btn">Reset</button>
               <button type="button" id="mo-raw-json-btn" class="dcc-icon-btn" title="Edit Raw Mob JSON">{ } JSON</button>
-              <button type="button" id="mo-wiki-btn" class="dcc-icon-btn" title="Generate MediaWiki MobInfobox source &amp; 3D PNG">Wiki</button>
+              ${wikiActive ? '<button type="button" id="mo-wiki-btn" class="dcc-icon-btn" title="Generate MediaWiki MobInfobox source &amp; 3D PNG">Wiki</button>' : ''}
             </div>
           </div>
           <div id="mo-preview-mount" style="flex:1;position:relative;overflow:hidden;background:var(--bg);"></div>
@@ -239,19 +248,26 @@ export class MobsPanel {
       return `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No mobs found.</div>`;
     }
 
+    const wikiPrefs = loadWikiAddonPrefs();
+    const showWikiLinks = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod) && wikiPrefs.showListLinks;
+    const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+
     return keys
       .map((k) => {
         const isSelected = k === this.selectedId;
         const m = mobMap.get(k)!;
+        const displayName = m.Name || k;
+        const wikiHref = wikiPageUrl(displayName, wikiBase);
         return `
           <div class="mo-list-card dcc-outliner-row ${isSelected ? 'sel' : ''}" data-id="${this.esc(k)}">
             <span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">
               ${iconSvg('cube', 11)}
             </span>
             <div style="flex:1;min-width:0;overflow:hidden;line-height:1.2;">
-              <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(m.Name || k)}</div>
+              <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)}</div>
               <div class="mono" style="font-size:10px;color:var(--dim);">${this.esc(k)}, HP ${m.Health}</div>
             </div>
+            ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.esc(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -647,8 +663,8 @@ export class MobsPanel {
       if (!this.selectedId) return;
       const m = this.store.entities.mobs.get(this.selectedId);
       if (!m) return;
-      const canvas = this.container.querySelector<HTMLCanvasElement>('#mo-preview-mount canvas');
-      openMobWikiModal(this.store, this.selectedId, m, canvas, (msg) => this.cb.onStatus(msg));
+      const pngDataUrl = this.preview?.renderWikiPng(loadWikiAddonPrefs().imageSize) ?? null;
+      openMobWikiModal(this.store, this.selectedId, m, pngDataUrl, (msg) => this.cb.onStatus(msg));
     });
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
     rawBtn?.addEventListener('click', () => {
@@ -698,7 +714,8 @@ export class MobsPanel {
 
   private bindListClicks(): void {
     this.container.querySelectorAll('.mo-list-card').forEach((card) => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('a.dcc-wiki-link')) return;
         this.selectedId = (card as HTMLElement).dataset.id ?? null;
         this.render();
       });

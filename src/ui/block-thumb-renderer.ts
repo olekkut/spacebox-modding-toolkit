@@ -45,7 +45,40 @@ class BlockThumbCache {
     }
   }
 
-  private renderCubeThumb(p: StudioProject, r: THREE.WebGLRenderer): string | null {
+  /** Fits the isometric camera around `obj`'s 3D bounding box so zero corners ever clip the PNG edges. */
+  private fitCameraToObject(obj: THREE.Object3D, margin = 1.16): void {
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const dir = new THREE.Vector3(1.55, 1.25, 1.68).normalize();
+    const worldUp = new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(worldUp, dir).normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
+
+    const xs = [box.min.x, box.max.x];
+    const ys = [box.min.y, box.max.y];
+    const zs = [box.min.z, box.max.z];
+    let dist = 1.2;
+    const corner = new THREE.Vector3();
+    for (const x of xs) {
+      for (const y of ys) {
+        for (const z of zs) {
+          corner.set(x - center.x, y - center.y, z - center.z);
+          const rx = Math.abs(corner.dot(right));
+          const ry = Math.abs(corner.dot(up));
+          const rz = corner.dot(dir);
+          const needed = rz + (Math.max(rx, ry) * margin) / tanHalf;
+          if (needed > dist) dist = needed;
+        }
+      }
+    }
+    this.camera.position.copy(center).addScaledVector(dir, dist);
+    this.camera.lookAt(center);
+    this.camera.updateMatrixWorld();
+  }
+
+  private renderCubeThumb(p: StudioProject, r: THREE.WebGLRenderer, fitForExport = false): string | null {
     const textures = p.meta.textures as Parameters<typeof resolveFaceTexture>[0];
     const names = FACE_ORDER.map((f) => resolveFaceTexture(textures, f, 'Active'));
     if (!names.some((n) => n && findTextureBytes(this.bank, n))) return null;
@@ -79,6 +112,7 @@ class BlockThumbCache {
     const geo = new THREE.BoxGeometry(dims[0]! / m, dims[1]! / m, dims[2]! / m);
     const mesh = new THREE.Mesh(geo, mats);
     this.scene.add(mesh);
+    if (fitForExport) this.fitCameraToObject(mesh, 1.16);
     r.render(this.scene, this.camera);
     const url = r.domElement.toDataURL('image/png');
     this.scene.remove(mesh);
@@ -209,7 +243,7 @@ class BlockThumbCache {
    * Renders a crisp high-resolution transparent PNG (default 600x600) for Wiki Infoboxes / documentation.
    * Restores the offscreen renderer to 64x64 immediately afterwards.
    */
-  renderHighResPng(pIn: StudioProject, size = 600): string | null {
+  renderHighResPng(pIn: StudioProject, size = 512): string | null {
     const p = flattenTextureSlots(pIn);
     const r = this.ensureRenderer();
     if (!r) return null;
@@ -217,7 +251,7 @@ class BlockThumbCache {
     try {
       const isCube = !p.meta.modelObj && (flatPanelSize(p.meta) !== null || (p.elements.length === 1 && p.elements[0]?.kind === 'box'));
       if (isCube) {
-        const cubeUrl = this.renderCubeThumb(p, r);
+        const cubeUrl = this.renderCubeThumb(p, r, true);
         if (cubeUrl) return cubeUrl;
       }
 
@@ -258,6 +292,7 @@ class BlockThumbCache {
 
       const mesh = new THREE.Mesh(geo, mat);
       this.scene.add(mesh);
+      this.fitCameraToObject(mesh, 1.16);
       r.render(this.scene, this.camera);
       const url = r.domElement.toDataURL('image/png');
       this.scene.remove(mesh);
@@ -267,6 +302,9 @@ class BlockThumbCache {
       texEm?.dispose();
       return url;
     } finally {
+      this.camera.position.set(1.55, 1.25, 1.68);
+      this.camera.lookAt(0, 0, 0);
+      this.camera.updateMatrixWorld();
       r.setSize(64, 64, false);
     }
   }

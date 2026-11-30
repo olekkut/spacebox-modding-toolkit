@@ -22,6 +22,8 @@ import { TexturePainterModal } from '../components/texture-painter-modal';
 import { decodeTileBytesToRgba } from './atlases-panel';
 import { ItemPreview } from '../preview/item-preview';
 import { openItemWikiModal } from '../components/wiki-modal';
+import { wikiPageUrl } from '../../core/wiki-export';
+import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class ItemsPanel {
   private container: HTMLElement;
@@ -35,6 +37,7 @@ export class ItemsPanel {
   private preview: ItemPreview | null = null;
   private dynamicParams: DynamicParamsEditor | null = null;
   private unsub: (() => void) | null = null;
+  private unsubWiki: (() => void) | null = null;
   private mounted = false;
 
   constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
@@ -58,6 +61,7 @@ export class ItemsPanel {
           this.render();
         }
       });
+      this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
       this.mounted = true;
     }
 
@@ -71,6 +75,10 @@ export class ItemsPanel {
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
+    }
+    if (this.unsubWiki) {
+      this.unsubWiki();
+      this.unsubWiki = null;
     }
     if (this.preview) {
       this.preview.dispose();
@@ -109,6 +117,7 @@ export class ItemsPanel {
       this.selectedId = this.store.entities.itemOrder[0] ?? Array.from(this.store.entities.items.keys())[0] ?? null;
     }
 
+    const wikiActive = isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), this.store.workspace.extendsMod);
     this.container.innerHTML = `
       <div class="items-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--panel);color:var(--text);">
         <!-- Subbar -->
@@ -160,7 +169,7 @@ export class ItemsPanel {
               <span>3D Item Depth &amp; Model</span>
               <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
                 <button type="button" id="it-paint-sprite-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Paint 2D Item Sprite &amp; Glow Mask">${iconSvg('brush', 11)} Paint Sprite</button>
-                <button type="button" id="it-wiki-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Generate MediaWiki ItemInfobox source &amp; Sprite PNG">Wiki</button>
+                ${wikiActive ? '<button type="button" id="it-wiki-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Generate MediaWiki ItemInfobox source &amp; Sprite PNG">Wiki</button>' : ''}
                 <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
                   <input type="checkbox" id="it-prev-spin" checked /> Spin
                 </label>
@@ -202,11 +211,17 @@ export class ItemsPanel {
       return `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No items match filter.</div>`;
     }
 
+    const wikiPrefs = loadWikiAddonPrefs();
+    const showWikiLinks = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod) && wikiPrefs.showListLinks;
+    const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+
     return filtered
       .map((id) => {
         const item = itemsMap.get(id)!;
         const isSelected = id === this.selectedId;
         const typeStr = item.Type || 'item';
+        const displayName = item.Name || id;
+        const wikiHref = wikiPageUrl(displayName, wikiBase);
         return `
           <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${this.esc(id)}" style="height:auto;padding:5px 8px;">
             <div style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
@@ -217,8 +232,9 @@ export class ItemsPanel {
               }
             </div>
             <div style="flex:1;overflow:hidden;">
-              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(item.Name || id)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${this.esc(id)})</span></div>
+              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${this.esc(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${this.esc(id)})</span></div>
             </div>
+            ${showWikiLinks ? `<a class="dcc-wiki-link" href="${this.esc(wikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${this.esc(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
         `;
       })
@@ -840,7 +856,8 @@ export class ItemsPanel {
 
   private bindListClicks(): void {
     this.container.querySelectorAll('.it-list-card').forEach((card) => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('a.dcc-wiki-link')) return;
         this.selectedId = (card as HTMLElement).dataset.id ?? null;
         this.render();
       });

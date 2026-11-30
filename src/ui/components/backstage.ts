@@ -148,7 +148,7 @@ export class Backstage {
     return `
       <nav class="bs-rail" aria-label="File">
         <button type="button" id="bs-back-btn" class="bs-back" data-bs="back"${open ? '' : ' hidden style="display:none"'}><span>&lsaquo;&nbsp; Back to ${esc(this.cb.projectName())}</span><kbd>Esc</kbd></button>
-        ${open ? '' : `<div class="bs-rail-brand">${APP_BRAND.shortName} <small>${APP_BRAND.subtitle}</small></div>`}
+        ${open ? '' : `<div class="bs-rail-brand">${APP_BRAND.shortName} <small>${APP_BRAND.subtitle}</small><span class="bs-channel-pill">dev-nightly-build</span></div>`}
         ${item('start', 'Start', '', v === 'start')}
         ${item('new', 'New', 'Ctrl+N', v === 'new')}
         ${item('open', 'Open...', 'Ctrl+O')}

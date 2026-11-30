@@ -32,7 +32,8 @@ import { PreferencesDialog } from './components/preferences-dialog';
 import { loadGraphicsPrefs, saveGraphicsPrefs } from './components/graphics-prefs';
 import { DockManager } from './components/dock-manager';
 import { ribbonIconSvg } from './components/icons';
-import { APP_BRAND } from '../core/brand';
+import { APP_BRAND, detectReleaseChannel } from '../core/brand';
+import { DEFAULT_WIKI_ADDON_PREFS, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, saveWikiAddonPrefs } from '../core/wiki-prefs';
 import { DEFAULT_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../schema/versions';
 import { canMigrate, previewMigration } from '../schema/migrator';
 import { loadStudioKeymap, saveStudioKeymap, studioShortcutsForPreset } from '../studio/keymap';
@@ -1661,6 +1662,10 @@ let shipsRightSplitter: Splitter | null = null;
         });
         break;
       case 'tools:export-wiki-pack':
+        if (!isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), studioStore.workspace.extendsMod)) {
+          status('MediaWiki Exporter add-on is disabled for this workspace (configure in Preferences > Add-ons).');
+          break;
+        }
         try {
           status(exportWikiPackZip(studioStore, true));
         } catch (err) {
@@ -2014,10 +2019,17 @@ let shipsRightSplitter: Splitter | null = null;
     studioStore.hasActiveSession = true;
   }
 
-  // Title bar: brand, version, left panel toggle, Preferences.
-  document.title = `${APP_BRAND.name} - Mod IDE, 3D Block Designer & Ship Builder`;
+  // Title bar & Release Channel visual theme (deep purple Nightly styling for dev builds).
+  const releaseChannel = detectReleaseChannel();
+  document.documentElement.classList.toggle('channel-dev', releaseChannel === 'dev');
+  document.title =
+    releaseChannel === 'dev'
+      ? `${APP_BRAND.name} (dev-nightly-build) - Mod IDE, 3D Block Designer & Ship Builder`
+      : `${APP_BRAND.name} - Mod IDE, 3D Block Designer & Ship Builder`;
   const ver = document.getElementById('hdr-version');
-  if (ver) ver.textContent = APP_BRAND.version;
+  if (ver) ver.textContent = releaseChannel === 'dev' ? `${APP_BRAND.version} dev-nightly-build` : APP_BRAND.version;
+  const footVer = document.getElementById('status-app-version');
+  if (footVer) footVer.textContent = releaseChannel === 'dev' ? 'Epoch 0 Alpha dev-nightly-build' : 'Epoch 0 Alpha';
   document.getElementById('hdr-toggle-browser')?.addEventListener('click', () => triggerMenuAction('window:toggle-left'));
   document.getElementById('hdr-prefs-btn')?.addEventListener('click', () => prefsDialog?.open('general'));
 
@@ -2035,6 +2047,7 @@ let shipsRightSplitter: Splitter | null = null;
         startupScreen: loadStartupScreenMode(),
         sync: S.syncModToShips,
         studioKeymap: loadStudioKeymap(),
+        wikiAddon: loadWikiAddonPrefs(),
       }),
       apply: (v) => {
         saveRibbonPrefs(v.ribbon);
@@ -2046,6 +2059,7 @@ let shipsRightSplitter: Splitter | null = null;
         setAutosaveEnabled(v.autosave);
         saveStartupScreenMode(v.startupScreen ?? (v.showStart ? 'hub' : 'off'));
         saveStudioKeymap(v.studioKeymap ?? 'default');
+        saveWikiAddonPrefs(v.wikiAddon ?? DEFAULT_WIKI_ADDON_PREFS);
         if (v.sync !== S.syncModToShips) {
           const chk = $('chk-sync-mod') as HTMLInputElement;
           chk.checked = v.sync;

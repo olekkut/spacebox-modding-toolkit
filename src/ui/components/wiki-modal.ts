@@ -2,13 +2,20 @@
 
 import { zipSync } from 'fflate';
 import {
+  TEMPLATE_BLOCK_INFOBOX_XML,
+  TEMPLATE_ITEM_INFOBOX_XML,
+  TEMPLATE_MOB_INFOBOX_XML,
   buildWikiExportFiles,
   generateBlockWiki,
   generateItemWiki,
   generateMobWiki,
+  upscalePixelPngNearest,
+  wikiPageUrl,
   type WikiEntityContext,
   type WikiPageOutput,
 } from '../../core/wiki-export';
+import { getActiveWikiPreset, loadWikiAddonPrefs, type WikiParserPreset } from '../../core/wiki-prefs';
+import { highlightWikitextHtml } from '../../core/syntax-highlight';
 import type { StudioProject } from '../../core/model-studio';
 import type { ItemJSON } from '../../core/items';
 import type { MobJSON } from '../../core/mobs';
@@ -41,7 +48,7 @@ function dataUrlToBytes(dataUrl: string): Uint8Array | null {
   }
 }
 
-export function buildWikiContextFromStore(store: StudioStore): WikiEntityContext {
+export function buildWikiContextFromStore(store: StudioStore, presetOverride?: WikiParserPreset): WikiEntityContext {
   return {
     modName: store.workspace.modName || store.workspace.modId || 'Spacebox',
     modId: store.workspace.modId || 'spacebox',
@@ -54,6 +61,7 @@ export function buildWikiContextFromStore(store: StudioStore): WikiEntityContext
     categories: store.entities.categories,
     lootTables: store.entities.lootTables,
     asteroids: store.entities.asteroids,
+    preset: presetOverride ?? getActiveWikiPreset(loadWikiAddonPrefs()),
   };
 }
 
@@ -64,9 +72,11 @@ function findItemSpriteBytes(store: StudioStore, itemId: string, item: ItemJSON)
   return findTextureBytes(store.entities.itemSprites, spriteStem) ?? findTextureBytes(store.entities.itemSprites, itemId);
 }
 
-/** Exports all Blocks, Items, and Mobs wikitext + overview index pages + Special:Import XML + PNG images as one .zip. */
+/** Exports all Blocks, Items, and Mobs wikitext + overview index pages + Templates + Special:Import XML + PNG images as one .zip. */
 export function exportWikiPackZip(store: StudioStore, includeBlockRenders = true): string {
-  const ctx = buildWikiContextFromStore(store);
+  const wikiPrefs = loadWikiAddonPrefs();
+  const imageSize = wikiPrefs.imageSize;
+  const ctx = buildWikiContextFromStore(store, getActiveWikiPreset(wikiPrefs));
   const files = buildWikiExportFiles(ctx);
 
   let imgCount = 0;
@@ -75,7 +85,7 @@ export function exportWikiPackZip(store: StudioStore, includeBlockRenders = true
     for (const p of ctx.blocks) {
       const page = generateBlockWiki(ctx, p);
       try {
-        const dataUrl = blockThumbCache.renderHighResPng(p, 600);
+        const dataUrl = blockThumbCache.renderHighResPng(p, imageSize);
         const bytes = dataUrl ? dataUrlToBytes(dataUrl) : null;
         if (bytes && bytes.length > 0) {
           files[`images/blocks/${page.imageFilename}`] = bytes;
@@ -89,9 +99,9 @@ export function exportWikiPackZip(store: StudioStore, includeBlockRenders = true
 
   for (const [id, item] of ctx.items) {
     const page = generateItemWiki(ctx, id, item);
-    const bytes = findItemSpriteBytes(store, id, item);
-    if (bytes && bytes.length > 0) {
-      files[`images/items/${page.imageFilename}`] = bytes;
+    const rawBytes = findItemSpriteBytes(store, id, item);
+    if (rawBytes && rawBytes.length > 0) {
+      files[`images/items/${page.imageFilename}`] = upscalePixelPngNearest(rawBytes, imageSize);
       imgCount++;
     }
   }
@@ -99,16 +109,30 @@ export function exportWikiPackZip(store: StudioStore, includeBlockRenders = true
   const zipBytes = zipSync(files, { level: 6 });
   const slug = (ctx.modId || 'spacebox').replace(/[^a-z0-9_-]+/gi, '_').toLowerCase();
   downloadBlob(new Blob([zipBytes as BlobPart], { type: 'application/zip' }), `${slug}_wiki_pack.zip`);
-  return `Exported Wiki Pack (${ctx.blocks.length} blocks, ${ctx.items.size} items, ${ctx.mobs.size} mobs, ${imgCount} PNGs + Special:Import XML)`;
+  return `Exported All-in-One Wiki Pack (${ctx.blocks.length} blocks, ${ctx.items.size} items, ${ctx.mobs.size} mobs, ${imgCount} PNGs @ ${imageSize}px + Templates + XML)`;
 }
 
 interface WikiModalOptions {
   kindLabel: 'Block' | 'Item' | 'Mob';
   page: WikiPageOutput;
+  preset?: WikiParserPreset;
   previewSrc?: string | null;
   pngBytes?: Uint8Array | null;
-  store: StudioStore;
   onStatus?: (msg: string) => void;
+}
+
+function templateInfoFor(kind: 'Block' | 'Item' | 'Mob', preset: WikiParserPreset): { name: string; url: string; xml: string } {
+  const base = (preset.baseUrl || 'https://spacebox.miraheze.org/wiki').replace(/\/+$/, '');
+  if (kind === 'Block') {
+    const t = preset.blockTemplate || 'BlockInfobox';
+    return { name: `Template:${t}`, url: `${base}/Template:${encodeURIComponent(t)}`, xml: TEMPLATE_BLOCK_INFOBOX_XML };
+  }
+  if (kind === 'Item') {
+    const t = preset.itemTemplate || 'ItemInfobox';
+    return { name: `Template:${t}`, url: `${base}/Template:${encodeURIComponent(t)}`, xml: TEMPLATE_ITEM_INFOBOX_XML };
+  }
+  const t = preset.mobTemplate || 'MobInfobox';
+  return { name: `Template:${t}`, url: `${base}/Template:${encodeURIComponent(t)}`, xml: TEMPLATE_MOB_INFOBOX_XML };
 }
 
 function showWikiModal(opts: WikiModalOptions): void {
@@ -120,34 +144,49 @@ function showWikiModal(opts: WikiModalOptions): void {
   overlay.style.cssText =
     'position:fixed;inset:0;background:rgba(10,10,12,0.78);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
 
+  const preset = opts.preset ?? getActiveWikiPreset(loadWikiAddonPrefs());
   const hasPng = Boolean(opts.pngBytes && opts.pngBytes.length > 0);
+  const pageUrl = wikiPageUrl(opts.page.title, preset.baseUrl);
+  const tpl = templateInfoFor(opts.kindLabel, preset);
+  let activeTab: 'article' | 'template' = 'article';
+
   const previewBlock = opts.previewSrc
     ? `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;padding:8px;background:var(--panel2);border:1px solid var(--line);">
          <img src="${opts.previewSrc}" alt="" width="88" height="88" style="width:88px;height:88px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#262830 0% 25%, #1c1d24 0% 50%) 50% / 14px 14px;border:1px solid var(--line2);flex-shrink:0;" />
-         <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
-           <strong style="font-size:12px;">${esc(opts.page.title)}</strong>
+         <div style="min-width:0;display:flex;flex-direction:column;gap:4px;flex:1;">
+           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+             <strong style="font-size:12.5px;">${esc(opts.page.title)}</strong>
+             <a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#6bb3ff;text-decoration:none;border:1px solid var(--line2);padding:1px 6px;background:var(--bg);" title="Check or create this page on Spacebox Wiki">Open on Spacebox Wiki &#8599;</a>
+             <a href="${esc(tpl.url)}" target="_blank" rel="noopener noreferrer" style="font-size:10.5px;color:#c084fc;text-decoration:none;" title="Inspect ${esc(tpl.name)} on Spacebox Wiki">${esc(tpl.name)} &#8599;</a>
+           </div>
            <div style="font-size:11px;color:var(--dim);">Wiki image filename: <code>${esc(opts.page.imageFilename)}</code></div>
            <div style="font-size:10.5px;color:var(--dim);">Upload via <code>Tools &gt; Upload file</code> keeping this filename, or paste the uploaded <code>[[File:...]]</code> tag into <code>| image =</code>.</div>
          </div>
        </div>`
-    : `<div style="margin-bottom:10px;font-size:11px;color:var(--dim);">Wiki image filename: <code>${esc(opts.page.imageFilename)}</code></div>`;
+    : `<div style="margin-bottom:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim);">
+         <span>Wiki image: <code>${esc(opts.page.imageFilename)}</code></span>
+         <a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" style="color:#6bb3ff;text-decoration:none;">Open on Spacebox Wiki &#8599;</a>
+         <a href="${esc(tpl.url)}" target="_blank" rel="noopener noreferrer" style="color:#c084fc;text-decoration:none;">${esc(tpl.name)} &#8599;</a>
+       </div>`;
 
   overlay.innerHTML = `
-    <div style="background:var(--panel);border:1px solid var(--line2);max-width:680px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,0.65);overflow:hidden;">
+    <div style="background:var(--panel);border:1px solid var(--line2);max-width:720px;width:100%;box-shadow:0 12px 32px rgba(0,0,0,0.65);overflow:hidden;">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--line);">
         <strong style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text);">MediaWiki Export (${esc(opts.kindLabel)}: ${esc(opts.page.title)})</strong>
         <button type="button" id="app-wiki-close" style="padding:1px 6px;font-size:11px;">X</button>
       </div>
       <div style="padding:12px 14px;font-size:11.5px;color:var(--text);">
         ${previewBlock}
-        <textarea id="app-wiki-ta" readonly class="mono" style="width:100%;height:310px;resize:vertical;background:var(--bg);color:var(--text);border:1px solid var(--line2);padding:8px;font-size:11px;line-height:1.45;box-sizing:border-box;">${esc(opts.page.wikitext)}</textarea>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:space-between;align-items:center;">
-          <button type="button" id="app-wiki-pack-zip" title="Export every Block, Item, and Mob page + PNGs + Special:Import XML">Export Full Wiki Pack (.zip)</button>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${hasPng ? `<button type="button" id="app-wiki-dl-png">Download ${esc(opts.page.imageFilename)}</button>` : ''}
-            <button type="button" id="app-wiki-dl-wt">Download .wikitext</button>
-            <button type="button" id="app-wiki-copy" class="primary">Copy Wikitext</button>
-          </div>
+        <div style="display:flex;gap:4px;margin-bottom:6px;align-items:center;">
+          <button type="button" id="app-wiki-tab-article" class="primary" style="padding:2px 8px;font-size:11px;">Article Source</button>
+          <button type="button" id="app-wiki-tab-template" style="padding:2px 8px;font-size:11px;">${esc(tpl.name)} XML</button>
+          <span style="margin-left:auto;font-size:10.5px;color:var(--dim);">Preset: ${esc(preset.name)}</span>
+        </div>
+        <pre id="app-wiki-code" class="mono" style="margin:0;width:100%;height:320px;overflow:auto;background:#0a0d13;color:#d6deeb;border:1px solid var(--line2);padding:10px;font-size:11.5px;line-height:1.48;box-sizing:border-box;white-space:pre-wrap;word-break:break-word;user-select:text;">${highlightWikitextHtml(opts.page.wikitext)}</pre>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;justify-content:flex-end;align-items:center;">
+          ${hasPng ? `<button type="button" id="app-wiki-dl-png">Download ${esc(opts.page.imageFilename)}</button>` : ''}
+          <button type="button" id="app-wiki-dl-wt">Download .wikitext</button>
+          <button type="button" id="app-wiki-copy" class="primary">Copy Source</button>
         </div>
       </div>
     </div>
@@ -158,21 +197,34 @@ function showWikiModal(opts: WikiModalOptions): void {
   overlay.querySelector('#app-wiki-close')?.addEventListener('click', close);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
+  const codeEl = overlay.querySelector<HTMLElement>('#app-wiki-code');
+  const tabArt = overlay.querySelector<HTMLButtonElement>('#app-wiki-tab-article');
+  const tabTpl = overlay.querySelector<HTMLButtonElement>('#app-wiki-tab-template');
+  const activeText = () => (activeTab === 'article' ? opts.page.wikitext : tpl.xml);
+
+  const setTab = (next: 'article' | 'template') => {
+    activeTab = next;
+    tabArt?.classList.toggle('primary', next === 'article');
+    tabTpl?.classList.toggle('primary', next === 'template');
+    if (codeEl) codeEl.innerHTML = highlightWikitextHtml(activeText());
+  };
+  tabArt?.addEventListener('click', () => setTab('article'));
+  tabTpl?.addEventListener('click', () => setTab('template'));
+
   overlay.querySelector('#app-wiki-copy')?.addEventListener('click', async () => {
+    const txt = activeText();
     try {
-      await navigator.clipboard.writeText(opts.page.wikitext);
-      opts.onStatus?.(`Copied MediaWiki source for "${opts.page.title}"`);
+      await navigator.clipboard.writeText(txt);
+      opts.onStatus?.(`Copied ${activeTab === 'article' ? opts.page.title : tpl.name} wikitext`);
     } catch {
-      const ta = overlay.querySelector<HTMLTextAreaElement>('#app-wiki-ta');
-      ta?.select();
-      document.execCommand?.('copy');
-      opts.onStatus?.(`Selected MediaWiki source for "${opts.page.title}"`);
+      opts.onStatus?.('Clipboard copy failed; select and copy from the code view.');
     }
   });
 
   overlay.querySelector('#app-wiki-dl-wt')?.addEventListener('click', () => {
-    downloadBlob(new Blob([opts.page.wikitext], { type: 'text/plain;charset=utf-8' }), opts.page.filename);
-    opts.onStatus?.(`Downloaded ${opts.page.filename}`);
+    const fn = activeTab === 'article' ? opts.page.filename : `${tpl.name.replace(/:/g, '_')}.wikitext`;
+    downloadBlob(new Blob([activeText()], { type: 'text/plain;charset=utf-8' }), fn);
+    opts.onStatus?.(`Downloaded ${fn}`);
   });
 
   overlay.querySelector('#app-wiki-dl-png')?.addEventListener('click', () => {
@@ -180,52 +232,42 @@ function showWikiModal(opts: WikiModalOptions): void {
     downloadBlob(new Blob([opts.pngBytes as BlobPart], { type: 'image/png' }), opts.page.imageFilename);
     opts.onStatus?.(`Downloaded ${opts.page.imageFilename}`);
   });
-
-  overlay.querySelector('#app-wiki-pack-zip')?.addEventListener('click', () => {
-    const msg = exportWikiPackZip(opts.store, true);
-    opts.onStatus?.(msg);
-  });
 }
 
 export function openBlockWikiModal(store: StudioStore, project: StudioProject, onStatus?: (msg: string) => void): void {
-  const ctx = buildWikiContextFromStore(store);
+  const wikiPrefs = loadWikiAddonPrefs();
+  const ctx = buildWikiContextFromStore(store, getActiveWikiPreset(wikiPrefs));
   const page = generateBlockWiki(ctx, project);
   blockThumbCache.setTextureBank(store.entities.blockTextures, store.entities.emissionTextures);
-  const dataUrl = blockThumbCache.renderHighResPng(project, 600);
+  const dataUrl = blockThumbCache.renderHighResPng(project, wikiPrefs.imageSize);
   const pngBytes = dataUrl ? dataUrlToBytes(dataUrl) : null;
-  showWikiModal({ kindLabel: 'Block', page, previewSrc: dataUrl, pngBytes, store, onStatus });
+  showWikiModal({ kindLabel: 'Block', page, preset: ctx.preset, previewSrc: dataUrl, pngBytes, onStatus });
 }
 
 export function openItemWikiModal(store: StudioStore, itemId: string, item: ItemJSON, onStatus?: (msg: string) => void): void {
-  const ctx = buildWikiContextFromStore(store);
+  const wikiPrefs = loadWikiAddonPrefs();
+  const ctx = buildWikiContextFromStore(store, getActiveWikiPreset(wikiPrefs));
   const page = generateItemWiki(ctx, itemId, item);
-  const pngBytes = findItemSpriteBytes(store, itemId, item);
+  const rawBytes = findItemSpriteBytes(store, itemId, item);
+  const pngBytes = rawBytes ? upscalePixelPngNearest(rawBytes, wikiPrefs.imageSize) : null;
   let previewSrc: string | null = null;
   if (pngBytes) {
     previewSrc = URL.createObjectURL(new Blob([pngBytes as BlobPart], { type: 'image/png' }));
     setTimeout(() => { if (previewSrc) URL.revokeObjectURL(previewSrc); }, 15000);
   }
-  showWikiModal({ kindLabel: 'Item', page, previewSrc, pngBytes, store, onStatus });
+  showWikiModal({ kindLabel: 'Item', page, preset: ctx.preset, previewSrc, pngBytes, onStatus });
 }
 
 export function openMobWikiModal(
   store: StudioStore,
   mobId: string,
   mob: MobJSON,
-  canvasEl?: HTMLCanvasElement | null,
+  pngDataUrl?: string | null,
   onStatus?: (msg: string) => void,
 ): void {
   const ctx = buildWikiContextFromStore(store);
   const page = generateMobWiki(ctx, mobId, mob);
-  let previewSrc: string | null = null;
-  let pngBytes: Uint8Array | null = null;
-  if (canvasEl) {
-    try {
-      previewSrc = canvasEl.toDataURL('image/png');
-      pngBytes = dataUrlToBytes(previewSrc);
-    } catch {
-      /* ignore tainted/headless canvas */
-    }
-  }
-  showWikiModal({ kindLabel: 'Mob', page, previewSrc, pngBytes, store, onStatus });
+  const previewSrc = pngDataUrl || null;
+  const pngBytes = previewSrc ? dataUrlToBytes(previewSrc) : null;
+  showWikiModal({ kindLabel: 'Mob', page, previewSrc, pngBytes, onStatus });
 }

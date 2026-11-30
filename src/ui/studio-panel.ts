@@ -119,6 +119,7 @@ import { StudioStore } from './studio-store';
 import { blockThumbCache } from './block-thumb-renderer';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { graphicsAntialias, loadGraphicsPrefs, trackRenderer } from './components/graphics-prefs';
+import { highlightJsonHtml } from '../core/syntax-highlight';
 import {
   BlenderModalTransform,
   isEditableTarget,
@@ -674,7 +675,7 @@ export class ModelStudioPanel {
                 <label class="f" title="${esc(BLOCK_FIELD_HELP.IsPatch)}"><span>Patch Block</span><input id="st-ispatch" type="checkbox" title="Patch existing Default block vs add Custom block" /></label>
                 <label class="f" title="${esc(BLOCK_FIELD_HELP.Recipe)}"><span>Recipe</span><input id="st-recipe" type="text" placeholder="iron_panels:4, plastic:1" /></label>
               </div>
-              <textarea id="st-raw-json" class="st-rawjson" readonly style="display:none"></textarea>
+              <pre id="st-raw-json" class="st-rawjson mono" style="display:none;margin:0;padding:8px;overflow:auto;background:#0a0d13;color:#d6deeb;white-space:pre;"></pre>
               <div id="st-valid" class="st-valid" style="display:none"></div>
             </div>
           </div>
@@ -3215,7 +3216,7 @@ export class ModelStudioPanel {
     const obj = m.isPatch
       ? { ID: m.blockId, Model: model, IsTransparent: m.isTransparent, FrontDirection: m.frontDirection, Textures: hasOff ? { Active: faces(tex), Inactive: faces(offName) } : { Active: faces(tex) } }
       : { ID: m.blockId, Name: m.name, Description: m.description, Category: m.category, Type: m.type === 'cube' ? 'block' : m.type, Model: model, IsTransparent: m.isTransparent, FrontDirection: m.frontDirection, Mass: m.mass, Durability: m.durability, PowerToDrill: m.powerToDrill, Textures: hasOff ? { Active: faces(tex), Inactive: faces(offName) } : { Active: faces(tex) } };
-    this.q<HTMLTextAreaElement>('#st-raw-json').value = JSON.stringify(obj, null, 2);
+    this.q<HTMLElement>('#st-raw-json').innerHTML = highlightJsonHtml(JSON.stringify(obj, null, 2));
   }
 
   private renderValidation() {
