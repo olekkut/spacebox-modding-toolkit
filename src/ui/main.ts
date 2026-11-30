@@ -1888,11 +1888,21 @@ let shipsRightSplitter: Splitter | null = null;
     put('corvette', () => corvetteIconPng());
     backstage?.refreshIcons();
     if (import.meta.env.DEV) {
-      void fetch('/__dev/file?p=icon.png').then(async (r) => {
-        if (!r.ok || !(r.headers.get('content-type') ?? 'image/png').includes('png')) return;
-        const b = new Uint8Array(await r.arrayBuffer());
-        if (b[0] === 0x89 && b[1] === 0x50) { sampleIcons.default = pngUrl(b)!; backstage?.refreshIcons(); }
-      }).catch(() => { /* no dev GameSet */ });
+      void fetch('/__dev/info')
+        .then(async (infoRes) => {
+          if (!infoRes.ok) return;
+          const info = (await infoRes.json()) as { gameset?: boolean };
+          if (!info.gameset) return;
+          const listRes = await fetch('/__dev/list');
+          if (!listRes.ok) return;
+          const list = (await listRes.json()) as string[];
+          if (!Array.isArray(list) || !list.includes('icon.png')) return;
+          const r = await fetch('/__dev/file?p=icon.png');
+          if (!r.ok || !(r.headers.get('content-type') ?? 'image/png').includes('png')) return;
+          const b = new Uint8Array(await r.arrayBuffer());
+          if (b[0] === 0x89 && b[1] === 0x50) { sampleIcons.default = pngUrl(b)!; backstage?.refreshIcons(); }
+        })
+        .catch(() => { /* no dev GameSet */ });
     }
   }, 50);
 

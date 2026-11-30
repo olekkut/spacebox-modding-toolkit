@@ -873,6 +873,10 @@ export class StudioStore {
         entry = { ...entry, before: null as unknown as T };
       }
     }
+    const resolvedBeforeJson = JSON.stringify(entry.before ?? null);
+    if (resolvedBeforeJson === afterJson && (!entry.previousEntityId || entry.previousEntityId === entry.entityId)) {
+      return;
+    }
     if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
       this.entityBaseline.set(`${entry.kind}:${entry.previousEntityId}`, 'null');
       if (entry.previousFilePath) {
@@ -1876,7 +1880,26 @@ export class StudioStore {
       const wantHelp = this.fieldSchema.fields('BlockJSON').length < 40;
       if (wantHelp) need.push('Resources/Editor/field-help.json');
       if (need.length > 0) {
-        await Promise.all(need.map(async (p) => {
+        let availablePaths: Set<string> | null = null;
+        try {
+          const infoRes = await fetch('/__dev/info');
+          if (infoRes.ok && !(infoRes.headers.get('content-type') ?? '').toLowerCase().includes('text/html')) {
+            const info = (await infoRes.json()) as { gameset?: boolean };
+            if (info.gameset) {
+              const listRes = await fetch('/__dev/list');
+              if (listRes.ok && !(listRes.headers.get('content-type') ?? '').toLowerCase().includes('text/html')) {
+                const list = (await listRes.json()) as string[];
+                if (Array.isArray(list)) {
+                  availablePaths = new Set(list.map((x) => String(x).replace(/\\/g, '/')));
+                }
+              }
+            }
+          }
+        } catch {
+          availablePaths = null;
+        }
+        const existingNeed = availablePaths ? need.filter((p) => availablePaths!.has(p)) : [];
+        await Promise.all(existingNeed.map(async (p) => {
           try {
             const res = await fetch(`/__dev/file?p=${encodeURIComponent(p)}`);
             if (!res.ok) return;
