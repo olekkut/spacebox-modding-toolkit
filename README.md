@@ -27,8 +27,8 @@
 
 | Channel | Branch | Live URL | Stability |
 |---|---|---|---|
-| **Main (Recommended)** | `main` | https://olekkut.github.io/spacebox-modding-toolkit/ | Tested Epoch releases; recommended for regular modding work. |
-| **Dev (Preview / Unstable)** | `dev` | https://dev.spacebox-modding-toolkit.pages.dev | Latest experimental features and UI updates; may contain bugs or breaking changes. |
+| **Main (Recommended because relatively "stable" :D)** | `main` | https://olekkut.github.io/spacebox-modding-toolkit/ | Tested Epoch releases; recommended for regular modding work. |
+| **Dev (Unstable because it's bleeding-edge preview)** | `dev` | https://dev.spacebox-modding-toolkit.pages.dev | Latest experimental features and UI updates; may contain bugs or breaking changes. |
 
 > Note: Browser preferences and `File > Recover` autosaves are stored locally per domain, so Main and Dev keep separate browser storage.
 
