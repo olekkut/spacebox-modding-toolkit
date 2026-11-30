@@ -1,7 +1,9 @@
 # Build & dependencies
-node_modules/
+node_modules
 dist/
 coverage/
+test-results/
+playwright-report/
 .vite/
 *.log
 *.tmp
