@@ -1,0 +1,498 @@
+// Desktop menu bar action dispatcher (File / Edit / View / Window / Tools / Help), CAD Ribbon,
+// Start / File Backstage hub, command search palette, quick header controls, and global app shortcuts.
+
+import { CHROMA_FOLDER_NAME, buildChromaHullFiles } from '../../core/chromahull';
+import { AERO_FOLDER_NAME, buildAeroShapesFiles } from '../../core/aeroshapes';
+import { DOORS_FOLDER_NAME, buildDoorsFiles } from '../../core/doors';
+import { importWorkspaceFromFiles } from '../../core/studio-workspace';
+import { isWikiAddonActiveForWorkspace, loadWikiAddonPrefs } from '../../core/wiki-prefs';
+import { mechworksIconPng } from '../../core/mechworks-icon';
+import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
+import { escapeHtml } from '../../core/syntax-highlight';
+import { DEFAULT_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
+import { canMigrate, previewMigration } from '../../schema/migrator';
+import { loadStudioKeymap, studioShortcutsForPreset } from '../../studio/keymap';
+import type { Viewer } from '../../viewer/viewer';
+import { isAutosaveEnabled, setAutosaveEnabled, type StudioStore } from '../studio-store';
+import { Splitter } from '../components/splitter';
+import { DesktopMenuBar, STUDIO_MENUS, showInfoModal, type MenuActionId } from '../components/menu-bar';
+import { Ribbon, loadRibbonPrefs } from '../components/ribbon';
+import { Backstage, type BackstageSample } from '../components/backstage';
+import { attachCommandPalette, type PaletteCommand } from '../components/command-palette';
+import { rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from '../components/welcome-modal';
+import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from '../components/ui-scale';
+import { bindQuickUndoButtons, runStoreHistory } from '../components/quick-undo';
+import { downloadBlob } from '../components/render-preserve';
+import { exportWikiPackZip } from '../components/wiki-modal';
+import { $ } from '../ships/ship-builder-core';
+import type { ShipBuilderController } from '../ships/ship-builder-panel';
+import type { WorkspaceShell } from './workspace-shell';
+
+export function mountAppMenusAndPalette(opts: {
+  store: StudioStore;
+  viewer: Viewer;
+  ships: ShipBuilderController;
+  shell: WorkspaceShell;
+  openPreferences: (tab: 'general' | 'layout') => boolean;
+  openWelcomeFallback: () => void;
+  loadDevGameSetSafe: () => Promise<void>;
+  onStatus: (msg: string) => void;
+  onFail: (msg: string) => void;
+}) {
+  const { store: studioStore, viewer, ships, shell, onStatus: status, onFail: fail } = opts;
+  let newModTargetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
+
+  const triggerMenuAction = (action: MenuActionId): void => {
+    if (handleUiScaleAction(action)) return;
+    const activeWs = shell.getActiveWs();
+    switch (action) {
+      // File
+      case 'file:new-mod':
+        void shell.switchWorkspace('mod', { modSection: 'overview' }).then(() => {
+          studioStore.loadBlankMod(newModTargetVersion);
+          status(`Created new blank Mod Workspace (${getVersionProfile(newModTargetVersion).label})`);
+        });
+        break;
+      case 'file:open-folder':
+        void shell.switchWorkspace('mod').then(() => {
+          const btn = document.getElementById('mh-open-dir') as HTMLButtonElement | null;
+          if (btn) btn.click(); else (document.getElementById('mh-in-folder') as HTMLInputElement | null)?.click();
+        });
+        break;
+      case 'file:demo-mechworks':
+        void shell.switchWorkspace('mod', { modSection: 'overview' }).then(() => {
+          studioStore.loadDemoMechWorks();
+          status('Loaded MechWorks Demo Workspace');
+        });
+        break;
+      case 'file:save-folder':
+        void shell.switchWorkspace('mod').then(() => (document.getElementById('mh-save-dir') as HTMLButtonElement | null)?.click());
+        break;
+      case 'file:load-gameset':
+        $('in-gameset').click();
+        break;
+      case 'file:load-default-online':
+        void opts.loadDevGameSetSafe();
+        break;
+      case 'file:open-structure':
+        void shell.switchWorkspace('ships').then(() => $('in-model').click());
+        break;
+      case 'file:import-model':
+        void shell.switchWorkspace('studio').then(() => (document.getElementById('st-in-import') as HTMLInputElement | null)?.click());
+        break;
+      case 'file:export-mod-zip':
+        try { status(studioStore.exportZip()); } catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+        break;
+      case 'file:export-sbs':
+        void shell.switchWorkspace('ships').then(() => $('btn-export').click());
+        break;
+
+      // Edit
+      case 'edit:undo':
+        if (activeWs === 'ships') $('btn-undo').click();
+        else status(runStoreHistory(studioStore, activeWs, 'undo') ? 'Undo' : 'Nothing to undo');
+        break;
+      case 'edit:redo':
+        if (activeWs === 'ships') $('btn-redo').click();
+        else status(runStoreHistory(studioStore, activeWs, 'redo') ? 'Redo' : 'Nothing to redo');
+        break;
+      case 'edit:reset-remaps':
+        void shell.switchWorkspace('ships').then(() => (document.getElementById('btn-reset-rules') as HTMLButtonElement | null)?.click());
+        break;
+      case 'edit:auto-unwrap-uvs':
+        void shell.switchWorkspace('studio').then(() => (document.getElementById('st-unwrap') as HTMLButtonElement | null)?.click());
+        break;
+      case 'edit:bake-rotation':
+        void shell.switchWorkspace('studio').then(() => (document.querySelector('button[data-qact="rot-bake"]') as HTMLButtonElement | null)?.click());
+        break;
+
+      // View
+      case 'view:cam-fit':
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="fit"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="iso"]') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:cam-front':
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="front"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="front"]') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:cam-top':
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="top"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="top"]') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:cam-side':
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="side"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="side"]') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:cam-iso':
+        if (activeWs === 'ships') (document.querySelector('#cams button[data-view="iso"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="iso"]') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:toggle-autorotate':
+        if (activeWs === 'ships') (document.getElementById('cam-rotate') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.getElementById('st-auto-rot') as HTMLButtonElement | null)?.click();
+        break;
+      case 'view:toggle-wireframe':
+        if (activeWs === 'studio') (document.getElementById('st-wire-vis') as HTMLButtonElement | null)?.click();
+        else void shell.switchWorkspace('studio').then(() => (document.getElementById('st-wire-vis') as HTMLButtonElement | null)?.click());
+        break;
+      case 'view:preview-inactive':
+        if (activeWs === 'studio') (document.getElementById('st-prev-state') as HTMLButtonElement | null)?.click();
+        else {
+          const chk = document.getElementById('blk-preview-inactive-toggle') as HTMLInputElement | null;
+          if (chk) { chk.checked = !chk.checked; chk.dispatchEvent(new Event('change')); }
+        }
+        break;
+
+      // Window
+      case 'window:toggle-left':
+        if (activeWs === 'ships') ships.toggleLeftSplitter();
+        else if (activeWs === 'studio') Splitter.toggleById('studio-col1');
+        else Splitter.toggleById('mod-nav');
+        break;
+      case 'window:toggle-right':
+        if (activeWs === 'ships') ships.toggleRightSplitter();
+        else if (activeWs === 'studio') document.querySelector<HTMLElement>('.ui-splitter[data-splitter-id="studio-col4"]')?.dispatchEvent(new MouseEvent('dblclick'));
+        break;
+      case 'window:reset-layout':
+        for (const dm of shell.getDockManagers()) dm.resetLayout();
+        Splitter.resetAll();
+        viewer.requestRender();
+        status('Window layout reset: every panel is back in its default dock');
+        break;
+      case 'app:preferences':
+        opts.openPreferences('general');
+        break;
+      case 'window:reset-splitters':
+        Splitter.resetAll();
+        viewer.requestRender();
+        status('Reset all panel splitter widths to default');
+        break;
+
+      // Tools
+      case 'tools:generate-sdf':
+        void shell.switchWorkspace('ships').then(() => $('btn-generate').click());
+        break;
+      case 'tools:compile-atlas':
+        void shell.switchWorkspace('mod', { modSection: 'atlases' }).then(() => {
+          studioStore.cachedAtlas = null;
+          studioStore.getAtlas();
+          status('Compiled texture atlases (Active, Emissions, Items)');
+        });
+        break;
+      case 'tools:export-wiki-pack':
+        if (!isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), studioStore.workspace.extendsMod)) {
+          status('MediaWiki Exporter add-on is disabled for this workspace (configure in Preferences > Add-ons).');
+          break;
+        }
+        try { status(exportWikiPackZip(studioStore, true)); } catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+        break;
+      case 'tools:toggle-sync-mod': {
+        const chk = $('chk-sync-mod') as HTMLInputElement;
+        chk.checked = !chk.checked;
+        chk.dispatchEvent(new Event('change'));
+        break;
+      }
+
+      // Help
+      case 'help:shortcuts': {
+        const preset = loadStudioKeymap();
+        const rows = studioShortcutsForPreset(preset);
+        showInfoModal(
+          `Keyboard Shortcuts (3D Studio: ${preset === 'blender' ? 'Blender' : 'Default'})`,
+          `<div style="display:grid;grid-template-columns:150px 1fr;gap:6px 12px">${rows.map(([k, v]) => `<kbd>${escapeHtml(k)}</kbd><span>${escapeHtml(v)}</span>`).join('')}</div>`,
+        );
+        break;
+      }
+      case 'help:schema-rules': {
+        const prof = getVersionProfile(studioStore.targetVersion);
+        const val = studioStore.validateActiveWorkspace();
+        const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
+          ? previewMigration(studioStore.getValidationInput(), '0.1.5.1', '0.1.6') : null;
+        const diagHtml = val.diagnostics.length === 0
+          ? `<div style="color:var(--ok);margin-bottom:10px;">All active workspace entries pass ${prof.label} schema validation (0 errors, 0 warnings).</div>`
+          : `<div style="margin-bottom:10px;">
+              <div style="margin-bottom:6px;font-weight:600;">Active Workspace Diagnostics (${val.counts.error} errors, ${val.counts.warning} warnings, ${val.counts.deprecated} deprecated):</div>
+              <div style="max-height:210px;overflow:auto;display:grid;gap:4px;">
+                ${val.diagnostics.slice(0, 40).map((d) => `<div style="padding:4px 6px;background:var(--panel2);border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};font-size:11.5px;">
+                  <b>${d.severity.toUpperCase()}</b> <code>${escapeHtml(d.entityId)}${d.field ? `.${escapeHtml(d.field)}` : ''}</code>: ${escapeHtml(d.message)}
+                  ${d.suggestion ? `<div style="color:var(--dim);font-size:11px;">Hint: ${escapeHtml(d.suggestion)}</div>` : ''}
+                </div>`).join('')}
+              </div>
+            </div>`;
+        const migHtml = mig && mig.changes.length > 0
+          ? `<div style="margin-bottom:10px;padding:6px 8px;background:var(--panel2);border:1px solid var(--line2);font-size:11.5px;"><b>0.1.5.1 -> 0.1.6 Migration Preview:</b> ${mig.changes.length} planned update(s) ready for Epoch 1 migrator.</div>` : '';
+        showInfoModal(
+          `${prof.label} Schema Rules & Validation`,
+          `${diagHtml}${migHtml}
+          <ul style="margin:0;padding-left:18px;display:grid;gap:6px">
+            <li><b>Active Profile:</b> <code>${prof.id}</code> (${prof.blockTypes.length} block types, ${prof.itemTypes.length} item types, ${prof.components.length} components, ${prof.mobBehaviours.length} mob behaviours).</li>
+            <li><b>Block Name / Description:</b> Max 20 / 72 chars; Mass &amp; Durability <code>1..255</code>; PowerToDrill <code>0..255</code>.</li>
+            <li><b>3D Bounds:</b> Volumetric <code>.obj</code> vertices fit within <code>[-0.5, 0.5]</code> (centered) or <code>[0, 1]</code> (Spacebox patch convention).</li>
+            <li><b>Textures:</b> <code>16px..1024px</code> PNG (Active, Inactive, and Emissions glow layer; <code>4096px</code> atlases).</li>
+          </ul>`,
+        );
+        break;
+      }
+      case 'help:welcome':
+        shell.openStartScreen() || opts.openWelcomeFallback();
+        break;
+      case 'help:github':
+        window.open('https://github.com/PasterLak/SpaceboxModding', '_blank', 'noopener,noreferrer');
+        break;
+    }
+  };
+
+  // ---------- Desktop Menu Bar & Header Quick Controls ----------
+  const menuEl = document.getElementById('app-menubar');
+  if (menuEl) new DesktopMenuBar(menuEl, { onAction: triggerMenuAction });
+
+  document.getElementById('hdr-ui-scale-down')?.addEventListener('click', () => triggerMenuAction('view:ui-scale-down'));
+  document.getElementById('hdr-ui-scale-up')?.addEventListener('click', () => triggerMenuAction('view:ui-scale-up'));
+  document.getElementById('hdr-ui-scale-reset')?.addEventListener('click', () => triggerMenuAction('view:ui-scale-reset'));
+  applyUiScale(loadUiScale(), false);
+  document.getElementById('hdr-quick-open')?.addEventListener('click', () => triggerMenuAction('file:open-folder'));
+  document.getElementById('hdr-quick-save')?.addEventListener('click', () => triggerMenuAction('file:save-folder'));
+  document.getElementById('hdr-quick-export')?.addEventListener('click', () => {
+    triggerMenuAction(shell.getActiveWs() === 'ships' ? 'file:export-sbs' : 'file:export-mod-zip');
+  });
+
+  // ---------- Contextual CAD Ribbon ----------
+  const ribbonEl = document.getElementById('app-ribbon');
+  if (ribbonEl) {
+    const ribbon = new Ribbon(ribbonEl, {
+      onWorkspace: (ws) => void shell.switchWorkspace(ws),
+      onAction: (a) => {
+        if (a === 'studio:toggle-uv-pane') {
+          const hidden = document.querySelector('#ws-studio .st-main')?.classList.toggle('uv-hidden') ?? false;
+          window.dispatchEvent(new Event('resize'));
+          status(hidden ? '2D UV pane hidden: full-width 3D viewport' : '2D UV pane shown');
+        } else if (a === 'app:preferences-layout') opts.openPreferences('layout');
+        else triggerMenuAction(a as MenuActionId);
+      },
+      onStatus: status,
+      prefs: loadRibbonPrefs(),
+      searchEl: document.getElementById('hdr-search'),
+    });
+    shell.setRibbon(ribbon);
+    ribbon.setWorkspace(shell.getActiveWs());
+    document.getElementById('ws-stage')?.addEventListener('click', () => shell.refreshChrome(), true);
+    document.getElementById('ws-stage')?.addEventListener('change', () => shell.refreshChrome(), true);
+    studioStore.subscribe(() => shell.refreshChrome());
+  }
+
+  // ---------- Start / File Backstage Hub & Sample Icons ----------
+  const inNewTab = (): void => { if (studioStore.hasActiveSession) studioStore.openNextInNewTab = true; };
+  const openDemoShip = (): void => {
+    if (studioStore.hasActiveSession) studioStore.createNewSessionTab({ title: 'Starter Corvette Mk1', workspaceTab: 'ships' });
+    else studioStore.hasActiveSession = true;
+    void shell.switchWorkspace('ships').then(() => ships.loadDemo());
+  };
+
+  const runWelcomeAction = (a: WelcomeAction): void => {
+    if (a === 'open-gameset' || a === 'open-extension' || a === 'load-mechworks' || a === 'load-dev-gameset' || a === 'new-extension') inNewTab();
+    switch (a) {
+      case 'open-gameset': triggerMenuAction('file:load-gameset'); break;
+      case 'open-extension': triggerMenuAction('file:open-folder'); break;
+      case 'new-extension': triggerMenuAction('file:new-mod'); break;
+      case 'load-mechworks': triggerMenuAction('file:demo-mechworks'); break;
+      case 'open-studio': void shell.switchWorkspace('studio'); break;
+      case 'open-ships': void shell.switchWorkspace('ships'); break;
+      case 'load-dev-gameset': void opts.loadDevGameSetSafe(); break;
+      case 'demo-ship': openDemoShip(); break;
+    }
+  };
+
+  const sampleIcons: Partial<Record<BackstageSample, string>> = {};
+  const pngUrl = (b: Uint8Array | undefined) => (b ? URL.createObjectURL(new Blob([b as BlobPart], { type: 'image/png' })) : undefined);
+  setTimeout(() => {
+    const put = (k: BackstageSample, f: () => Uint8Array | undefined) => {
+      try { const u = pngUrl(f()); if (u) sampleIcons[k] = u; } catch { /* keep vector art */ }
+    };
+    put('mechworks', () => mechworksIconPng());
+    put('doors', () => buildDoorsFiles()['icon.png']);
+    put('aero', () => buildAeroShapesFiles()['icon.png']);
+    put('chroma', () => buildChromaHullFiles()['icon.png']);
+    put('default', () => defaultGameSetIconPng());
+    put('corvette', () => corvetteIconPng());
+    shell.getBackstage()?.refreshIcons();
+    if (import.meta.env.DEV) {
+      void fetch('/__dev/info')
+        .then(async (infoRes) => {
+          if (!infoRes.ok) return;
+          const info = (await infoRes.json()) as { gameset?: boolean };
+          if (!info.gameset) return;
+          const listRes = await fetch('/__dev/list');
+          if (!listRes.ok) return;
+          const list = (await listRes.json()) as string[];
+          if (!Array.isArray(list) || !list.includes('icon.png')) return;
+          const r = await fetch('/__dev/file?p=icon.png');
+          if (!r.ok || !(r.headers.get('content-type') ?? 'image/png').includes('png')) return;
+          const b = new Uint8Array(await r.arrayBuffer());
+          if (b[0] === 0x89 && b[1] === 0x50) { sampleIcons.default = pngUrl(b)!; shell.getBackstage()?.refreshIcons(); }
+        })
+        .catch(() => { /* no dev GameSet */ });
+    }
+  }, 50);
+
+  const loadPack = (label: string, files: Record<string, Uint8Array>): void => {
+    inNewTab();
+    void shell.switchWorkspace('mod', { modSection: 'overview' }).then(() => {
+      studioStore.replaceWorkspace(importWorkspaceFromFiles(files), null);
+      rememberRecent(label, 'open-extension');
+      status(`Loaded ${label} (${studioStore.workspace.projects.length} blocks)`);
+    });
+  };
+
+  const importAnyFile = (): void => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.sbs,.schem,.litematic,.schematic,.nbt,.mcstructure,.obj,.bbmodel,.json,.png';
+    inp.addEventListener('change', () => {
+      const f = inp.files?.[0];
+      if (!f) return;
+      const structure = /\.(sbs|schem|litematic|schematic|nbt|mcstructure)$/i.test(f.name);
+      const targetId = structure ? 'in-model' : 'st-in-import';
+      void shell.switchWorkspace(structure ? 'ships' : 'studio').then(() => {
+        const target = document.getElementById(targetId) as HTMLInputElement | null;
+        if (!target) return;
+        const dt = new DataTransfer();
+        dt.items.add(f);
+        target.files = dt.files;
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+    inp.click();
+  };
+
+  const backstageEl = document.getElementById('backstage');
+  if (backstageEl) {
+    const backstage = new Backstage(backstageEl, {
+      projectName: () => {
+        const cur = studioStore.sessions.find((t) => t.id === studioStore.activeSessionId);
+        return cur ? studioStore.sessionTitle(cur) : 'Untitled';
+      },
+      hasSession: () => studioStore.hasActiveSession,
+      sampleIcons: () => sampleIcons,
+      onPreferences: () => opts.openPreferences('general'),
+      getNewModVersion: () => newModTargetVersion,
+      setNewModVersion: (v) => { newModTargetVersion = v; },
+      onNew: (kind) => {
+        if (kind === 'mod') {
+          if (studioStore.hasActiveSession) {
+            studioStore.createNewSessionTab({ title: undefined, targetVersion: newModTargetVersion });
+            void shell.switchWorkspace('mod', { modSection: 'overview' });
+            status(`New blank mod opened (${getVersionProfile(newModTargetVersion).label})`);
+          } else triggerMenuAction('file:new-mod');
+        } else if (kind === 'block') {
+          if (studioStore.hasActiveSession) studioStore.createNewSessionTab({ workspaceTab: 'studio', targetVersion: newModTargetVersion });
+          else studioStore.loadBlankMod(newModTargetVersion);
+          void shell.switchWorkspace('studio').then(() => (document.getElementById('st-new-block') as HTMLButtonElement | null)?.click());
+        } else if (kind === 'open') { inNewTab(); triggerMenuAction('file:open-folder'); }
+        else { studioStore.hasActiveSession = true; importAnyFile(); }
+      },
+      onSave: () => triggerMenuAction('file:save-folder'),
+      onSaveAs: () => triggerMenuAction('file:export-mod-zip'),
+      onExport: () => {
+        const activeWs = shell.getActiveWs();
+        if (activeWs === 'ships') triggerMenuAction('file:export-sbs');
+        else if (activeWs === 'studio') (document.getElementById('st-btn-obj') as HTMLButtonElement | null)?.click();
+        else triggerMenuAction('file:export-mod-zip');
+      },
+      onModProperties: () => void shell.switchWorkspace('mod', { modSection: 'overview' }),
+      onSample: (key) => {
+        if (key === 'mechworks') { inNewTab(); triggerMenuAction('file:demo-mechworks'); }
+        else if (key === 'doors') loadPack(DOORS_FOLDER_NAME, buildDoorsFiles());
+        else if (key === 'aero') loadPack(AERO_FOLDER_NAME, buildAeroShapesFiles());
+        else if (key === 'chroma') loadPack(CHROMA_FOLDER_NAME, buildChromaHullFiles());
+        else if (key === 'corvette') openDemoShip();
+        else { inNewTab(); void opts.loadDevGameSetSafe(); }
+      },
+      onRecent: (entry) => runWelcomeAction(entry.action),
+      listRecover: () => studioStore.autosaves.list(),
+      onRestore: async (id) => {
+        const meta = await studioStore.restoreAutosave(id);
+        if (meta) status(`Restored "${meta.modName}" from ${new Date(meta.at).toLocaleString()}`);
+        else fail('That recovery snapshot could not be read');
+      },
+      onDownload: async (id) => {
+        const z = await studioStore.autosaveZip(id);
+        if (z) downloadBlob(new Blob([z.bytes as BlobPart], { type: 'application/zip' }), z.name);
+      },
+      onDelete: async (id) => { await studioStore.autosaves.remove(id); status('Recovery snapshot deleted'); },
+      getUiScale: () => getUiScale(),
+      setUiScale: (v) => { applyUiScale(v); window.dispatchEvent(new Event('resize')); },
+      getAutosave: () => isAutosaveEnabled(),
+      setAutosave: (v) => setAutosaveEnabled(v),
+      getShowStart: () => shouldShowWelcomeOnStartup(),
+      setShowStart: (v) => setShowWelcomeOnStartup(v),
+      shortcuts: () => [
+        ['Ctrl+N', 'New (Start screen)'], ['Ctrl+O', 'Open a Mod or GameSet folder'], ['Ctrl+S', 'Save folder'],
+        ['Ctrl+Shift+S', 'Save As (.zip)'], ['Ctrl+,', 'Preferences'], ['Esc', 'Close the Start screen'],
+        ['/ or Ctrl+K', 'Search commands'],
+        ...studioShortcutsForPreset(loadStudioKeymap()),
+      ],
+    });
+    shell.setBackstage(backstage);
+    document.getElementById('btn-home-backstage')?.addEventListener('click', () => backstage.toggle('start'));
+    document.getElementById('hdr-help-btn')?.addEventListener('click', () => backstage.toggle('shortcuts'));
+    document.getElementById('btn-file-backstage')?.addEventListener('click', () => backstage.toggle('start'));
+    shell.bindDocTabs();
+  }
+
+  // ---------- Command Palette & Global Keyboard Shortcuts ----------
+  const cmdInput = document.getElementById('hdr-cmd-search') as HTMLInputElement | null;
+  const cmdResults = document.getElementById('hdr-cmd-results');
+  const palette = cmdInput && cmdResults ? attachCommandPalette(cmdInput, cmdResults, () => {
+    const out: PaletteCommand[] = [];
+    const wsName = { mod: 'Mod IDE', studio: '3D Studio', ships: 'Ships' } as const;
+    for (const c of Ribbon.allCommands()) {
+      if (c.group === 'Window' && c.ws !== 'mod') continue;
+      out.push({
+        id: `rb:${c.ws}:${c.button.id}`, label: c.button.label, hint: `${wsName[c.ws]} / ${c.group}`, keywords: c.button.title,
+        run: () => void shell.switchWorkspace(c.ws).then(() => requestAnimationFrame(() => shell.getRibbon()?.run(c.button.id))),
+      });
+    }
+    for (const g of STUDIO_MENUS) {
+      for (const it of g.items) {
+        if (it.separator || !it.id) continue;
+        out.push({ id: `menu:${it.id}`, label: it.label ?? String(it.id), hint: `${g.label}${it.shortcut ? `  ${it.shortcut}` : ''}`, run: () => triggerMenuAction(it.id as MenuActionId) });
+      }
+    }
+    out.push({ id: 'bs:start', label: 'Start screen', hint: 'File', run: () => void shell.getBackstage()?.open('start') });
+    out.push({ id: 'bs:recover', label: 'Recover autosaved session', hint: 'File', keywords: 'restore autosave backup', run: () => void shell.getBackstage()?.open('recover') });
+    studioStore.workspace.projects.forEach((p, i) => out.push({
+      id: `block:${p.meta.blockId}`, label: p.meta.name || p.meta.blockId, hint: `Block ${p.meta.blockId}`, keywords: p.meta.blockId,
+      run: () => void shell.switchWorkspace('studio', { blockIndex: i }),
+    }));
+    for (const [id, it] of studioStore.entities.items) {
+      out.push({ id: `item:${id}`, label: String((it as { Name?: string }).Name ?? id), hint: `Item ${id}`, keywords: id, run: () => void shell.switchWorkspace('mod', { modSection: 'items' }) });
+    }
+    return out;
+  }) : null;
+
+  cmdInput?.addEventListener('input', () => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(cmdInput.value); });
+  cmdInput?.addEventListener('blur', () => { setTimeout(() => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(''); }, 200); });
+
+  window.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (!typing && !ctrl && e.key === '/') { e.preventDefault(); palette?.focus(); return; }
+    if (!ctrl) return;
+    if (k === 'k') { e.preventDefault(); palette?.focus(); }
+    else if (k === 'n' && !e.shiftKey && !e.altKey) { e.preventDefault(); void shell.getBackstage()?.open('new'); }
+    else if (k === 'o' && !e.shiftKey) { e.preventDefault(); triggerMenuAction('file:open-folder'); }
+    else if (k === 's' && e.shiftKey) { e.preventDefault(); triggerMenuAction('file:export-mod-zip'); }
+    else if (k === 's') { e.preventDefault(); triggerMenuAction('file:save-folder'); }
+    else if (e.key === ',') { e.preventDefault(); if (!opts.openPreferences('general')) void shell.getBackstage()?.open('preferences'); }
+  });
+
+  bindQuickUndoButtons(
+    document.getElementById('hdr-quick-undo'),
+    document.getElementById('hdr-quick-redo'),
+    (dir) => triggerMenuAction(dir === 'undo' ? 'edit:undo' : 'edit:redo'),
+  );
+
+  return { triggerMenuAction, runWelcomeAction };
+}
