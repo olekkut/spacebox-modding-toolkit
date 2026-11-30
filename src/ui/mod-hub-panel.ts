@@ -138,6 +138,7 @@ export class ModPackHubPanel {
   setActive(visible: boolean, section?: ModHubSection): void {
     this.active = visible;
     if (!visible) {
+      if (this.mounted) this.syncSectionVisibility();
       requestAnimationFrame(() => releaseHiddenPreviews());
       return;
     }
@@ -499,7 +500,9 @@ export class ModPackHubPanel {
     for (const s of sections) {
       const el = this.root.querySelector<HTMLElement>(`#mh-sec-${s}`);
       if (el) {
-        el.style.display = this.section === s ? 'block' : 'none';
+        const visible = this.active && this.section === s;
+        el.style.display = visible ? 'block' : 'none';
+        el.dataset.hubHidden = visible ? '0' : '1';
       }
     }
     this.root.querySelectorAll('#mh-nav button[data-sec]').forEach((b) =>
@@ -585,8 +588,10 @@ export class ModPackHubPanel {
         const wrap = this.q<HTMLElement>('#mh-sec-player');
         this.playerPanel = new PlayerPanel(wrap, this.store, this.cb);
         preserveRender(this.playerPanel as never, wrap);
+        this.playerPanel.mount();
+      } else {
+        this.playerPanel.render();
       }
-      this.playerPanel.mount();
     } else if (this.section === 'blocks') {
       if (!this.blocksPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-blocks');
@@ -599,43 +604,55 @@ export class ModPackHubPanel {
         const wrap = this.q<HTMLElement>('#mh-sec-items');
         this.itemsPanel = new ItemsPanel(wrap, this.store, this.cb);
         preserveRender(this.itemsPanel as never, wrap);
+        this.itemsPanel.mount();
+      } else {
+        this.itemsPanel.render();
       }
-      this.itemsPanel.mount();
     } else if (this.section === 'projectiles') {
       if (!this.projectilesPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-projectiles');
         this.projectilesPanel = new ProjectilesPanel(wrap, this.store, this.cb);
         preserveRender(this.projectilesPanel as never, wrap);
+        this.projectilesPanel.mount();
+      } else {
+        this.projectilesPanel.render();
       }
-      this.projectilesPanel.mount();
     } else if (this.section === 'mobs') {
       if (!this.mobsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-mobs');
         this.mobsPanel = new MobsPanel(wrap, this.store, this.cb);
         preserveRender(this.mobsPanel as never, wrap);
+        this.mobsPanel.mount();
+      } else {
+        this.mobsPanel.render();
       }
-      this.mobsPanel.mount();
     } else if (this.section === 'recipes') {
       if (!this.recipesPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-recipes');
         this.recipesPanel = new RecipesPanel(wrap, this.store, this.cb);
         preserveRender(this.recipesPanel as never, wrap);
+        this.recipesPanel.mount();
+      } else {
+        this.recipesPanel.render();
       }
-      this.recipesPanel.mount();
     } else if (this.section === 'disassembly') {
       if (!this.disassemblyPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-disassembly');
         this.disassemblyPanel = new DisassemblyPanel(wrap, this.store, this.cb);
         preserveRender(this.disassemblyPanel as never, wrap);
+        this.disassemblyPanel.mount();
+      } else {
+        this.disassemblyPanel.render();
       }
-      this.disassemblyPanel.mount();
     } else if (this.section === 'loot') {
       if (!this.lootPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-loot');
         this.lootPanel = new LootPanel(wrap, this.store, this.cb);
         preserveRender(this.lootPanel as never, wrap);
+        this.lootPanel.mount();
+      } else {
+        this.lootPanel.render();
       }
-      this.lootPanel.mount();
     } else if (this.section === 'generation') {
       if (!this.generationPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-generation');
@@ -648,8 +665,10 @@ export class ModPackHubPanel {
         const wrap = this.q<HTMLElement>('#mh-sec-tutorials');
         this.tutorialsPanel = new TutorialsPanel(wrap, this.store, this.cb);
         preserveRender(this.tutorialsPanel as never, wrap);
+        this.tutorialsPanel.mount();
+      } else {
+        this.tutorialsPanel.render();
       }
-      this.tutorialsPanel.mount();
     } else if (this.section === 'sounds') {
       if (!this.soundsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-sounds');

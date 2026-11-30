@@ -174,7 +174,7 @@ export class ItemsPanel {
                 <button type="button" id="it-paint-sprite-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Paint 2D Item Sprite &amp; Glow Mask">${iconSvg('brush', 11)} Paint Sprite</button>
                 ${wikiActive ? '<button type="button" id="it-wiki-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Generate MediaWiki ItemInfobox source &amp; Sprite PNG">Wiki</button>' : ''}
                 <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
-                  <input type="checkbox" id="it-prev-spin" checked /> Spin
+                  <input type="checkbox" id="it-prev-spin" ${this.preview?.isAutoRotating !== false ? 'checked' : ''} /> Spin
                 </label>
                 <button type="button" id="it-prev-reset" style="padding:1px 6px;font-size:10px;">Reset</button>
               </div>
@@ -619,11 +619,12 @@ export class ItemsPanel {
   private mountPreview(): void {
     const mountEl = this.container.querySelector('#it-preview-mount') as HTMLElement | null;
     if (!mountEl) return;
-    if (this.preview) {
-      this.preview.dispose();
-      this.preview = null;
+    if (this.preview && !this.preview.isDisposed) {
+      this.preview.attachTo(mountEl);
+    } else {
+      const autoRotate = this.preview ? this.preview.isAutoRotating : true;
+      this.preview = new ItemPreview(mountEl, { autoRotate });
     }
-    this.preview = new ItemPreview(mountEl);
     this.updatePreviewItem();
   }
 

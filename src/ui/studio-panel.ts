@@ -302,6 +302,12 @@ export class ModelStudioPanel {
   private lastClientPointer = { x: 0, y: 0 };
   private suppressNextContextMenu = false;
   private unsubKeymap: (() => void) | null = null;
+  private unsubStore: (() => void) | null = null;
+  private disposed = false;
+  private boundKeyDown: ((e: KeyboardEvent) => void) | null = null;
+  private boundKeyUp: ((e: KeyboardEvent) => void) | null = null;
+  private boundPointerUp: (() => void) | null = null;
+  private boundPointerMove: ((e: PointerEvent) => void) | null = null;
 
   constructor(private root: HTMLElement, private store: StudioStore, private cb: StudioCallbacks) {}
 
@@ -309,9 +315,41 @@ export class ModelStudioPanel {
     return this.store.project;
   }
 
+  private hasBlockingModalOpen(): boolean {
+    const backstage = document.querySelector<HTMLElement>('#backstage');
+    if (backstage && !backstage.hidden && backstage.style.display !== 'none') return true;
+    const prefs = document.querySelector<HTMLElement>('#prefs-root');
+    if (prefs && !prefs.hidden && prefs.style.display !== 'none') return true;
+    return Boolean(
+      document.querySelector(
+        '#app-wiki-modal, #app-info-modal, .tp-modal-backdrop, .welcome-backdrop, .st-modal.show, #gen-modal.on, .cmd-results.open',
+      ),
+    );
+  }
+
+  private startRenderLoop(): void {
+    if (this.raf || !this.active || this.disposed || !this.mounted) return;
+    const tick = () => {
+      this.raf = 0;
+      if (!this.active || this.disposed) return;
+      this.updateDoorTest();
+      if (this.autoRotate) this.orbit.update();
+      this.renderer.render(this.scene, this.camera);
+      if (this.active && !this.disposed) {
+        this.raf = requestAnimationFrame(tick);
+      }
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+
   setActive(visible: boolean) {
+    if (this.disposed) return;
     this.active = visible;
     if (!visible) {
+      if (this.raf) {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+      }
       if (this.modalTransform.active) this.cancelModalTransform();
       return;
     }
@@ -322,8 +360,8 @@ export class ModelStudioPanel {
       this.attachSplitters();
       attachCollapsibleBoxes(this.root);
       attachNumericScrubbing(this.root);
-      this.store.subscribe((kind) => {
-        if (this.selfNotifying || !this.active || !this.mounted || kind === 'saved') return;
+      this.unsubStore = this.store.subscribe((kind) => {
+        if (this.selfNotifying || !this.active || !this.mounted || this.disposed || kind === 'saved') return;
         if (kind === 'workspace') blockThumbCache.invalidate();
         else if (kind === 'meta' || kind === 'paint') blockThumbCache.invalidate(this.project.meta.blockId);
         this.allocateGpuTextures();
@@ -337,6 +375,8 @@ export class ModelStudioPanel {
     this.syncLayerButtons();
     this.resizeViewport();
     this.syncAll();
+    this.renderer.render(this.scene, this.camera);
+    this.startRenderLoop();
   }
 
   /** Switches the studio straight into texture painting mode (used by Mod IDE "Paint Texture"). */
@@ -814,18 +854,10 @@ export class ModelStudioPanel {
     this.cursor3dMesh.visible = false;
     this.scene.add(this.cursor3dMesh);
 
-    this.resizeObs = new ResizeObserver(() => this.resizeViewport());
-    this.resizeObs.observe(wrap);
-
-    const tick = () => {
-      this.raf = requestAnimationFrame(tick);
-      this.updateDoorTest();
-      if (this.active) {
-        if (this.autoRotate) this.orbit.update();
-        this.renderer.render(this.scene, this.camera);
-      }
-    };
-    tick();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObs = new ResizeObserver(() => this.resizeViewport());
+      this.resizeObs.observe(wrap);
+    }
   }
 
   // ---- door test: arrow + dashed open position, and an animated slide of the whole model ----
@@ -1528,8 +1560,8 @@ export class ModelStudioPanel {
       const wrap = this.root.querySelector<HTMLElement>('#st-canvas-wrap');
       if (wrap) wrap.style.cursor = this.spaceHeld ? 'grab' : '';
     };
-    window.addEventListener('keydown', (e) => {
-      if (!this.active) return;
+    this.boundKeyDown = (e: KeyboardEvent) => {
+      if (!this.active || this.disposed || this.hasBlockingModalOpen()) return;
       if (e.key === 'Shift' && this.keymapPreset === 'blender' && !this.modalTransform.active) {
         this.applyOrbitKeymap(true);
       }
@@ -1628,8 +1660,10 @@ export class ModelStudioPanel {
       else if (e.key.toLowerCase() === 'i') this.setDrawTool('eyedropper');
       else if (e.key === '[') this.setBrushSize(this.brushSize - 1);
       else if (e.key === ']') this.setBrushSize(this.brushSize + 1);
-    });
-    window.addEventListener('keyup', (e) => {
+    };
+    window.addEventListener('keydown', this.boundKeyDown);
+    this.boundKeyUp = (e: KeyboardEvent) => {
+      if (this.disposed) return;
       if (e.key === 'Shift' && this.keymapPreset === 'blender' && !this.modalTransform.active) {
         this.applyOrbitKeymap(false);
       }
@@ -1637,7 +1671,8 @@ export class ModelStudioPanel {
         this.spaceHeld = false;
         updateSpaceCursor();
       }
-    });
+    };
+    window.addEventListener('keyup', this.boundKeyUp);
 
     // Starter template modal
     this.q('#st-new-block').addEventListener('click', () => {
@@ -1994,7 +2029,13 @@ export class ModelStudioPanel {
       }
       this.vpDownAt = null;
     });
-    window.addEventListener('pointerup', () => {
+    this.boundPointerUp = () => {
+      if (this.disposed) return;
+      const hadUvDrag = Boolean(this.uvDrag);
+      if (this.uvDrag) {
+        this.uvPointerUp();
+      }
+      const hadPan = Boolean(this.panning2d);
       if (this.panning2d) {
         this.panning2d = null;
         const wrap = this.root.querySelector<HTMLElement>('#st-canvas-wrap');
@@ -2005,6 +2046,8 @@ export class ModelStudioPanel {
         this.applyOrbitKeymap(false);
       }
       const painted = this.painting3d || this.pendingPaintUndo;
+      const hadPaintStroke = painted || this.painting2d || Boolean(this.shapeStartPx);
+      if (!this.active && !hadUvDrag && !hadPan && !hadPaintStroke) return;
       if (painted) {
         if (this.drawTool !== 'eraser' && this.drawTool !== 'eyedropper' && this.drawTool !== 'shift') {
           this.colorPicker?.recordRecent(this.colorHex);
@@ -2023,9 +2066,12 @@ export class ModelStudioPanel {
       this.shapeStartPx = null;
       this.lastPaintPx = null;
       this.last3dPx = null;
-      this.renderCanvas2d();
+      if (hadPaintStroke || hadUvDrag || hadPan) {
+        this.renderCanvas2d();
+      }
       if (painted) this.emitStoreChange('paint');
-    });
+    };
+    window.addEventListener('pointerup', this.boundPointerUp);
 
     // View layout focus & painter controls
     this.q('#st-view-layout').addEventListener('click', (e) => {
@@ -2220,7 +2266,8 @@ export class ModelStudioPanel {
         c2dWrap.style.cursor = 'grabbing';
       }
     });
-    window.addEventListener('pointermove', (e) => {
+    this.boundPointerMove = (e: PointerEvent) => {
+      if (!this.active || this.disposed) return;
       this.lastClientPointer = { x: e.clientX, y: e.clientY };
       if (this.modalTransform.active && this.modalTransform.snapshot && this.modalTransform.mode !== 'idle') {
         const delta = this.modalTransform.updatePointer(this.lastClientPointer, e.shiftKey);
@@ -2231,7 +2278,8 @@ export class ModelStudioPanel {
       if (!this.panning2d) return;
       c2dWrap.scrollLeft = this.panning2d.scrollLeft - (e.clientX - this.panning2d.startX);
       c2dWrap.scrollTop = this.panning2d.scrollTop - (e.clientY - this.panning2d.startY);
-    });
+    };
+    window.addEventListener('pointermove', this.boundPointerMove);
 
     const c2d = this.q<HTMLCanvasElement>('#st-canvas');
     c2d.addEventListener('wheel', (e) => {
@@ -4080,6 +4128,67 @@ export class ModelStudioPanel {
         ctx.lineTo(s.x1 * z, s.y1 * z);
       }
       ctx.stroke();
+    }
+  }
+
+  public destroy(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.active = false;
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+    this.unsubStore?.();
+    this.unsubStore = null;
+    this.unsubKeymap?.();
+    this.unsubKeymap = null;
+    this.resizeObs?.disconnect();
+    this.resizeObs = null;
+    if (this.boundKeyDown) {
+      window.removeEventListener('keydown', this.boundKeyDown);
+      this.boundKeyDown = null;
+    }
+    if (this.boundKeyUp) {
+      window.removeEventListener('keyup', this.boundKeyUp);
+      this.boundKeyUp = null;
+    }
+    if (this.boundPointerUp) {
+      window.removeEventListener('pointerup', this.boundPointerUp);
+      this.boundPointerUp = null;
+    }
+    if (this.boundPointerMove) {
+      window.removeEventListener('pointermove', this.boundPointerMove);
+      this.boundPointerMove = null;
+    }
+    for (const gpu of this.slotGpu.values()) {
+      gpu.on.dispose();
+      gpu.off.dispose();
+      gpu.em.dispose();
+      gpu.mat.dispose();
+    }
+    this.slotGpu.clear();
+    this.texOn?.dispose();
+    this.texOff?.dispose();
+    this.texEm?.dispose();
+    this.mat?.dispose();
+    this.orbit?.dispose();
+    this.transform?.dispose();
+    this.scene.traverse((obj) => {
+      if ('dispose' in obj && typeof (obj as { dispose?: unknown }).dispose === 'function' && obj !== (this.scene as unknown)) {
+        (obj as unknown as { dispose: () => void }).dispose();
+        return;
+      }
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments || obj instanceof THREE.Line || obj instanceof THREE.LineLoop) {
+        obj.geometry?.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m?.dispose();
+      }
+    });
+    this.scene.clear();
+    if (this.renderer) {
+      this.renderer.dispose();
+      this.renderer.forceContextLoss?.();
     }
   }
 }

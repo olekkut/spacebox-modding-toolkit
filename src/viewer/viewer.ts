@@ -45,8 +45,12 @@ export class Viewer {
   private shapeGeos = new Map<string, THREE.BufferGeometry>();
   private textures = new Map<string, THREE.Texture>();
   private grid: VoxelGrid | null = null;
+  private resizeObs: ResizeObserver | null = null;
   private frame = 0;
   private spin = 0;
+  private active = true;
+  private autoRotating = false;
+  private disposed = false;
   private downAt: [number, number] | null = null;
   private hoverQueued = false;
   private lastPointer: PointerEvent | null = null;
@@ -94,11 +98,15 @@ export class Viewer {
       requestAnimationFrame(() => { this.hoverQueued = false; if (this.lastPointer) this.onHover(this.hitAt(this.lastPointer)); });
     });
     el.addEventListener('pointerleave', () => { if (this.tool !== 'remap') this.onHover(null); });
-    new ResizeObserver(() => this.resize()).observe(container);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObs = new ResizeObserver(() => this.resize());
+      this.resizeObs.observe(container);
+    }
     this.resize();
   }
 
   private resize() {
+    if (this.disposed) return;
     const w = Math.max(1, this.container.clientWidth), h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
@@ -107,8 +115,11 @@ export class Viewer {
   }
 
   requestRender() {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => { this.frame = 0; this.renderer.render(this.scene, this.camera); });
+    if (this.frame || this.disposed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (!this.disposed) this.renderer.render(this.scene, this.camera);
+    });
   }
 
   // ---------- materials ----------
@@ -207,11 +218,43 @@ export class Viewer {
     for (const x of Array.isArray(m) ? m : [m]) x.dispose();
   }
 
+  private pruneBlobTextures(looks: Map<string, BlockLook>) {
+    const activeBlobUrls = new Set<string>();
+    for (const look of looks.values()) {
+      const f = look.faces;
+      for (const u of [f.all, f.up, f.down, f.forward]) {
+        if (u && u.startsWith('blob:')) activeBlobUrls.add(u);
+      }
+    }
+    for (const [key, tex] of [...this.textures.entries()]) {
+      if (!key.startsWith('blob:')) continue;
+      const baseUrl = key.endsWith('#glass') ? key.slice(0, -6) : key;
+      if (!activeBlobUrls.has(baseUrl)) {
+        tex.dispose();
+        this.textures.delete(key);
+      }
+    }
+  }
+
+  private disposeGhostChild(obj: THREE.Object3D) {
+    if ('dispose' in obj && typeof (obj as { dispose?: unknown }).dispose === 'function') {
+      (obj as unknown as { dispose: () => void }).dispose();
+      return;
+    }
+    obj.traverse((node) => {
+      if (node instanceof THREE.Mesh || node instanceof THREE.LineSegments || node instanceof THREE.Line) {
+        if (!node.userData.shared) node.geometry?.dispose();
+        if (node.material) this.disposeMaterial(node.material);
+      }
+    });
+  }
+
   // ---------- model ----------
   setGrid(grid: VoxelGrid, looks: Map<string, BlockLook>, opts: SetGridOptions = {}) {
     this.grid = grid;
     for (const m of this.meshes) { this.root.remove(m); this.disposeMaterial(m.material); }
     this.meshes = [];
+    this.pruneBlobTextures(looks);
     const [sx, sy, sz] = grid.size;
     const lists = new Map<number, number[]>();
     for (let i = 0; i < grid.data.length; i++) {
@@ -299,9 +342,7 @@ export class Viewer {
   setGhost(spec: GhostSpec | null) {
     for (const c of [...this.ghost.children]) {
       this.ghost.remove(c);
-      const m = c as THREE.Mesh;
-      if (!m.userData.shared) m.geometry?.dispose();
-      (m.material as THREE.Material | undefined)?.dispose?.();
+      this.disposeGhostChild(c);
     }
     if (spec) {
       const color = spec.valid ? 0x5ec27a : 0xe0686b;
@@ -358,12 +399,77 @@ export class Viewer {
   }
 
   setAutoRotate(on: boolean) {
+    this.autoRotating = on;
     this.controls.autoRotate = on;
-    cancelAnimationFrame(this.spin);
-    if (on) {
-      const loop = () => { this.controls.update(); this.spin = requestAnimationFrame(loop); };
-      loop();
+    this.syncAutoRotateLoop();
+  }
+
+  setActive(visible: boolean) {
+    this.active = visible;
+    this.syncAutoRotateLoop();
+    if (visible && !this.disposed) this.requestRender();
+  }
+
+  private syncAutoRotateLoop() {
+    if (this.spin) {
+      cancelAnimationFrame(this.spin);
+      this.spin = 0;
     }
+    if (this.autoRotating && this.active && !this.disposed) {
+      const loop = () => {
+        this.spin = 0;
+        if (!this.autoRotating || !this.active || this.disposed) return;
+        this.controls.update();
+        this.spin = requestAnimationFrame(loop);
+      };
+      this.spin = requestAnimationFrame(loop);
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.active = false;
+    this.autoRotating = false;
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+    if (this.spin) {
+      cancelAnimationFrame(this.spin);
+      this.spin = 0;
+    }
+    this.resizeObs?.disconnect();
+    this.resizeObs = null;
+    if (this.overlay) {
+      this.root.remove(this.overlay);
+      this.overlay.geometry.dispose();
+      this.disposeMaterial(this.overlay.material);
+      this.overlay = null;
+    }
+    if (this.cropBox) {
+      this.root.remove(this.cropBox);
+      this.cropBox.geometry.dispose();
+      this.disposeMaterial(this.cropBox.material);
+      this.cropBox = null;
+    }
+    for (const c of [...this.ghost.children]) {
+      this.ghost.remove(c);
+      this.disposeGhostChild(c);
+    }
+    for (const m of this.meshes) {
+      this.root.remove(m);
+      this.disposeMaterial(m.material);
+    }
+    this.meshes = [];
+    this.unitBox.dispose();
+    for (const g of this.shapeGeos.values()) g.dispose();
+    this.shapeGeos.clear();
+    for (const t of this.textures.values()) t.dispose();
+    this.textures.clear();
+    this.controls.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
   }
 
   // ---------- picking ----------

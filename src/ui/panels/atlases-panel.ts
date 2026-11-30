@@ -106,6 +106,7 @@ export class AtlasesPanel {
   private packedAtlases: Map<AtlasTarget, PackedAtlas> = new Map();
   private tilePixels: Map<string, DecodedTilePixels> = new Map();
   private leftSplitter: Splitter | null = null;
+  private needsRecompile = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -114,6 +115,10 @@ export class AtlasesPanel {
     this.recompileAll();
     this.unsub = this.store.subscribe((kind) => {
       if (kind === 'paint' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
+        if (this.container.dataset?.hubHidden === '1') {
+          this.needsRecompile = true;
+          return;
+        }
         this.recompileAll();
         this.render();
       }
@@ -220,6 +225,10 @@ export class AtlasesPanel {
   }
 
   render(): void {
+    if (this.needsRecompile) {
+      this.needsRecompile = false;
+      this.recompileAll();
+    }
     if (this.leftSplitter) {
       this.leftSplitter.destroy();
       this.leftSplitter = null;

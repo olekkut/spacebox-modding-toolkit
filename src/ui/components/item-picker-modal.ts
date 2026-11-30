@@ -29,6 +29,8 @@ export class ItemPickerModal {
   private selectedId: string | null = null;
   private modalEl: HTMLElement | null = null;
   private resolveFn: ((val: string | null) => void) | null = null;
+  private keyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private focusTimer: ReturnType<typeof setTimeout> | null = null;
   private allItems: ItemPickerItem[] = [];
   private currentTab = 'all';
   private searchQuery = '';
@@ -293,19 +295,23 @@ export class ItemPickerModal {
 
     // Initial grid render
     this.renderGrid(gridEl, confirmBtn, selSummary);
-    setTimeout(() => searchInput.focus(), 50);
+    this.focusTimer = setTimeout(() => {
+      this.focusTimer = null;
+      searchInput.focus?.();
+    }, 50);
 
     // Keydown handlers
-    const keyHandler = (e: KeyboardEvent) => {
+    if (this.keyHandler) {
+      window.removeEventListener('keydown', this.keyHandler);
+    }
+    this.keyHandler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        window.removeEventListener('keydown', keyHandler);
         this.cancel();
       } else if (e.key === 'Enter' && this.selectedId) {
-        window.removeEventListener('keydown', keyHandler);
         this.finish(this.selectedId);
       }
     };
-    window.addEventListener('keydown', keyHandler);
+    window.addEventListener('keydown', this.keyHandler);
   }
 
   private renderGrid(
@@ -429,6 +435,14 @@ export class ItemPickerModal {
   }
 
   destroy(): void {
+    if (this.focusTimer !== null) {
+      clearTimeout(this.focusTimer);
+      this.focusTimer = null;
+    }
+    if (this.keyHandler) {
+      window.removeEventListener('keydown', this.keyHandler);
+      this.keyHandler = null;
+    }
     if (this.modalEl) {
       this.modalEl.remove();
       this.modalEl = null;

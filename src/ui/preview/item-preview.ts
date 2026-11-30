@@ -14,6 +14,7 @@ export interface ItemPreviewOptions {
 export class ItemPreview {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer | null = null;
+  private stubEl: HTMLElement | null = null;
   private scene: THREE.Scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls | null = null;
@@ -53,8 +54,10 @@ export class ItemPreview {
       this.controls.autoRotate = this.autoRotate;
       this.controls.autoRotateSpeed = 2.0;
 
-      this.resizeObserver = new ResizeObserver(() => this.resize());
-      this.resizeObserver.observe(this.container);
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => this.resize());
+        this.resizeObserver.observe(this.container);
+      }
 
       this.startLoop();
     } else {
@@ -68,8 +71,26 @@ export class ItemPreview {
       stub.style.color = '#64748b';
       stub.style.fontSize = '12px';
       stub.textContent = '3D Item Viewport (WebGL fallback)';
+      this.stubEl = stub;
       this.container.appendChild(stub);
     }
+  }
+
+  /** Moves the live viewport into a freshly rendered container without recreating the WebGL context. */
+  public attachTo(container: HTMLElement): void {
+    if (this.container === container) return;
+    this.resizeObserver?.disconnect();
+    this.container = container;
+    const el = this.renderer?.domElement ?? this.stubEl;
+    if (el) container.appendChild(el);
+    if (this.resizeObserver && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver.observe(container);
+    }
+    this.resize();
+  }
+
+  public get isAutoRotating(): boolean {
+    return this.autoRotate;
   }
 
   public setItem(item: ItemJSON, spriteBytes?: Uint8Array, modelObjText?: string): void {

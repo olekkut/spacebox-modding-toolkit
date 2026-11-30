@@ -1294,6 +1294,7 @@ async function switchWorkspace(
 
   if (modHubPanel && tab !== 'mod') modHubPanel.setActive(false);
   if (studioPanel && tab !== 'studio') studioPanel.setActive(false);
+  if (tab !== 'ships') viewer.setActive?.(false);
 
   if (tab === 'mod') {
     try {
@@ -1312,6 +1313,7 @@ async function switchWorkspace(
       return;
     }
   } else if (tab === 'ships') {
+    viewer.setActive?.(true);
     mountShipsChrome();
     if (modShipsStale) syncModToShipBuilder(false);
     else viewer.requestRender();

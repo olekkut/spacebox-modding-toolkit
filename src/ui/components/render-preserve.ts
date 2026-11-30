@@ -76,11 +76,12 @@ export function restoreUiState(root: HTMLElement, snap: Snapshot): void {
   }
 }
 
-/** Wraps `panel.render` (including calls the panel makes on itself) so each render keeps focus and scroll. */
+/** Wraps `panel.render` (including calls the panel makes on itself) so each render keeps focus and scroll, and skips hidden hub sections. */
 export function preserveRender(panel: { render?: (...a: never[]) => unknown }, container: HTMLElement): void {
   const orig = panel.render;
   if (typeof orig !== 'function') return;
   panel.render = function (this: unknown, ...args: never[]) {
+    if (container.dataset?.hubHidden === '1') return undefined;
     const snap = captureUiState(container);
     const out = orig.apply(this ?? panel, args);
     restoreUiState(container, snap);

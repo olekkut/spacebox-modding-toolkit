@@ -102,6 +102,8 @@ export class TexturePackPanel {
   private dynamicParamsEditor: DynamicParamsEditor | null = null;
   private rawJsonModal: RawJsonEditorComponent | null = null;
 
+  private needsRecompile = false;
+
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
     this.store = store;
@@ -111,6 +113,10 @@ export class TexturePackPanel {
 
     this.unsub = this.store.subscribe((kind) => {
       if (kind === 'paint' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
+        if (this.container.dataset?.hubHidden === '1') {
+          this.needsRecompile = true;
+          return;
+        }
         this.ensurePackConfig();
         this.recompileCompositeAtlases();
         this.render();
@@ -278,6 +284,11 @@ export class TexturePackPanel {
   }
 
   render(): void {
+    if (this.needsRecompile) {
+      this.needsRecompile = false;
+      this.ensurePackConfig();
+      this.recompileCompositeAtlases();
+    }
     if (this.dynamicParamsEditor) {
       this.dynamicParamsEditor.destroy();
       this.dynamicParamsEditor = null;
