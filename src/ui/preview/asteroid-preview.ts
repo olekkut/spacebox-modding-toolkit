@@ -25,6 +25,7 @@ export class AsteroidPreview {
   private currentAsteroid: AsteroidConfig | null = null;
   private currentBlocks: AsteroidBlocksResult | null = null;
   private clipPlane: THREE.Plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  private stubEl: HTMLElement | null = null;
 
   constructor(container: HTMLElement, options: AsteroidPreviewOptions = {}) {
     this.container = container;
@@ -69,8 +70,30 @@ export class AsteroidPreview {
       stub.style.color = '#64748b';
       stub.style.fontSize = '12px';
       stub.textContent = '3D Asteroid Viewport (WebGL fallback)';
+      this.stubEl = stub;
       this.container.appendChild(stub);
     }
+  }
+
+  /** Moves the live viewport into a freshly rendered container without recreating the WebGL context. */
+  public attachTo(container: HTMLElement): void {
+    if (this.container === container) return;
+    this.resizeObserver?.disconnect();
+    this.container = container;
+    const el = this.renderer?.domElement ?? this.stubEl;
+    if (el) container.appendChild(el);
+    if (this.resizeObserver && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver.observe(container);
+    }
+    this.resize();
+  }
+
+  public get wireframe(): boolean {
+    return this.isWireframe;
+  }
+
+  public get cutaway(): boolean {
+    return this.isCutaway;
   }
 
   /** Generates the asteroid (radius = its MinRadius) with the game's generator and shows it. */

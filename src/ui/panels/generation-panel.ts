@@ -12,6 +12,7 @@ import { generateAsteroidBlocks, type AsteroidBlocksResult, type AsteroidVoxelJs
 import { rollAsteroidShape, type AsteroidShapeSettings } from '../../core/asteroid-shape';
 import { refChipHtml } from '../components/ref-chip';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { preserveRender } from '../components/render-preserve';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 
 const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -42,9 +43,21 @@ export class GenerationPanel {
     this.container = container;
     this.store = store;
     this.callbacks = callbacks;
+    preserveRender(this, this.container);
     this.ensureInitialData();
-    this.unsub = this.store.subscribe((kind) => {
+    this.unsub = this.store.subscribe((kind, detail) => {
+      if (kind === 'workspace') {
+        this.ensureInitialData();
+      }
       if (kind === 'generation' || kind === 'workspace' || kind === 'saved') {
+        if (detail?.entityId) {
+          if (detail.entityId.startsWith('biome:')) {
+            const bid = detail.entityId.slice(6);
+            if (this.store.entities.biomes.has(bid)) this.selectedBiomeId = bid;
+          } else if (detail.entityId !== 'generator' && this.store.entities.asteroids.has(detail.entityId)) {
+            this.selectedAsteroidId = detail.entityId;
+          }
+        }
         this.render();
       }
     });
@@ -52,7 +65,11 @@ export class GenerationPanel {
 
 
   mount(container?: HTMLElement): void {
-    if (container) this.container = container;
+    if (container && container !== this.container) {
+      this.container = container;
+      preserveRender(this, this.container);
+    }
+    this.ensureInitialData();
     this.render();
   }
 
@@ -131,6 +148,7 @@ export class GenerationPanel {
         FallbackBiome: this.selectedBiomeId || 'starter_orbit',
       };
     }
+    this.store.seedMissingEntityBaselines();
   }
 
   setSubTab(tab: GenerationSubTab): void {
@@ -139,8 +157,13 @@ export class GenerationPanel {
   }
 
   render(): void {
-    this.ensureInitialData();
     const ent = this.store.entities;
+    if (!this.selectedAsteroidId || !ent.asteroids.has(this.selectedAsteroidId)) {
+      this.selectedAsteroidId = Array.from(ent.asteroids.keys())[0] ?? null;
+    }
+    if (!this.selectedBiomeId || !ent.biomes.has(this.selectedBiomeId)) {
+      this.selectedBiomeId = Array.from(ent.biomes.keys())[0] ?? null;
+    }
 
     this.container.innerHTML = `
       <div class="generation-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden;">
@@ -240,8 +263,8 @@ export class GenerationPanel {
             </div>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:24px;">
               <button type="button" id="gen-ast-seed-btn" class="dcc-icon-btn" title="Pick a random seed" style="flex:none;">Random</button>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-cutaway-toggle" /> Cutaway</label>
-              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-wireframe-toggle" /> Wireframe</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-cutaway-toggle" ${this.asteroidPreview?.cutaway ? 'checked' : ''} /> Cutaway</label>
+              <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="gen-ast-wireframe-toggle" ${this.asteroidPreview?.wireframe ? 'checked' : ''} /> Wireframe</label>
               <span id="gen-ast-shape" class="mono" style="color:var(--dim);flex:1 1 160px;">${shapeText}</span>
             </div>
           </div>
@@ -576,15 +599,14 @@ export class GenerationPanel {
           if (parsed && typeof parsed === 'object') {
             if (this.activeSubTab === 'asteroids' && this.selectedAsteroidId) {
               this.store.entities.asteroids.set(this.selectedAsteroidId, parsed as AsteroidConfig);
-              this.store.markDirty(filePath, 'generation');
+              this.saveAsteroidChange(this.selectedAsteroidId, `Raw JSON edit ${filePath}`);
             } else if (this.activeSubTab === 'biomes' && this.selectedBiomeId) {
               this.store.entities.biomes.set(this.selectedBiomeId, parsed as BiomeConfig);
-              this.store.markDirty(filePath, 'generation');
+              this.saveBiomeChange(this.selectedBiomeId, `Raw JSON edit ${filePath}`);
             } else {
               this.store.entities.generatorSettings = parsed as GeneratorSettings;
-              this.store.markDirty(filePath, 'generation');
+              this.saveGeneratorChange(`Raw JSON edit ${filePath}`);
             }
-            this.render();
           }
         },
       });
@@ -650,19 +672,62 @@ export class GenerationPanel {
     });
   }
 
+  private saveAsteroidChange(id: string, description: string): void {
+    const ast = this.store.entities.asteroids.get(id);
+    if (!ast) return;
+    const snap = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: id,
+      filePath: `Generation/Asteroids/${id}.json`,
+      description,
+      before: snap,
+      after: JSON.parse(JSON.stringify(ast)) as AsteroidConfig,
+    });
+  }
+
+  private saveBiomeChange(id: string, description: string): void {
+    const bio = this.store.entities.biomes.get(id);
+    if (!bio) return;
+    const snap = JSON.parse(JSON.stringify(bio)) as BiomeConfig;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: `biome:${id}`,
+      filePath: `Generation/Biomes/${id}.json`,
+      description,
+      before: snap,
+      after: JSON.parse(JSON.stringify(bio)) as BiomeConfig,
+    });
+  }
+
+  private saveGeneratorChange(description: string): void {
+    const gen = this.store.entities.generatorSettings;
+    if (!gen) return;
+    const snap = JSON.parse(JSON.stringify(gen)) as GeneratorSettings;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: 'generator',
+      filePath: 'Generation/generator.json',
+      description,
+      before: snap,
+      after: JSON.parse(JSON.stringify(gen)) as GeneratorSettings,
+    });
+  }
+
   private mountAsteroidTab(): void {
     const ent = this.store.entities;
-    const ast = this.selectedAsteroidId ? ent.asteroids.get(this.selectedAsteroidId) ?? null : null;
-    if (!ast) return;
+    const astId = this.selectedAsteroidId;
+    const ast = astId ? ent.asteroids.get(astId) ?? null : null;
+    if (!ast || !astId) return;
 
-    // Viewport
+    // Viewport: reuse live WebGL preview across re-renders via attachTo
     const previewContainer = this.container.querySelector('#gen-ast-preview-container') as HTMLElement | null;
     if (previewContainer) {
-      if (this.asteroidPreview) {
-        this.asteroidPreview.destroy();
-        this.asteroidPreview = null;
+      if (this.asteroidPreview && !this.asteroidPreview.isDisposed) {
+        this.asteroidPreview.attachTo(previewContainer);
+      } else {
+        this.asteroidPreview = new AsteroidPreview(previewContainer, { autoRotate: true });
       }
-      this.asteroidPreview = new AsteroidPreview(previewContainer, { autoRotate: true });
       const cached = this.generatedFor(ast);
       if (cached) this.asteroidPreview.setBlocks(cached);
       else this.scheduleAsteroidRegen(0);
@@ -717,7 +782,9 @@ export class GenerationPanel {
     // New Asteroid
     const newBtn = this.container.querySelector('#gen-ast-new-btn');
     newBtn?.addEventListener('click', () => {
-      const id = `asteroid_${Date.now().toString().slice(-4)}`;
+      let idx = 1;
+      let id = `asteroid_${Date.now().toString().slice(-4)}`;
+      while (ent.asteroids.has(id)) id = `asteroid_${idx++}`;
       const newAst: AsteroidConfig = {
         Id: id,
         Name: 'New Asteroid',
@@ -730,73 +797,152 @@ export class GenerationPanel {
       };
       ent.asteroids.set(id, newAst);
       this.selectedAsteroidId = id;
-      this.store.markDirty(`Generation/Asteroids/${id}.json`, 'generation');
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: id,
+        filePath: `Generation/Asteroids/${id}.json`,
+        description: `Create asteroid ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(newAst)) as AsteroidConfig,
+      });
     });
 
     // Duplicate Asteroid
     const dupBtn = this.container.querySelector('#gen-ast-dup-btn');
     dupBtn?.addEventListener('click', () => {
-      const copyId = `${ast.Id}_copy`;
+      let copyId = `${astId}_copy`;
+      let n = 2;
+      while (ent.asteroids.has(copyId)) copyId = `${astId}_copy_${n++}`;
       const cloned = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
       cloned.Id = copyId;
       cloned.Name = `${ast.Name} (Copy)`;
       ent.asteroids.set(copyId, cloned);
       this.selectedAsteroidId = copyId;
-      this.store.markDirty(`Generation/Asteroids/${copyId}.json`, 'generation');
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: copyId,
+        filePath: `Generation/Asteroids/${copyId}.json`,
+        description: `Duplicate asteroid ${astId} to ${copyId}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(cloned)) as AsteroidConfig,
+      });
     });
 
     // Delete Asteroid
     const delBtn = this.container.querySelector('#gen-ast-del-btn');
     delBtn?.addEventListener('click', () => {
       if (ent.asteroids.size > 1 && this.selectedAsteroidId) {
-        ent.asteroids.delete(this.selectedAsteroidId);
+        const oldId = this.selectedAsteroidId;
+        const oldAst = ent.asteroids.get(oldId);
+        if (!oldAst) return;
+        const beforeSnap = JSON.parse(JSON.stringify(oldAst)) as AsteroidConfig;
+        ent.asteroids.delete(oldId);
         this.selectedAsteroidId = Array.from(ent.asteroids.keys())[0] ?? null;
-        this.store.markDirty('Generation/Asteroids/', 'generation');
-        this.render();
+        this.store.pushEntityChange({
+          kind: 'generation',
+          entityId: oldId,
+          filePath: `Generation/Asteroids/${oldId}.json`,
+          description: `Delete asteroid ${oldId}`,
+          before: beforeSnap,
+          after: null,
+        });
       }
     });
 
     // Parameter inputs
     const idInput = this.container.querySelector('#gen-ast-id') as HTMLInputElement | null;
-    idInput?.addEventListener('input', () => {
-      ast.Id = idInput.value;
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+    idInput?.addEventListener('change', () => {
+      const nextId = idInput.value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+      if (!nextId || nextId === astId || ent.asteroids.has(nextId)) {
+        idInput.value = astId;
+        return;
+      }
+      const beforeSnap = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
+      ast.Id = nextId;
+      const afterSnap = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
+      ent.asteroids.delete(astId);
+      ent.asteroids.set(nextId, ast);
+      this.selectedAsteroidId = nextId;
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: nextId,
+        previousEntityId: astId,
+        filePath: `Generation/Asteroids/${nextId}.json`,
+        previousFilePath: `Generation/Asteroids/${astId}.json`,
+        description: `Rename asteroid ${astId} to ${nextId}`,
+        before: beforeSnap,
+        after: afterSnap,
+      });
     });
 
     const nameInput = this.container.querySelector('#gen-ast-name') as HTMLInputElement | null;
     nameInput?.addEventListener('input', () => {
       ast.Name = nameInput.value;
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+      this.saveAsteroidChange(astId, 'Update asteroid Name');
     });
 
     const minRInput = this.container.querySelector('#gen-ast-min-radius') as HTMLInputElement | null;
     minRInput?.addEventListener('input', () => {
-      ast.MinRadius = parseInt(minRInput.value, 10) || 2;
+      ast.MinRadius = Math.max(2, Math.min(256, parseInt(minRInput.value, 10) || 2));
       this.scheduleAsteroidRegen();
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+      this.saveAsteroidChange(astId, 'Update asteroid MinRadius');
     });
 
     const maxRInput = this.container.querySelector('#gen-ast-max-radius') as HTMLInputElement | null;
     maxRInput?.addEventListener('input', () => {
-      ast.MaxRadius = parseInt(maxRInput.value, 10) || 2;
+      ast.MaxRadius = Math.max(2, Math.min(256, parseInt(maxRInput.value, 10) || 2));
       this.scheduleAsteroidRegen();
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+      this.saveAsteroidChange(astId, 'Update asteroid MaxRadius');
     });
 
     const densityInput = this.container.querySelector('#gen-ast-density') as HTMLInputElement | null;
     densityInput?.addEventListener('input', () => {
-      ast.DensityThreshold = parseInt(densityInput.value, 10) || 0;
+      ast.DensityThreshold = Math.max(0, Math.min(255, parseInt(densityInput.value, 10) || 0));
       this.scheduleAsteroidRegen();
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+      this.saveAsteroidChange(astId, 'Update asteroid DensityThreshold');
     });
 
     const hollowInput = this.container.querySelector('#gen-ast-hollow') as HTMLInputElement | null;
     hollowInput?.addEventListener('input', () => {
-      ast.HollowCorePercent = parseInt(hollowInput.value, 10) || 0;
+      ast.HollowCorePercent = Math.max(0, Math.min(90, parseInt(hollowInput.value, 10) || 0));
       this.scheduleAsteroidRegen();
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
+      this.saveAsteroidChange(astId, 'Update asteroid HollowCorePercent');
+    });
+
+    const octavesInput = this.container.querySelector('#gen-ast-octaves') as HTMLInputElement | null;
+    octavesInput?.addEventListener('input', () => {
+      ast.NoiseOctaves = Math.max(1, Math.min(5, parseInt(octavesInput.value, 10) || 3));
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Update asteroid NoiseOctaves');
+    });
+
+    const scaleInput = this.container.querySelector('#gen-ast-scale') as HTMLInputElement | null;
+    scaleInput?.addEventListener('input', () => {
+      const parsed = parseFloat(scaleInput.value);
+      ast.NoiseScale = Number.isFinite(parsed) && parsed > 0 ? parsed : 0.08;
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Update asteroid NoiseScale');
+    });
+
+    const cavitiesChk = this.container.querySelector('#gen-ast-cavities') as HTMLInputElement | null;
+    cavitiesChk?.addEventListener('change', () => {
+      ast.HasCavities = cavitiesChk.checked;
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Toggle asteroid HasCavities');
+    });
+
+    const oresChk = this.container.querySelector('#gen-ast-ores') as HTMLInputElement | null;
+    oresChk?.addEventListener('change', () => {
+      ast.HasOreDeposits = oresChk.checked;
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Toggle asteroid HasOreDeposits');
+    });
+
+    const wormsChk = this.container.querySelector('#gen-ast-worms') as HTMLInputElement | null;
+    wormsChk?.addEventListener('change', () => {
+      ast.UsePerlinWorms = wormsChk.checked;
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Toggle asteroid UsePerlinWorms');
     });
 
     // Add Layer
@@ -810,8 +956,8 @@ export class GenerationPanel {
         Veins: [],
       });
       this.selectedLayerIndex = ast.Layers.length - 1;
-      this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
-      this.render();
+      this.scheduleAsteroidRegen();
+      this.saveAsteroidChange(astId, 'Add asteroid layer');
     });
 
     // Delete Layer
@@ -823,9 +969,46 @@ export class GenerationPanel {
         if (ast.Layers && ast.Layers.length > 1) {
           ast.Layers.splice(idx, 1);
           this.selectedLayerIndex = Math.max(0, this.selectedLayerIndex - 1);
-          this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
-          this.render();
+          this.scheduleAsteroidRegen();
+          this.saveAsteroidChange(astId, 'Delete asteroid layer');
         }
+      });
+    });
+
+    // Layer field bindings
+    this.container.querySelectorAll<HTMLInputElement>('.gen-layer-name').forEach((inp) => {
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.idx || '0', 10);
+        const layer = ast.Layers?.[idx];
+        if (!layer) return;
+        layer.Name = inp.value;
+        this.saveAsteroidChange(astId, `Update layer #${idx + 1} Name`);
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('.gen-layer-fill').forEach((inp) => {
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.idx || '0', 10);
+        const layer = ast.Layers?.[idx];
+        if (!layer) return;
+        layer.FillBlockID = inp.value.trim() || layer.FillBlockID;
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update layer #${idx + 1} FillBlockID`);
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('.gen-layer-ratio').forEach((inp) => {
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.idx || '0', 10);
+        const layer = ast.Layers?.[idx];
+        if (!layer) return;
+        const v = parseFloat(inp.value);
+        layer.Ratio = Number.isFinite(v) && v > 0 ? v : 0.01;
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update layer #${idx + 1} Ratio`);
       });
     });
 
@@ -850,8 +1033,8 @@ export class GenerationPanel {
           MinVeinSize: 2,
           MaxVeinSize: 5,
         });
-        this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
-        this.render();
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, 'Add ore vein');
       }
     });
 
@@ -863,9 +1046,55 @@ export class GenerationPanel {
         const curLayer = ast.Layers?.[this.selectedLayerIndex];
         if (curLayer && curLayer.Veins) {
           curLayer.Veins.splice(vIdx, 1);
-          this.store.markDirty(`Generation/Asteroids/${ast.Id}.json`, 'generation');
-          this.render();
+          this.scheduleAsteroidRegen();
+          this.saveAsteroidChange(astId, 'Delete ore vein');
         }
+      });
+    });
+
+    // Vein field bindings
+    this.container.querySelectorAll<HTMLInputElement>('.gen-vein-block').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const vIdx = parseInt(inp.dataset.vidx || '0', 10);
+        const vein = ast.Layers?.[this.selectedLayerIndex]?.Veins?.[vIdx];
+        if (!vein) return;
+        vein.BlockId = inp.value.trim() || vein.BlockId;
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update vein #${vIdx + 1} BlockId`);
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('.gen-vein-chance').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const vIdx = parseInt(inp.dataset.vidx || '0', 10);
+        const vein = ast.Layers?.[this.selectedLayerIndex]?.Veins?.[vIdx];
+        if (!vein) return;
+        vein.SpawnChance = Math.max(0, Math.min(100, parseFloat(inp.value) || 0));
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update vein #${vIdx + 1} SpawnChance`);
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('.gen-vein-minsize').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const vIdx = parseInt(inp.dataset.vidx || '0', 10);
+        const vein = ast.Layers?.[this.selectedLayerIndex]?.Veins?.[vIdx];
+        if (!vein) return;
+        vein.MinVeinSize = Math.max(1, Math.round(parseFloat(inp.value) || 1));
+        if (vein.MaxVeinSize < vein.MinVeinSize) vein.MaxVeinSize = vein.MinVeinSize;
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update vein #${vIdx + 1} MinVeinSize`);
+      });
+    });
+
+    this.container.querySelectorAll<HTMLInputElement>('.gen-vein-maxsize').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const vIdx = parseInt(inp.dataset.vidx || '0', 10);
+        const vein = ast.Layers?.[this.selectedLayerIndex]?.Veins?.[vIdx];
+        if (!vein) return;
+        vein.MaxVeinSize = Math.max(vein.MinVeinSize ?? 1, Math.round(parseFloat(inp.value) || 1));
+        this.scheduleAsteroidRegen();
+        this.saveAsteroidChange(astId, `Update vein #${vIdx + 1} MaxVeinSize`);
       });
     });
   }
@@ -1002,8 +1231,9 @@ export class GenerationPanel {
 
   private mountBiomesTab(): void {
     const ent = this.store.entities;
-    const b = this.selectedBiomeId ? ent.biomes.get(this.selectedBiomeId) ?? null : null;
-    if (!b) return;
+    const bioId = this.selectedBiomeId;
+    const b = bioId ? ent.biomes.get(bioId) ?? null : null;
+    if (!b || !bioId) return;
 
     // List selection
     const items = this.container.querySelectorAll('.gen-biome-list-item');
@@ -1017,7 +1247,9 @@ export class GenerationPanel {
     // New Biome
     const newBtn = this.container.querySelector('#gen-biome-new-btn');
     newBtn?.addEventListener('click', () => {
-      const id = `biome_${Date.now().toString().slice(-4)}`;
+      let idx = 1;
+      let id = `biome_${Date.now().toString().slice(-4)}`;
+      while (ent.biomes.has(id)) id = `biome_${idx++}`;
       const newBiome: BiomeConfig = {
         Id: id,
         Name: 'New Biome',
@@ -1029,56 +1261,105 @@ export class GenerationPanel {
       };
       ent.biomes.set(id, newBiome);
       this.selectedBiomeId = id;
-      this.store.markDirty(`Generation/Biomes/${id}.json`, 'generation');
-      this.render();
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: `biome:${id}`,
+        filePath: `Generation/Biomes/${id}.json`,
+        description: `Create biome ${id}`,
+        before: null,
+        after: JSON.parse(JSON.stringify(newBiome)) as BiomeConfig,
+      });
     });
 
     // Delete Biome
     const delBtn = this.container.querySelector('#gen-biome-del-btn');
     delBtn?.addEventListener('click', () => {
       if (ent.biomes.size > 1 && this.selectedBiomeId) {
-        ent.biomes.delete(this.selectedBiomeId);
+        const oldId = this.selectedBiomeId;
+        const oldBio = ent.biomes.get(oldId);
+        if (!oldBio) return;
+        const beforeSnap = JSON.parse(JSON.stringify(oldBio)) as BiomeConfig;
+        ent.biomes.delete(oldId);
         this.selectedBiomeId = Array.from(ent.biomes.keys())[0] ?? null;
-        this.store.markDirty('Generation/Biomes/', 'generation');
-        this.render();
+        this.store.pushEntityChange({
+          kind: 'generation',
+          entityId: `biome:${oldId}`,
+          filePath: `Generation/Biomes/${oldId}.json`,
+          description: `Delete biome ${oldId}`,
+          before: beforeSnap,
+          after: null,
+        });
       }
     });
 
     // Inputs
     const idInput = this.container.querySelector('#gen-b-id') as HTMLInputElement | null;
-    idInput?.addEventListener('input', () => {
-      b.Id = idInput.value;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+    idInput?.addEventListener('change', () => {
+      const nextId = idInput.value.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+      if (!nextId || nextId === bioId || ent.biomes.has(nextId)) {
+        idInput.value = bioId;
+        return;
+      }
+      const beforeSnap = JSON.parse(JSON.stringify(b)) as BiomeConfig;
+      b.Id = nextId;
+      const afterSnap = JSON.parse(JSON.stringify(b)) as BiomeConfig;
+      ent.biomes.delete(bioId);
+      ent.biomes.set(nextId, b);
+      this.selectedBiomeId = nextId;
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: `biome:${nextId}`,
+        previousEntityId: `biome:${bioId}`,
+        filePath: `Generation/Biomes/${nextId}.json`,
+        previousFilePath: `Generation/Biomes/${bioId}.json`,
+        description: `Rename biome ${bioId} to ${nextId}`,
+        before: beforeSnap,
+        after: afterSnap,
+      });
     });
 
     const nameInput = this.container.querySelector('#gen-b-name') as HTMLInputElement | null;
     nameInput?.addEventListener('input', () => {
       b.Name = nameInput.value;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+      this.saveBiomeChange(bioId, 'Update biome Name');
     });
 
     const chanceInput = this.container.querySelector('#gen-b-chance') as HTMLInputElement | null;
     chanceInput?.addEventListener('input', () => {
-      b.SpawnChance = parseInt(chanceInput.value, 10) || 0;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+      b.SpawnChance = Math.max(0, Math.min(255, parseInt(chanceInput.value, 10) || 0));
+      this.saveBiomeChange(bioId, 'Update biome SpawnChance');
     });
 
     const colorInput = this.container.querySelector('#gen-b-color') as HTMLInputElement | null;
     colorInput?.addEventListener('input', () => {
       b.DebugColor = colorInput.value;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+      this.saveBiomeChange(bioId, 'Update biome DebugColor');
     });
 
     const minDistInput = this.container.querySelector('#gen-b-mindist') as HTMLInputElement | null;
     minDistInput?.addEventListener('input', () => {
       b.MinDistanceFromCenter = parseFloat(minDistInput.value) || 0;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+      this.saveBiomeChange(bioId, 'Update biome MinDistanceFromCenter');
     });
 
     const maxDistInput = this.container.querySelector('#gen-b-maxdist') as HTMLInputElement | null;
     maxDistInput?.addEventListener('input', () => {
       b.MaxDistanceFromCenter = parseFloat(maxDistInput.value) || 0;
-      this.store.markDirty(`Generation/Biomes/${b.Id}.json`, 'generation');
+      this.saveBiomeChange(bioId, 'Update biome MaxDistanceFromCenter');
+    });
+
+    const densityInput = this.container.querySelector('#gen-b-density') as HTMLInputElement | null;
+    densityInput?.addEventListener('input', () => {
+      const parsed = parseFloat(densityInput.value);
+      b.Density = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      this.saveBiomeChange(bioId, 'Update biome Density');
+    });
+
+    const oreMultInput = this.container.querySelector('#gen-b-oremult') as HTMLInputElement | null;
+    oreMultInput?.addEventListener('input', () => {
+      const parsed = parseFloat(oreMultInput.value);
+      b.OreMultiplier = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      this.saveBiomeChange(bioId, 'Update biome OreMultiplier');
     });
   }
 
@@ -1088,26 +1369,40 @@ export class GenerationPanel {
 
     const minInput = this.container.querySelector('#gen-set-min') as HTMLInputElement | null;
     minInput?.addEventListener('input', () => {
-      gen.MinAsteroidsInSector = parseInt(minInput.value, 10) || 0;
-      this.store.markDirty('Generation/generator.json', 'generation');
+      gen.MinAsteroidsInSector = Math.max(0, parseInt(minInput.value, 10) || 0);
+      this.saveGeneratorChange('Update MinAsteroidsInSector');
     });
 
     const maxInput = this.container.querySelector('#gen-set-max') as HTMLInputElement | null;
     maxInput?.addEventListener('input', () => {
-      gen.MaxAsteroidsInSector = parseInt(maxInput.value, 10) || 0;
-      this.store.markDirty('Generation/generator.json', 'generation');
+      gen.MaxAsteroidsInSector = Math.max(0, parseInt(maxInput.value, 10) || 0);
+      this.saveGeneratorChange('Update MaxAsteroidsInSector');
     });
 
     const rejInput = this.container.querySelector('#gen-set-rejection') as HTMLInputElement | null;
     rejInput?.addEventListener('input', () => {
-      gen.RejectionSamples = parseInt(rejInput.value, 10) || 0;
-      this.store.markDirty('Generation/generator.json', 'generation');
+      gen.RejectionSamples = Math.max(0, parseInt(rejInput.value, 10) || 0);
+      this.saveGeneratorChange('Update RejectionSamples');
+    });
+
+    const minDistInput = this.container.querySelector('#gen-set-mindist') as HTMLInputElement | null;
+    minDistInput?.addEventListener('input', () => {
+      const parsed = parseFloat(minDistInput.value);
+      gen.MinDistanceBetweenAsteroids = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      this.saveGeneratorChange('Update MinDistanceBetweenAsteroids');
+    });
+
+    const noiseFreqInput = this.container.querySelector('#gen-set-noisefreq') as HTMLInputElement | null;
+    noiseFreqInput?.addEventListener('input', () => {
+      const parsed = parseFloat(noiseFreqInput.value);
+      gen.BiomesMapNoiseFrequency = Number.isFinite(parsed) && parsed > 0 ? parsed : 0.002;
+      this.saveGeneratorChange('Update BiomesMapNoiseFrequency');
     });
 
     const fallbackInput = this.container.querySelector('#gen-set-fallback') as HTMLInputElement | null;
     fallbackInput?.addEventListener('input', () => {
       gen.FallbackBiome = fallbackInput.value;
-      this.store.markDirty('Generation/generator.json', 'generation');
+      this.saveGeneratorChange('Update FallbackBiome');
     });
   }
 
