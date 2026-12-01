@@ -13,7 +13,14 @@ import { Autocomplete, attachIdAutocomplete } from '../components/autocomplete';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
 import { mountInlineProgress } from '../components/progress-bar';
-import { handleDynamicImportFailure } from '../components/chunk-recovery';
+import { globalPluginRegistry } from '../../core/plugins';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  bindEntityPluginActions,
+  ensureBuiltinPluginsRegistered,
+  renderEntityPluginActionsHtml,
+  syncRegistryWithStore,
+} from '../plugins';
 import { blockCellSize } from '../../core/block-shapes';
 import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtras } from './blocks-extra-sections';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
@@ -21,7 +28,7 @@ import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versi
 import { validateBlockForVersion } from '../../schema/validator';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
-import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
+import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
 export function toBlockJSON(project: StudioProject): BlockJSON {
   const meta = (project.meta || {}) as StudioProject['meta'] & {
@@ -79,19 +86,25 @@ export class BlocksPanel {
   private pendingHeavyKeys = new Set<string>();
   private createdBlobUrls: string[] = [];
   private destroyed = false;
+  private mounted = false;
+  private isRendering = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
     this.store = store;
     this.callbacks = callbacks;
     this.ensureInitialData();
+    ensureBuiltinPluginsRegistered();
     this.unsub = this.store.subscribe((kind) => {
       if (this.selfEditing && (kind === 'block' || kind === 'meta')) return;
       if (kind === 'block' || kind === 'meta' || kind === 'workspace' || kind === 'saved') {
         this.render();
       }
     });
-    this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
+    this.unsubWiki = globalPluginRegistry.subscribe(() => {
+      if (!this.mounted || this.destroyed || this.isRendering) return;
+      this.render();
+    });
   }
 
   private ensureInitialData(): void {
@@ -220,10 +233,21 @@ export class BlocksPanel {
 
   mount(): void {
     this.destroyed = false;
+    this.mounted = true;
     this.render();
   }
 
   render(): void {
+    if (this.isRendering) return;
+    this.isRendering = true;
+    try {
+      this.renderInner();
+    } finally {
+      this.isRendering = false;
+    }
+  }
+
+  private renderInner(): void {
     const prevScroll = (this.container.querySelector('#blk-outliner-list') as HTMLElement | null)?.scrollTop ?? 0;
     // The live 3D viewport is kept (detached from the old DOM) so camera and turntable survive re-renders.
     if (this.dynamicParamsEditor) {
@@ -267,10 +291,18 @@ export class BlocksPanel {
         return id.includes(q) || nm.includes(q) || cat.includes(q);
       });
 
+    syncRegistryWithStore(this.store);
     const wikiPrefs = loadWikiAddonPrefs();
-    const wikiActive = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod);
-    const showWikiLinks = wikiActive && wikiPrefs.showListLinks;
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+    const blockPluginActionsHtml = renderEntityPluginActionsHtml(
+      this.store,
+      'block',
+      { blockId: project.meta.blockId, project },
+      { buttonClass: 'dcc-icon-btn rb-hook' },
+    );
 
     this.container.innerHTML = `
       <div id="blk-layout-root" class="blocks-panel" style="display:grid;grid-template-columns:var(--blk-left, 230px) minmax(260px, 1fr) var(--blk-right, 340px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
@@ -349,7 +381,7 @@ export class BlocksPanel {
               <button type="button" id="blk-open-studio-btn" class="dcc-icon-btn rb-hook" title="Open in 3D Model &amp; Paint Studio">Edit 3D Mesh</button>
               ${project.meta.door || String(project.meta.rawType ?? project.meta.type).toLowerCase() === 'door' ? '<button type="button" id="blk-door-test" class="dcc-icon-btn rb-hook" title="Slide the door open and closed along its MoveDirection">Test Open / Close</button>' : ''}
               <button type="button" id="blk-raw-json-btn" class="dcc-icon-btn rb-hook" title="Inspect Raw Block JSON">{ } JSON</button>
-              <button type="button" id="blk-wiki-btn" class="dcc-icon-btn rb-hook" title="Generate MediaWiki BlockInfobox source &amp; 600px 3D PNG">Wiki</button>
+              ${blockPluginActionsHtml}
             </div>
           </div>
 
@@ -1080,20 +1112,23 @@ export class BlocksPanel {
     storX?.addEventListener('input', updateStor);
     storY?.addEventListener('input', updateStor);
 
+    // Entity Plugin Context Actions (MediaWiki & custom block plugins)
+    bindEntityPluginActions(
+      this.container,
+      this.store,
+      'block',
+      () => {
+        const cur = this.getCurrentProject();
+        return { blockId: cur.meta.blockId, project: cur };
+      },
+      {
+        onStatus: (msg) => this.callbacks?.onStatus(msg),
+        onError: (msg) => this.callbacks?.onError(msg),
+      },
+    );
+
     // Raw JSON Modal
     const rawJsonBtn = this.container.querySelector('#blk-raw-json-btn') as HTMLButtonElement | null;
-    const wikiBtn = this.container.querySelector('#blk-wiki-btn') as HTMLButtonElement | null;
-    wikiBtn?.addEventListener('click', () => {
-      void import('../components/wiki-modal')
-        .then((mod) => {
-          mod.openBlockWikiModal(this.store, project, (msg) => this.callbacks?.onStatus(msg));
-        })
-        .catch((err) => {
-          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.callbacks?.onError(`Stale module (${ctx}) — reload tab`))) {
-            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
-          }
-        });
-    });
     rawJsonBtn?.addEventListener('click', () => {
       if (this.rawJsonModal) {
         this.rawJsonModal.destroy();
@@ -1157,6 +1192,7 @@ export class BlocksPanel {
 
   unmount(): void {
     this.destroyed = true;
+    this.mounted = false;
     this.cancelPendingHeavyTasks();
     this.revokeBlobUrls();
     if (this.unsubProgress) {

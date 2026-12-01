@@ -14,7 +14,14 @@ import type {
 import { iconSvg } from '../components/icons';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
-import { handleDynamicImportFailure } from '../components/chunk-recovery';
+import { globalPluginRegistry } from '../../core/plugins';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  bindEntityPluginActions,
+  ensureBuiltinPluginsRegistered,
+  renderEntityPluginActionsHtml,
+  syncRegistryWithStore,
+} from '../plugins';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -25,7 +32,7 @@ import { decodeTileBytesToRgba } from './atlases-panel';
 import { ItemPreview } from '../preview/item-preview';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
-import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
+import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
 export class ItemsPanel {
   private container: HTMLElement;
@@ -41,6 +48,7 @@ export class ItemsPanel {
   private unsub: (() => void) | null = null;
   private unsubWiki: (() => void) | null = null;
   private mounted = false;
+  private isRendering = false;
 
   constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
     this.container = container;
@@ -66,7 +74,11 @@ export class ItemsPanel {
           this.render();
         }
       });
-      this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
+      ensureBuiltinPluginsRegistered();
+      this.unsubWiki = globalPluginRegistry.subscribe(() => {
+        if (!this.mounted || this.isRendering) return;
+        this.render();
+      });
       this.mounted = true;
     }
 
@@ -118,11 +130,31 @@ export class ItemsPanel {
   }
 
   render(): void {
+    if (this.isRendering) return;
+    this.isRendering = true;
+    try {
+      this.renderInner();
+    } finally {
+      this.isRendering = false;
+    }
+  }
+
+  private renderInner(): void {
     if (!this.selectedId || !this.store.entities.items.has(this.selectedId)) {
       this.selectedId = this.store.entities.itemOrder[0] ?? Array.from(this.store.entities.items.keys())[0] ?? null;
     }
 
-    const wikiActive = isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), this.store.workspace.extendsMod);
+    syncRegistryWithStore(this.store);
+    const selectedItem = this.selectedId ? this.store.entities.items.get(this.selectedId) : null;
+    const itemPluginActionsHtml =
+      selectedItem && this.selectedId
+        ? renderEntityPluginActionsHtml(
+            this.store,
+            'item',
+            { itemId: this.selectedId, item: selectedItem },
+            { buttonClass: 'dcc-icon-btn', style: 'padding:1px 6px;font-size:10px;' },
+          )
+        : '';
     this.container.innerHTML = `
       <div class="items-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--panel);color:var(--text);">
         <!-- Subbar -->
@@ -174,7 +206,7 @@ export class ItemsPanel {
               <span>3D Item Depth &amp; Model</span>
               <div style="display:flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-weight:400;">
                 <button type="button" id="it-paint-sprite-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Paint 2D Item Sprite &amp; Glow Mask">${iconSvg('brush', 11)} Paint Sprite</button>
-                ${wikiActive ? '<button type="button" id="it-wiki-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;" title="Generate MediaWiki ItemInfobox source &amp; Sprite PNG">Wiki</button>' : ''}
+                ${itemPluginActionsHtml}
                 <label style="font-size:11px;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:4px;">
                   <input type="checkbox" id="it-prev-spin" ${this.preview?.isAutoRotating !== false ? 'checked' : ''} /> Spin
                 </label>
@@ -218,7 +250,10 @@ export class ItemsPanel {
     }
 
     const wikiPrefs = loadWikiAddonPrefs();
-    const showWikiLinks = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod) && wikiPrefs.showListLinks;
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks =
+      globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID) &&
+      Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
 
     return filtered
@@ -832,22 +867,20 @@ export class ItemsPanel {
       this.preview?.resetCamera();
     });
 
-    const wikiBtn = this.container.querySelector('#it-wiki-btn') as HTMLElement | null;
-    wikiBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const itemId = this.selectedId;
-      const item = this.store.entities.items.get(itemId);
-      if (!item) return;
-      void import('../components/wiki-modal')
-        .then((mod) => {
-          mod.openItemWikiModal(this.store, itemId, item, (msg) => this.cb.onStatus(msg));
-        })
-        .catch((err) => {
-          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.cb.onError(`Stale module (${ctx}) — reload tab`))) {
-            this.cb.onError(err instanceof Error ? err.message : String(err));
-          }
-        });
-    });
+    bindEntityPluginActions(
+      this.container,
+      this.store,
+      'item',
+      () => {
+        const itemId = this.selectedId;
+        const item = itemId ? this.store.entities.items.get(itemId) : undefined;
+        return itemId && item ? { itemId, item } : null;
+      },
+      {
+        onStatus: (msg) => this.cb.onStatus(msg),
+        onError: (msg) => this.cb.onError(msg),
+      },
+    );
 
     const paintSpriteBtn = this.container.querySelector('#it-paint-sprite-btn') as HTMLElement | null;
     paintSpriteBtn?.addEventListener('click', () => {
