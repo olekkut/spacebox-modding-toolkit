@@ -4,6 +4,7 @@
 // floating alignment (with Shift bypass), directional keyboard focus/swap, and layout presets.
 
 import { escapeHtml } from '../../core/syntax-highlight';
+import { loadWindowManagerPrefs } from '../../core/preferences';
 import {
   DEFAULT_WINDOW_GAPS,
   clampGapConfig,
@@ -61,7 +62,7 @@ export const DOCK_TITLE_H = 26;
 export const FLOAT_MIN_W = 200;
 export const FLOAT_MIN_H = 120;
 /** Distance from the workspace's left / right edge that docks a dragged window. */
-export const SNAP_EDGE = 36;
+export const SNAP_EDGE = 24;
 
 const nextOrder = (l: DockLayout) => Object.values(l).reduce((m, s) => Math.max(m, s.order), 0) + 1;
 
@@ -219,6 +220,7 @@ export interface DockManagerOptions {
   doc?: Doc;
   onChange?: (layout: DockLayout) => void;
   gaps?: Partial<WindowGapConfig>;
+  showSnapGuides?: boolean;
   /**
    * Containers that collapse when no panel is left in them, by key: they get `dock-zone-empty` and their parent gets
    * `dock-empty-<key>` (the workspace CSS turns that grid column to 0 px).
@@ -238,6 +240,7 @@ export class DockManager {
   private defaultTabs: Array<[string, string]> = [];
   private layout: DockLayout;
   private gaps: WindowGapConfig;
+  private explicitShowSnapGuides: boolean | undefined;
   private _activeId: string | null = null;
   private monocleId: string | null = null;
   private monocleSaved: MonocleSavedPlace | null = null;
@@ -269,6 +272,7 @@ export class DockManager {
       ...(migrated?.gaps ?? {}),
       ...(opts.gaps ?? {}),
     });
+    this.explicitShowSnapGuides = opts.showSnapGuides;
     if (migrated?.activeId) this._activeId = migrated.activeId;
     if (migrated?.snapped) {
       for (const [id, entry] of Object.entries(migrated.snapped)) {
@@ -301,6 +305,20 @@ export class DockManager {
 
   setSnapAnimationsEnabled(enabled: boolean): void {
     this.snapOverlay.setAnimationsEnabled(enabled);
+  }
+
+  setShowSnapGuides(enabled: boolean | undefined): void {
+    this.explicitShowSnapGuides = enabled;
+    if (!this.isSnapGuidesEnabled()) {
+      this.snapOverlay.showGuides([]);
+    }
+  }
+
+  private isSnapGuidesEnabled(): boolean {
+    if (typeof this.explicitShowSnapGuides === 'boolean') {
+      return this.explicitShowSnapGuides;
+    }
+    return loadWindowManagerPrefs().showSnapGuides;
   }
 
   setGapConfig(gaps: Partial<WindowGapConfig>): void {
@@ -417,10 +435,12 @@ export class DockManager {
     chev.addEventListener('click', (e) => { e.stopPropagation?.(); this.toggleCollapsed(id); });
     more.addEventListener('click', (e) => { e.stopPropagation?.(); this.openMenu(id, more); });
     bar.addEventListener('pointerdown', (e) => {
-      this.setActivePanel(id);
       const t = e.target as HTMLElement | null;
-      if (t?.closest?.('button') && !t.closest('.dock-grip') && !t.closest('.dock-tab')) return;
-      this.startDrag(id, e as PointerEvent);
+      const tabBtn = t?.closest?.('.dock-tab') as HTMLElement | null;
+      const dragId = tabBtn?.dataset?.dockTab || id;
+      this.setActivePanel(dragId);
+      if (t?.closest?.('button') && !t.closest('.dock-grip') && !tabBtn) return;
+      this.startDrag(dragId, e as PointerEvent);
     });
     bar.addEventListener('dblclick', (e) => {
       if ((e.target as HTMLElement | null)?.closest?.('button:not(.dock-tab)')) return;
@@ -518,7 +538,7 @@ export class DockManager {
   resetPositionAndSize(id: string): void {
     delete this.maximizedFloat[id];
     delete this.snapped[id];
-    if (this.isFloating(id)) this.float(id, this.defaultFloatRect());
+    if (this.isFloating(id)) this.float(id, this.defaultFloatRect(undefined, id));
     else this.resetHeight(id);
   }
 
@@ -845,8 +865,8 @@ export class DockManager {
         this.dock(id, zone);
         const dir = kind === 'tile-left' || kind === 'tile-right' ? 'horizontal' : 'vertical';
         this.splitBeside(id, targetId, dir, kind === 'tile-left' || kind === 'tile-top');
-        return;
       }
+      return;
     }
 
     const rect = computeGridSnapRect(this.stageViewportRect(), kind, this.gaps);
@@ -1024,7 +1044,7 @@ export class DockManager {
         this.splitBeside(rightPanels[1]!.id, rightPanels[0]!.id, 'horizontal', false);
       }
     } else if (preset.mode === 'tiling-focus') {
-      this.gaps = clampGapConfig({ ...this.gaps, innerGap: 6, outerGap: 6, magneticSnap: true });
+      this.gaps = clampGapConfig({ ...this.gaps, innerGap: 8, outerGap: 8, magneticSnap: true });
       this.applyGapCssVars();
     }
 
@@ -1067,18 +1087,61 @@ export class DockManager {
 
   // ---------- state transitions ----------
 
-  private defaultFloatRect(near?: DOMRect): DockRect {
-    const sr = this.stage.getBoundingClientRect();
+  private defaultFloatRect(near?: DOMRect, panelId?: string): DockRect {
+    const sr = this.stageViewportRect();
     const v = viewSize();
-    if (near && near.width > 0) return { x: near.left + 24, y: near.top + 24, w: Math.max(260, near.width), h: Math.max(220, Math.min(near.height, 520)) };
-    return { x: (sr.left || 0) + 80, y: (sr.top || 0) + 60, w: 300, h: Math.min(420, Math.max(FLOAT_MIN_H, v.h - 160)) };
+    const minW = panelId === 'st-uv' ? 360 : panelId === 'st-transform' || panelId === 'st-blockdef' ? 304 : 280;
+    const minH = panelId === 'st-uv' ? 420 : 240;
+    const maxH = panelId === 'st-uv' ? Math.max(420, Math.min(560, sr.h - 24)) : 480;
+
+    let x: number;
+    let y: number;
+    let w: number;
+    let h: number;
+
+    if (near && near.width > 0 && !this.isSyntheticStubRect(near)) {
+      w = Math.max(minW, Math.min(440, Math.round(near.width)));
+      h = Math.max(minH, Math.min(Math.round(near.height), maxH));
+      const fromRight = near.left > sr.x + sr.w * 0.55;
+      x = fromRight
+        ? Math.max(sr.x + 24, Math.round(near.left - Math.min(180, w * 0.55)))
+        : Math.round(near.left + 28);
+      y = Math.max(sr.y + 16, Math.round(near.top + 20));
+    } else {
+      w = panelId === 'st-uv' ? 380 : 300;
+      h = Math.min(panelId === 'st-uv' ? 500 : 400, Math.max(FLOAT_MIN_H, v.h - 160));
+      x = Math.round(sr.x + 80);
+      y = Math.round(sr.y + 48);
+    }
+
+    // Stagger newly detached floating windows so multiple panels stay readable without stacking on top of each other.
+    const existing = Object.entries(this.layout)
+      .filter(([k, st]) => k !== panelId && st.mode === 'floating' && !st.closed && Boolean(st.rect))
+      .map(([, st]) => st.rect!);
+    for (let step = 0; step < 8; step++) {
+      const candidate = clampFloatRect({ x, y, w, h }, v.w, v.h);
+      const collides = existing.some(
+        (other) => Math.abs(other.x - candidate.x) < 28 && Math.abs(other.y - candidate.y) < 28,
+      );
+      if (!collides) return candidate;
+      x += 28;
+      y += 28;
+      if (x + w > sr.x + sr.w - 16) x = Math.round(sr.x + 48 + ((step + 1) % 4) * 32);
+      if (y + DOCK_TITLE_H + 60 > sr.y + sr.h) y = Math.round(sr.y + 32 + ((step + 1) % 3) * 28);
+    }
+
+    return clampFloatRect({ x, y, w, h }, v.w, v.h);
   }
 
   float(id: string, rect?: DockRect): void {
     const p = this.panels.get(id);
     if (!p) return;
     if (this.monocleId === id) this.exitMonocleInternal();
-    const want = rect ?? this.defaultFloatRect(p.el.getBoundingClientRect());
+    const tabSet = this.setOf(p.el);
+    const measured = p.el.getBoundingClientRect?.();
+    const anchorRect =
+      measured && measured.width > 0 ? measured : tabSet?.getBoundingClientRect?.();
+    const want = rect ?? this.defaultFloatRect(anchorRect, id);
     const v = viewSize();
     this.layout = floatPanel(this.layout, id, clampFloatRect(want, v.w, v.h));
     this.applyOne(id);
@@ -1461,7 +1524,7 @@ export class DockManager {
         this.gaps.outerGap,
       );
       this.moveFloat(id, mag.rect.x, mag.rect.y);
-      this.snapOverlay.showGuides(mag.guides);
+      this.snapOverlay.showGuides(this.isSnapGuidesEnabled() ? mag.guides : []);
 
       if (shiftBypass) {
         activeDropKind = null;
@@ -1472,6 +1535,7 @@ export class DockManager {
 
       const tiledRects = this.collectPanelRects({ tiledOnly: true, skipId: id });
       const allPeerRects = this.collectPanelRects({ skipId: id });
+      const altSnap = Boolean(m.altKey);
       const dropSol = solveDropSnap(
         sr,
         { x: m.clientX, y: m.clientY },
@@ -1479,16 +1543,28 @@ export class DockManager {
         this.headerRects(id, allPeerRects),
         id,
         this.gaps,
-        { preferHalves: Boolean(m.altKey) },
+        {
+          preferHalves: altSnap,
+          allowTopSnap: altSnap,
+          edgePx: 20,
+          tileEdgePx: 18,
+        },
       );
       if (dropSol && dropSol.kind === 'zone-bottom' && !this.zones.bottom) {
-        activeDropKind = 'half-bottom';
-        activeDropTargetId = undefined;
-        this.snapOverlay.showSnap({
-          kind: 'half-bottom',
-          previewRect: computeGridSnapRect(sr, 'half-bottom', this.gaps),
-          label: 'Snap Bottom Half',
-        });
+        if (altSnap) {
+          activeDropKind = 'half-bottom';
+          activeDropTargetId = undefined;
+          this.snapOverlay.showSnap({
+            kind: 'half-bottom',
+            previewRect: computeGridSnapRect(sr, 'half-bottom', this.gaps),
+            label: 'Bottom Half',
+          });
+          this.preview.style.zIndex = String(this.z + 10);
+        } else {
+          activeDropKind = null;
+          activeDropTargetId = undefined;
+          this.snapOverlay.showSnap(null);
+        }
       } else {
         activeDropKind = dropSol?.kind ?? null;
         activeDropTargetId = dropSol?.targetId;
@@ -1499,7 +1575,14 @@ export class DockManager {
       }
     };
 
+    const targetWin =
+      typeof window !== 'undefined' && typeof window.addEventListener === 'function' ? window : null;
+    let lastMoveEv: Event | null = null;
+    let ended = false;
+
     const onMove = (ev: Event) => {
+      if (ended || ev === lastMoveEv) return;
+      lastMoveEv = ev;
       const m = ev as PointerEvent;
       if (!dragging) {
         if (Math.hypot(m.clientX - sx, m.clientY - sy) < 6) return;
@@ -1523,11 +1606,16 @@ export class DockManager {
     };
 
     const onUp = (ev: Event) => {
+      if (ended) return;
+      ended = true;
       const u = ev as PointerEvent;
       try { capEl?.releasePointerCapture?.(u.pointerId); } catch { /* not captured */ }
       capEl?.removeEventListener('pointermove', onMove);
       capEl?.removeEventListener('pointerup', onUp);
       capEl?.removeEventListener('pointercancel', onUp);
+      targetWin?.removeEventListener('pointermove', onMove);
+      targetWin?.removeEventListener('pointerup', onUp);
+      targetWin?.removeEventListener('pointercancel', onUp);
       this.snapOverlay.clear();
       p.el.classList.remove('dock-dragging');
       if (!dragging) return;
@@ -1542,6 +1630,9 @@ export class DockManager {
     capEl?.addEventListener('pointermove', onMove);
     capEl?.addEventListener('pointerup', onUp);
     capEl?.addEventListener('pointercancel', onUp);
+    targetWin?.addEventListener('pointermove', onMove);
+    targetWin?.addEventListener('pointerup', onUp);
+    targetWin?.addEventListener('pointercancel', onUp);
   }
 
   private startResize(id: string, dir: ResizeDir, e: PointerEvent): void {
@@ -1574,7 +1665,7 @@ export class DockManager {
       );
       s.rect = clampFloatRect(mag.rect, v.w, v.h);
       this.placeFloat(p.el, s.rect);
-      this.snapOverlay.showGuides(mag.guides);
+      this.snapOverlay.showGuides(this.isSnapGuidesEnabled() ? mag.guides : []);
     };
 
     const onUp = (ev: Event) => {

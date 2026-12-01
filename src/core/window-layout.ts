@@ -40,11 +40,11 @@ export interface WindowGapConfig {
 }
 
 export const DEFAULT_WINDOW_GAPS: Readonly<WindowGapConfig> = {
-  innerGap: 4,
-  outerGap: 4,
+  innerGap: 6,
+  outerGap: 6,
   minPaneW: 180,
   minPaneH: 100,
-  snapThreshold: 14,
+  snapThreshold: 12,
   magneticSnap: true,
 };
 
@@ -154,7 +154,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly WorkspaceLayoutPreset[] = [
     builtIn: true,
     workspace: 'any',
     mode: 'default',
-    gaps: { innerGap: 4, outerGap: 4, magneticSnap: true },
+    gaps: { innerGap: 6, outerGap: 6, magneticSnap: true },
   },
   {
     id: 'wide-3d',
@@ -163,7 +163,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly WorkspaceLayoutPreset[] = [
     builtIn: true,
     workspace: 'any',
     mode: 'wide-3d',
-    gaps: { innerGap: 2, outerGap: 2, magneticSnap: true },
+    gaps: { innerGap: 4, outerGap: 4, magneticSnap: true },
   },
   {
     id: 'dual-inspector',
@@ -172,7 +172,7 @@ export const BUILTIN_LAYOUT_PRESETS: readonly WorkspaceLayoutPreset[] = [
     builtIn: true,
     workspace: 'any',
     mode: 'dual-inspector',
-    gaps: { innerGap: 4, outerGap: 4, magneticSnap: true },
+    gaps: { innerGap: 6, outerGap: 6, magneticSnap: true },
   },
   {
     id: 'tiling-focus',
@@ -181,30 +181,30 @@ export const BUILTIN_LAYOUT_PRESETS: readonly WorkspaceLayoutPreset[] = [
     builtIn: true,
     workspace: 'any',
     mode: 'tiling-focus',
-    gaps: { innerGap: 6, outerGap: 6, magneticSnap: true },
+    gaps: { innerGap: 8, outerGap: 8, magneticSnap: true },
   },
 ];
 
 const BUILTIN_PRESET_IDS = new Set(BUILTIN_LAYOUT_PRESETS.map((p) => p.id));
 
 const SNAP_LABELS: Record<SnapZoneKind, string> = {
-  'zone-left': 'Dock Left Column',
-  'zone-right': 'Dock Right Column',
-  'zone-bottom': 'Dock Bottom Shelf',
-  'half-left': 'Snap Left Half',
-  'half-right': 'Snap Right Half',
-  'half-top': 'Snap Top Half',
-  'half-bottom': 'Snap Bottom Half',
-  'quarter-tl': 'Top-Left Quarter',
-  'quarter-tr': 'Top-Right Quarter',
-  'quarter-bl': 'Bottom-Left Quarter',
-  'quarter-br': 'Bottom-Right Quarter',
-  monocle: 'Maximize / Monocle',
-  'tile-left': 'Split Tile Left',
-  'tile-right': 'Split Tile Right',
-  'tile-top': 'Split Tile Top',
-  'tile-bottom': 'Split Tile Bottom',
-  tab: 'Stack as Tab',
+  'zone-left': 'Dock Left',
+  'zone-right': 'Dock Right',
+  'zone-bottom': 'Dock Bottom',
+  'half-left': 'Left Half',
+  'half-right': 'Right Half',
+  'half-top': 'Top Half',
+  'half-bottom': 'Bottom Half',
+  'quarter-tl': 'Top-Left',
+  'quarter-tr': 'Top-Right',
+  'quarter-bl': 'Bottom-Left',
+  'quarter-br': 'Bottom-Right',
+  monocle: 'Monocle',
+  'tile-left': 'Split Left',
+  'tile-right': 'Split Right',
+  'tile-top': 'Split Top',
+  'tile-bottom': 'Split Bottom',
+  tab: 'Tab',
 };
 
 function clampInt(val: unknown, lo: number, hi: number, fallback: number): number {
@@ -775,6 +775,14 @@ export function computeGridSnapRect(
   }
 }
 
+export interface DropSnapOptions {
+  preferHalves?: boolean;
+  edgePx?: number;
+  tileEdgePx?: number;
+  allowTopSnap?: boolean;
+  allowTileSplit?: boolean;
+}
+
 export function solveDropSnap(
   stage: LayoutRect,
   pointer: { x: number; y: number },
@@ -782,7 +790,7 @@ export function solveDropSnap(
   headerRects: ReadonlyArray<{ id: string; rect: LayoutRect }>,
   skipId?: string,
   gaps?: Partial<WindowGapConfig>,
-  opts?: { preferHalves?: boolean; edgePx?: number },
+  opts?: DropSnapOptions,
 ): SnapSolution | null {
   const { x, y } = pointer;
 
@@ -805,9 +813,10 @@ export function solveDropSnap(
   }
 
   const cfg = clampGapConfig(gaps);
-  const edgePx = opts?.edgePx ?? 36;
-  const cornerW = Math.min(64, Math.max(24, Math.round(stage.w * 0.12)));
-  const cornerH = Math.min(64, Math.max(24, Math.round(stage.h * 0.12)));
+  const edgePx = opts?.edgePx ?? 24;
+  const cornerW = Math.min(36, Math.max(20, Math.round(stage.w * 0.04)));
+  const cornerH = Math.min(36, Math.max(20, Math.round(stage.h * 0.04)));
+  const allowTop = opts?.allowTopSnap ?? true;
 
   const nearLeft = x - stage.x <= edgePx;
   const nearRight = stage.x + stage.w - x <= edgePx;
@@ -819,14 +828,14 @@ export function solveDropSnap(
   const inTopCorner = y - stage.y <= cornerH;
   const inBottomCorner = stage.y + stage.h - y <= cornerH;
 
-  if ((nearLeft && inTopCorner) || (nearTop && inLeftCorner)) {
+  if ((nearLeft && inTopCorner) || (allowTop && nearTop && inLeftCorner)) {
     return {
       kind: 'quarter-tl',
       previewRect: computeGridSnapRect(stage, 'quarter-tl', cfg),
       label: SNAP_LABELS['quarter-tl'],
     };
   }
-  if ((nearRight && inTopCorner) || (nearTop && inRightCorner)) {
+  if ((nearRight && inTopCorner) || (allowTop && nearTop && inRightCorner)) {
     return {
       kind: 'quarter-tr',
       previewRect: computeGridSnapRect(stage, 'quarter-tr', cfg),
@@ -848,7 +857,7 @@ export function solveDropSnap(
     };
   }
 
-  if (nearTop) {
+  if (nearTop && allowTop) {
     const centerMin = stage.x + stage.w * 0.3;
     const centerMax = stage.x + stage.w * 0.7;
     const kind: SnapZoneKind = x >= centerMin && x <= centerMax && !opts?.preferHalves ? 'monocle' : 'half-top';
@@ -886,53 +895,64 @@ export function solveDropSnap(
     };
   }
 
-  for (const [tileId, tr] of tileRects.entries()) {
-    if (tileId === skipId || tr.w <= 0 || tr.h <= 0) continue;
-    if (x >= tr.x && x <= tr.x + tr.w && y >= tr.y && y <= tr.y + tr.h) {
-      const rx = (x - tr.x) / tr.w;
-      const ry = (y - tr.y) / tr.h;
-      const dLeft = rx;
-      const dRight = 1 - rx;
-      const dTop = ry;
-      const dBottom = 1 - ry;
-      const minEdge = Math.min(dLeft, dRight, dTop, dBottom);
-      if (minEdge <= 0.25) {
-        const gx = tr.w >= cfg.innerGap ? cfg.innerGap : 0;
-        const gy = tr.h >= cfg.innerGap ? cfg.innerGap : 0;
-        const hw = Math.max(0, Math.floor((tr.w - gx) / 2));
-        const hh = Math.max(0, Math.floor((tr.h - gy) / 2));
-        if (minEdge === dLeft) {
+  if (opts?.allowTileSplit !== false) {
+    const maxTileEdge = opts?.tileEdgePx ?? 32;
+    for (const [tileId, tr] of tileRects.entries()) {
+      if (tileId === skipId || tr.w <= 0 || tr.h <= 0) continue;
+      if (x >= tr.x && x <= tr.x + tr.w && y >= tr.y && y <= tr.y + tr.h) {
+        const bandX = Math.min(maxTileEdge, tr.w * 0.22);
+        const bandY = Math.min(maxTileEdge, tr.h * 0.22);
+        const pxLeft = x - tr.x;
+        const pxRight = tr.x + tr.w - x;
+        const pxTop = y - tr.y;
+        const pxBottom = tr.y + tr.h - y;
+
+        const candidates: Array<{ kind: 'tile-left' | 'tile-right' | 'tile-top' | 'tile-bottom'; dist: number }> = [];
+        if (pxLeft <= bandX) candidates.push({ kind: 'tile-left', dist: pxLeft });
+        if (pxRight <= bandX) candidates.push({ kind: 'tile-right', dist: pxRight });
+        if (pxTop <= bandY) candidates.push({ kind: 'tile-top', dist: pxTop });
+        if (pxBottom <= bandY) candidates.push({ kind: 'tile-bottom', dist: pxBottom });
+
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => a.dist - b.dist);
+          const best = candidates[0]!.kind;
+          const gx = tr.w >= cfg.innerGap ? cfg.innerGap : 0;
+          const gy = tr.h >= cfg.innerGap ? cfg.innerGap : 0;
+          const hw = Math.max(0, Math.floor((tr.w - gx) / 2));
+          const hh = Math.max(0, Math.floor((tr.h - gy) / 2));
+          if (best === 'tile-left') {
+            return {
+              kind: 'tile-left',
+              targetId: tileId,
+              previewRect: { x: tr.x, y: tr.y, w: hw, h: tr.h },
+              label: SNAP_LABELS['tile-left'],
+            };
+          }
+          if (best === 'tile-right') {
+            return {
+              kind: 'tile-right',
+              targetId: tileId,
+              previewRect: { x: tr.x + tr.w - hw, y: tr.y, w: hw, h: tr.h },
+              label: SNAP_LABELS['tile-right'],
+            };
+          }
+          if (best === 'tile-top') {
+            return {
+              kind: 'tile-top',
+              targetId: tileId,
+              previewRect: { x: tr.x, y: tr.y, w: tr.w, h: hh },
+              label: SNAP_LABELS['tile-top'],
+            };
+          }
           return {
-            kind: 'tile-left',
+            kind: 'tile-bottom',
             targetId: tileId,
-            previewRect: { x: tr.x, y: tr.y, w: hw, h: tr.h },
-            label: SNAP_LABELS['tile-left'],
+            previewRect: { x: tr.x, y: tr.y + tr.h - hh, w: tr.w, h: hh },
+            label: SNAP_LABELS['tile-bottom'],
           };
         }
-        if (minEdge === dRight) {
-          return {
-            kind: 'tile-right',
-            targetId: tileId,
-            previewRect: { x: tr.x + tr.w - hw, y: tr.y, w: hw, h: tr.h },
-            label: SNAP_LABELS['tile-right'],
-          };
-        }
-        if (minEdge === dTop) {
-          return {
-            kind: 'tile-top',
-            targetId: tileId,
-            previewRect: { x: tr.x, y: tr.y, w: tr.w, h: hh },
-            label: SNAP_LABELS['tile-top'],
-          };
-        }
-        return {
-          kind: 'tile-bottom',
-          targetId: tileId,
-          previewRect: { x: tr.x, y: tr.y + tr.h - hh, w: tr.w, h: hh },
-          label: SNAP_LABELS['tile-bottom'],
-        };
+        break;
       }
-      break;
     }
   }
 
@@ -962,16 +982,19 @@ export function solveMagneticSnap(
     spanEnd: number;
   }
 
+  const localYSpanStart = Math.max(inset.y, candidate.y - 12);
+  const localYSpanEnd = Math.min(inset.y + inset.h, candidate.y + candidate.h + 12);
+  const localXSpanStart = Math.max(inset.x, candidate.x - 12);
+  const localXSpanEnd = Math.min(inset.x + inset.w, candidate.x + candidate.w + 12);
+
   const xTargets: AxisTarget[] = [
-    { pos: inset.x, spanStart: inset.y, spanEnd: inset.y + inset.h },
-    { pos: inset.x + inset.w, spanStart: inset.y, spanEnd: inset.y + inset.h },
-    { pos: Math.round(inset.x + inset.w / 2), spanStart: inset.y, spanEnd: inset.y + inset.h },
+    { pos: inset.x, spanStart: localYSpanStart, spanEnd: localYSpanEnd },
+    { pos: inset.x + inset.w, spanStart: localYSpanStart, spanEnd: localYSpanEnd },
   ];
 
   const yTargets: AxisTarget[] = [
-    { pos: inset.y, spanStart: inset.x, spanEnd: inset.x + inset.w },
-    { pos: inset.y + inset.h, spanStart: inset.x, spanEnd: inset.x + inset.w },
-    { pos: Math.round(inset.y + inset.h / 2), spanStart: inset.x, spanEnd: inset.x + inset.w },
+    { pos: inset.y, spanStart: localXSpanStart, spanEnd: localXSpanEnd },
+    { pos: inset.y + inset.h, spanStart: localXSpanStart, spanEnd: localXSpanEnd },
   ];
 
   for (const s of siblings) {
@@ -979,12 +1002,10 @@ export function solveMagneticSnap(
     xTargets.push(
       { pos: s.x, spanStart: s.y, spanEnd: s.y + s.h },
       { pos: s.x + s.w, spanStart: s.y, spanEnd: s.y + s.h },
-      { pos: Math.round(s.x + s.w / 2), spanStart: s.y, spanEnd: s.y + s.h },
     );
     yTargets.push(
       { pos: s.y, spanStart: s.x, spanEnd: s.x + s.w },
       { pos: s.y + s.h, spanStart: s.x, spanEnd: s.x + s.w },
-      { pos: Math.round(s.y + s.h / 2), spanStart: s.x, spanEnd: s.x + s.w },
     );
   }
 
@@ -995,7 +1016,6 @@ export function solveMagneticSnap(
   const xAnchors: Array<{ value: number; offset: number }> = [
     { value: candidate.x, offset: 0 },
     { value: candidate.x + candidate.w, offset: -candidate.w },
-    { value: candidate.x + candidate.w / 2, offset: -candidate.w / 2 },
   ];
 
   let bestDx = threshold + 1;
@@ -1013,7 +1033,6 @@ export function solveMagneticSnap(
   const yAnchors: Array<{ value: number; offset: number }> = [
     { value: candidate.y, offset: 0 },
     { value: candidate.y + candidate.h, offset: -candidate.h },
-    { value: candidate.y + candidate.h / 2, offset: -candidate.h / 2 },
   ];
 
   let bestDy = threshold + 1;

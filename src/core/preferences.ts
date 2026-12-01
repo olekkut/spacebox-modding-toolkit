@@ -18,6 +18,7 @@ export interface WindowManagerPrefs {
   innerGap: number;
   outerGap: number;
   magneticSnap: boolean;
+  showSnapGuides: boolean;
   snapThreshold: number;
   snapAnimations: boolean;
   activePresetId: string;
@@ -61,10 +62,11 @@ export const DEFAULT_APPEARANCE_PREFS: Readonly<AppearancePrefs> = Object.freeze
 
 export const DEFAULT_WM_PREFS: Readonly<WindowManagerPrefs> = Object.freeze({
   defaultMode: 'hybrid',
-  innerGap: 4,
-  outerGap: 4,
+  innerGap: 6,
+  outerGap: 6,
   magneticSnap: true,
-  snapThreshold: 14,
+  showSnapGuides: false,
+  snapThreshold: 12,
   snapAnimations: true,
   activePresetId: 'default-studio',
 });
@@ -350,6 +352,10 @@ export function cloneWindowManagerPrefs(raw?: Partial<WindowManagerPrefs> | null
     outerGap: clampInt(raw?.outerGap, 0, 16, DEFAULT_WM_PREFS.outerGap),
     magneticSnap:
       typeof raw?.magneticSnap === 'boolean' ? raw.magneticSnap : DEFAULT_WM_PREFS.magneticSnap,
+    showSnapGuides:
+      typeof raw?.showSnapGuides === 'boolean'
+        ? raw.showSnapGuides
+        : DEFAULT_WM_PREFS.showSnapGuides,
     snapThreshold: clampInt(raw?.snapThreshold, 4, 32, DEFAULT_WM_PREFS.snapThreshold),
     snapAnimations:
       typeof raw?.snapAnimations === 'boolean'

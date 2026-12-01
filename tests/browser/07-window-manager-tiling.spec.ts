@@ -16,10 +16,38 @@ test('Journey 7: Hybrid Tiling & Floating Window Manager keyboard ergonomics, in
   const blocksPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-blocks"]');
   const texturesPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-textures"]');
   const uvPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-uv"]');
+  const outlinerPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-outliner"]');
+  const transformPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-transform"]');
+  const blockDefPanel = page.locator('#ws-studio .dock-panel[data-dock-id="st-blockdef"]');
 
   await expect(blocksPanel).toBeVisible();
   await expect(texturesPanel).toBeVisible();
   await expect(uvPanel).toBeVisible();
+
+  // Verify clean rounded corners (border-radius: 8px) and consistent workspace breathing gaps (>= 6px)
+  const tiledVisuals = await page.evaluate(() => {
+    const blk = document.querySelector<HTMLElement>('#ws-studio .dock-panel[data-dock-id="st-blocks"]');
+    const tex = document.querySelector<HTMLElement>('#ws-studio .dock-panel[data-dock-id="st-textures"]');
+    const uv = document.querySelector<HTMLElement>('#ws-studio .dock-panel[data-dock-id="st-uv"]');
+    const vp = document.querySelector<HTMLElement>('#ws-studio #st-vp-wrap');
+    if (!blk || !tex || !uv || !vp) return null;
+    const blkStyle = getComputedStyle(blk);
+    const vpStyle = getComputedStyle(vp);
+    const rBlk = blk.getBoundingClientRect();
+    const rTex = tex.getBoundingClientRect();
+    const rUv = uv.getBoundingClientRect();
+    return {
+      panelRadius: blkStyle.borderTopLeftRadius,
+      viewportRadius: vpStyle.borderTopLeftRadius,
+      verticalGap: Math.round(rTex.top - rBlk.bottom),
+      horizontalGap: Math.round(rUv.left - rBlk.right),
+    };
+  });
+  expect(tiledVisuals).not.toBeNull();
+  expect(tiledVisuals!.panelRadius).toBe('8px');
+  expect(tiledVisuals!.viewportRadius).toBe('8px');
+  expect(tiledVisuals!.verticalGap).toBeGreaterThanOrEqual(6);
+  expect(tiledVisuals!.horizontalGap).toBeGreaterThanOrEqual(6);
 
   const blocksTitle = blocksPanel.locator(':scope > .dock-titlebar .dock-title');
 
@@ -36,11 +64,72 @@ test('Journey 7: Hybrid Tiling & Floating Window Manager keyboard ergonomics, in
   await expect(blocksPanel).toHaveClass(/\bdock-active\b/);
   await expect(texturesPanel).not.toHaveClass(/\bdock-active\b/);
 
-  // 3. Press Alt+F to float the active panel -> `.dock-floating` applied -> press Alt+F to re-dock
+  // 3. Press Alt+F to float the active panel -> `.dock-floating` applied -> verify rounded corners, non-hijacking viewport drag, no default ruler crosshairs, and calm drop indicator
   await page.keyboard.press('Alt+F');
   await expect(blocksPanel).toHaveClass(/\bdock-floating\b/);
+
+  const floatRadius = await blocksPanel.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  expect(floatRadius).toBe('8px');
+
+  // Drag floating window near top of 3D viewport -> must NOT show ruler crosshairs or hijack top half of viewport
+  const vpBox = await page.locator('#ws-studio #st-vp-wrap').boundingBox();
+  const barBox = await blocksPanel.locator(':scope > .dock-titlebar').boundingBox();
+  expect(vpBox).not.toBeNull();
+  expect(barBox).not.toBeNull();
+
+  await page.mouse.move(barBox!.x + 60, barBox!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + 10, { steps: 6 });
+  await expect(page.locator('#ws-studio .dock-snap-guide')).toHaveCount(0);
+  await expect(page.locator('#ws-studio .dock-snap-preview')).toBeHidden();
+
+  // Approach actual left dock edge -> verify calm studio drop indicator (8px radius, 1px subtle border, discreet badge)
+  const stageBox = await page.locator('#ws-studio').boundingBox();
+  await page.mouse.move(stageBox!.x + 8, stageBox!.y + stageBox!.height * 0.5, { steps: 6 });
+  const snapPreview = page.locator('#ws-studio .dock-snap-preview');
+  await expect(snapPreview).toBeVisible();
+  const dropStyle = await snapPreview.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return {
+      radius: cs.borderTopLeftRadius,
+      borderWidth: cs.borderTopWidth,
+      bg: cs.backgroundColor,
+    };
+  });
+  expect(dropStyle.radius).toBe('8px');
+  expect(dropStyle.borderWidth).toBe('1px');
+  // Return to viewport center so window stays floating cleanly, then re-dock via Alt+F
+  await page.mouse.move(vpBox!.x + 180, vpBox!.y + 120, { steps: 4 });
+  await page.mouse.up();
+
   await page.keyboard.press('Alt+F');
   await expect(blocksPanel).not.toHaveClass(/\bdock-floating\b/);
+
+  // Detach Studio panels (Texture & UV Editor, Parts Outliner, Transform, Spacebox Block) and verify clean non-overlapping float + smooth re-dock
+  await page.locator('#ws-studio button[data-dock-float="st-uv"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-outliner"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-transform"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-blockdef"]:visible').click();
+  await expect(uvPanel).toHaveClass(/\bdock-floating\b/);
+  await expect(outlinerPanel).toHaveClass(/\bdock-floating\b/);
+  await expect(transformPanel).toHaveClass(/\bdock-floating\b/);
+  await expect(blockDefPanel).toHaveClass(/\bdock-floating\b/);
+
+  const tBox = await transformPanel.boundingBox();
+  const bBox = await blockDefPanel.boundingBox();
+  expect(tBox).not.toBeNull();
+  expect(bBox).not.toBeNull();
+  expect(Math.hypot(tBox!.x - bBox!.x, tBox!.y - bBox!.y)).toBeGreaterThanOrEqual(20);
+
+  await page.locator('#ws-studio button[data-dock-float="st-blockdef"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-transform"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-outliner"]:visible').click();
+  await page.locator('#ws-studio button[data-dock-float="st-uv"]:visible').click();
+  await expect(uvPanel).not.toHaveClass(/\bdock-floating\b/);
+  await expect(outlinerPanel).not.toHaveClass(/\bdock-floating\b/);
+  await expect(transformPanel).not.toHaveClass(/\bdock-floating\b/);
+  await expect(blockDefPanel).not.toHaveClass(/\bdock-floating\b/);
+  await blocksTitle.click();
 
   // 4. Press Alt+M to toggle Monocle focus -> `.dock-monocle` applied -> press Alt+M to restore
   await page.keyboard.press('Alt+M');

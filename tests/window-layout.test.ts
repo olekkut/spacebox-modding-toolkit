@@ -169,7 +169,7 @@ describe('Milestone 3A: Pure Hybrid BSP Tiling & Snap Engine (src/core/window-la
     expect(solveDropSnap(stage, { x: 1192, y: 400 }, tiles, [])?.kind).toBe('zone-right');
     expect(solveDropSnap(stage, { x: 600, y: 792 }, tiles, [])?.kind).toBe('zone-bottom');
 
-    // Interior hovered tile outer 25% band -> tile-left / tile-right / tile-top / tile-bottom
+    // Interior hovered tile intentional border band -> tile-left / tile-right, while interior body stays free-floating
     expect(solveDropSnap(stage, { x: 230, y: 400 }, tiles, [])).toMatchObject({
       kind: 'tile-left',
       targetId: 'center_tile',
@@ -178,8 +178,17 @@ describe('Milestone 3A: Pure Hybrid BSP Tiling & Snap Engine (src/core/window-la
       kind: 'tile-right',
       targetId: 'center_tile',
     });
-    // Dead center of interior tile -> null (free float)
+    // Interior body (even within top 25% of a tall tile) and dead center -> null (no accidental "Split Top")
+    expect(solveDropSnap(stage, { x: 350, y: 230 }, tiles, [])).toBeNull();
     expect(solveDropSnap(stage, { x: 500, y: 400 }, tiles, [])).toBeNull();
+
+    // Floating drag ergonomics: allowTopSnap=false never hijacks top half of 3D viewport
+    expect(solveDropSnap(stage, { x: 500, y: 10 }, tiles, [], undefined, undefined, { allowTopSnap: false })).toBeNull();
+    expect(solveDropSnap(stage, { x: 260, y: 10 }, tiles, [], undefined, undefined, { allowTopSnap: false })).toBeNull();
+    // Screen corner still snaps when pushed into both left & top corner
+    expect(solveDropSnap(stage, { x: 10, y: 10 }, tiles, [], undefined, undefined, { allowTopSnap: false })?.kind).toBe(
+      'quarter-tl',
+    );
 
     // Grid snap rect dimensions
     const qtl = computeGridSnapRect(stage, 'quarter-tl', { innerGap: 4, outerGap: 4 });
@@ -198,6 +207,13 @@ describe('Milestone 3A: Pure Hybrid BSP Tiling & Snap Engine (src/core/window-la
     expect(snapped.rect.y).toBe(200);
     expect(snapped.guides.some((g) => g.axis === 'x' && g.pos === 550)).toBe(true);
     expect(snapped.guides.some((g) => g.axis === 'y' && g.pos === 200)).toBe(true);
+
+    // Dragging across stage center does not snag on invisible viewport-center crosshairs
+    const midViewport: LayoutRect = { x: 495, y: 312, w: 200, h: 180 };
+    expect(solveMagneticSnap(midViewport, stage, [], 14, false)).toEqual({
+      rect: midViewport,
+      guides: [],
+    });
   });
 
   it('4. Migrates sbx.dock.v2.* losslessly, serializes HybridWorkspaceLayout, and manages named Layout Presets', () => {
