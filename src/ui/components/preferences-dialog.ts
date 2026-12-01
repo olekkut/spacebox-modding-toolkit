@@ -3,6 +3,7 @@
 // written when applied; every value is stored in localStorage by its owner.
 
 import { ribbonIconSvg } from './icons';
+import { escapeHtml } from '../../core/syntax-highlight';
 import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_WORKSPACES, type RibbonPrefs, type RibbonWorkspace } from './ribbon';
 import { DEFAULT_NAV_PREFS, NAV_SLOTS, NAV_SLOT_MAX, type NavBarPrefs, type NavSlot } from './nav-bar';
 import { DEFAULT_GRAPHICS_PREFS, presetFor, withPreset, type GraphicsPrefs, type GraphicsPreset } from './graphics-prefs';
@@ -70,8 +71,6 @@ const clone = (v: PrefsValues): PrefsValues => ({
   wikiAddon: cloneWikiAddonPrefs(v.wikiAddon ?? DEFAULT_WIKI_ADDON_PREFS),
 });
 
-const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 /** Regular polygon outline: how round a cylinder with `n` segments looks. */
 function segmentsPic(n: number): string {
   const pts: string[] = [];
@@ -134,13 +133,20 @@ export class PreferencesDialog {
     this.draft = clone(this.cb.get());
     this.query = '';
     this.root.hidden = false;
-    if (typeof window !== 'undefined') window.addEventListener('keydown', this.keyHandler);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this.keyHandler);
+      window.addEventListener('keydown', this.keyHandler);
+    }
     this.render();
   }
 
   close(): void {
     this.root.hidden = true;
     if (typeof window !== 'undefined') window.removeEventListener('keydown', this.keyHandler);
+  }
+
+  destroy(): void {
+    this.close();
   }
 
   apply(): void { this.cb.apply(clone(this.draft)); }
@@ -157,7 +163,7 @@ export class PreferencesDialog {
         <div class="pf-head">
           ${ribbonIconSvg('settings', 16)}<b>Preferences</b>
           <span class="sp"></span>
-          <label class="pf-search">${ribbonIconSvg('search', 13)}<input id="prefs-search" type="text" placeholder="Search preferences" value="${esc(this.query)}" autocomplete="off" /><kbd>Ctrl F</kbd></label>
+          <label class="pf-search">${ribbonIconSvg('search', 13)}<input id="prefs-search" type="text" placeholder="Search preferences" value="${escapeHtml(this.query)}" autocomplete="off" /><kbd>Ctrl F</kbd></label>
           <button type="button" class="pf-x" data-pf="cancel" title="Close (Esc)">&times;</button>
         </div>
         <div class="pf-cols">
@@ -231,7 +237,7 @@ export class PreferencesDialog {
         const chips = RIBBON_GROUPS[w.ws as RibbonWorkspace].map((g) => {
           const key = `${w.ws}:${g.name}`;
           const on = !d.ribbon.hiddenGroups.includes(key);
-          return `<label class="pf-chip-check"><input type="checkbox" data-pf-group="${esc(key)}"${on ? ' checked' : ''} />${esc(g.name)}</label>`;
+          return `<label class="pf-chip-check"><input type="checkbox" data-pf-group="${escapeHtml(key)}"${on ? ' checked' : ''} />${escapeHtml(g.name)}</label>`;
         }).join('');
         out.push({ k: `clusters ${w.short} ${RIBBON_GROUPS[w.ws].map((g) => g.name).join(' ')}`, html: `<div class="pf-row pf-clusters"><span class="pf-lbl">${w.short} clusters</span><div class="pf-chips">${chips}</div></div>` });
       }
@@ -298,7 +304,7 @@ export class PreferencesDialog {
       ]).html;
 
       const presetOpts = presets
-        .map((p) => `<option value="${esc(p.id)}"${p.id === active.id ? ' selected' : ''}>${esc(p.name)}${p.builtIn ? ' (Built-in)' : ' (Custom)'}</option>`)
+        .map((p) => `<option value="${escapeHtml(p.id)}"${p.id === active.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.builtIn ? ' (Built-in)' : ' (Custom)'}</option>`)
         .join('');
 
       const presetEditorHtml = `
@@ -317,20 +323,20 @@ export class PreferencesDialog {
             : '<div class="pf-row pf-hint">Editing custom preset. Changes are saved when you click Apply or OK.</div>'
         }
         <div class="pf-wp-grid">
-          <label><span>Preset name</span><input type="text" data-pf-wp-field="name" value="${esc(active.name)}"${dis} /></label>
-          <label><span>Wiki base URL</span><input type="text" data-pf-wp-field="baseUrl" value="${esc(active.baseUrl)}"${dis} /></label>
+          <label><span>Preset name</span><input type="text" data-pf-wp-field="name" value="${escapeHtml(active.name)}"${dis} /></label>
+          <label><span>Wiki base URL</span><input type="text" data-pf-wp-field="baseUrl" value="${escapeHtml(active.baseUrl)}"${dis} /></label>
           <label><span>Image syntax</span>
             <select data-pf-wp-field="imageSyntax"${dis}>
               <option value="plain"${active.imageSyntax === 'plain' ? ' selected' : ''}>Plain filename (Dense_ice.png)</option>
               <option value="file-thumb"${active.imageSyntax === 'file-thumb' ? ' selected' : ''}>Wiki file tag ([[File:Dense_ice.png|thumb]])</option>
             </select>
           </label>
-          <label><span>Block template</span><input type="text" data-pf-wp-field="blockTemplate" value="${esc(active.blockTemplate)}"${dis} /></label>
-          <label><span>Item template</span><input type="text" data-pf-wp-field="itemTemplate" value="${esc(active.itemTemplate)}"${dis} /></label>
-          <label><span>Mob template</span><input type="text" data-pf-wp-field="mobTemplate" value="${esc(active.mobTemplate)}"${dis} /></label>
-          <label><span>Block category</span><input type="text" data-pf-wp-field="blockCategory" value="${esc(active.blockCategory)}"${dis} /></label>
-          <label><span>Item category</span><input type="text" data-pf-wp-field="itemCategory" value="${esc(active.itemCategory)}"${dis} /></label>
-          <label><span>Mob category</span><input type="text" data-pf-wp-field="mobCategory" value="${esc(active.mobCategory)}"${dis} /></label>
+          <label><span>Block template</span><input type="text" data-pf-wp-field="blockTemplate" value="${escapeHtml(active.blockTemplate)}"${dis} /></label>
+          <label><span>Item template</span><input type="text" data-pf-wp-field="itemTemplate" value="${escapeHtml(active.itemTemplate)}"${dis} /></label>
+          <label><span>Mob template</span><input type="text" data-pf-wp-field="mobTemplate" value="${escapeHtml(active.mobTemplate)}"${dis} /></label>
+          <label><span>Block category</span><input type="text" data-pf-wp-field="blockCategory" value="${escapeHtml(active.blockCategory)}"${dis} /></label>
+          <label><span>Item category</span><input type="text" data-pf-wp-field="itemCategory" value="${escapeHtml(active.itemCategory)}"${dis} /></label>
+          <label><span>Mob category</span><input type="text" data-pf-wp-field="mobCategory" value="${escapeHtml(active.mobCategory)}"${dis} /></label>
         </div>
         <div class="pf-wp-checks">
           <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeSpecs"${active.includeSpecs ? ' checked' : ''}${dis} />Specifications</label>
@@ -354,8 +360,8 @@ export class PreferencesDialog {
           <div class="pf-addon-desc">Generate MediaWiki articles, Infobox templates, 600px 3D PNG renders, and Special:Import XML bundles for Blocks, Items, and Mobs.</div>
           <div class="pf-addon-meta">
             <span><b>Type</b> Core Built-in</span>
-            <span><b>Target</b> ${esc(active.baseUrl)}</span>
-            <span><b>Preset</b> ${esc(active.name)}</span>
+            <span><b>Target</b> ${escapeHtml(active.baseUrl)}</span>
+            <span><b>Preset</b> ${escapeHtml(active.name)}</span>
           </div>
           ${
             wa.enabled
@@ -380,7 +386,7 @@ export class PreferencesDialog {
     } else {
       out.push({
         k: `shortcuts keyboard ${this.cb.shortcuts().map((s) => s.join(' ')).join(' ')}`,
-        html: `<table class="bs-table pf-table"><tbody>${this.cb.shortcuts().map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`,
+        html: `<table class="bs-table pf-table"><tbody>${this.cb.shortcuts().map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join('')}</tbody></table>`,
       });
     }
     return out;

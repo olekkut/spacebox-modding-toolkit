@@ -20,6 +20,7 @@ import {
   type WelcomeAction,
 } from './components/welcome-modal';
 import { applyUiScale, getUiScale } from './components/ui-scale';
+import { mountGlobalProgressBar } from './components/progress-bar';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
@@ -42,6 +43,8 @@ const fail = (msg: string): void => {
 };
 
 const studioStore = new StudioStore();
+const appRoot = document.getElementById('app');
+if (appRoot) mountGlobalProgressBar(appRoot);
 const initialNavPrefs = loadNavPrefs();
 let shellRef: WorkspaceShell | null = null;
 
