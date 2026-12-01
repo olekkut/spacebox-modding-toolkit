@@ -98,6 +98,17 @@ export function recentFormat(a: WelcomeAction): string {
         : 'MOD';
 }
 
+/** Display path for a recent entry (online/local GameSets always resolve under Mods/GameSets/Default, never Mods/Extensions/). */
+export function recentEntryPath(r: Pick<RecentEntry, 'label' | 'action' | 'path'>): string {
+  if (r.path) return r.path;
+  if (r.action === 'load-dev-gameset') return 'Mods/GameSets/Default';
+  if (r.action === 'open-gameset') {
+    return /^spacebox default\b/i.test(r.label) ? 'Mods/GameSets/Default' : `Mods/GameSets/${r.label}`;
+  }
+  if (r.action === 'demo-ship') return 'Ship & World Builder demo';
+  return `Mods/Extensions/${r.label}`;
+}
+
 const when = (t: number) => {
   const d = new Date(t);
   return `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -169,12 +180,15 @@ export class Backstage {
     const targetVer = this.cb.getNewModVersion?.() ?? DEFAULT_VERSION_ID;
     const verRow = `<div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;color:var(--dim);">
       <label for="bs-target-version">Target Spacebox Version</label>
-      <select id="bs-target-version" style="min-width:150px;padding:3px 6px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:3px;">
+      <select id="bs-target-version" value="${targetVer}" style="min-width:150px;padding:3px 6px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:3px;">
         ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === targetVer ? 'selected' : ''}>${p.label}</option>`).join('')}
       </select>
     </div>`;
-    return `${verRow}<div class="bs-cards">${NEW_CARDS.map((c) => `
-      <button type="button" class="bs-card" data-bs-new="${c.key}">${ribbonIconSvg(c.icon, 28)}<span><b>${c.title}</b><small>${c.sub}</small></span></button>`).join('')}</div>`;
+    return `${verRow}<div class="bs-cards">${NEW_CARDS.map((c) => {
+      const sub = c.key === 'mod' ? `Blank Spacebox v${targetVer} mod - opens in Mod IDE` : c.sub;
+      return `
+      <button type="button" class="bs-card" data-bs-new="${c.key}">${ribbonIconSvg(c.icon, 28)}<span><b>${c.title}</b><small>${sub}</small></span></button>`;
+    }).join('')}</div>`;
   }
 
   private recent(): string {
@@ -184,7 +198,7 @@ export class Backstage {
       <div class="bs-row">
         <span class="bs-thumb">${ribbonIconSvg(r.action === 'demo-ship' ? 'ship' : r.action === 'open-studio' ? 'cube' : 'gameset', 20)}</span>
         <b>${escapeHtml(r.label)}</b>
-        <span class="bs-path">${escapeHtml(r.action === 'open-gameset' ? 'Mods/GameSets/' + r.label : r.action === 'demo-ship' ? 'Ship & World Builder demo' : 'Mods/Extensions/' + r.label)}</span>
+        <span class="bs-path">${escapeHtml(recentEntryPath(r))}</span>
         <span>${when(r.at)}</span>
         <span class="bs-fmt">${recentFormat(r.action)}</span>
         <span class="bs-acts"><button type="button" data-bs-recent="${i}">Open</button></span>
@@ -193,13 +207,18 @@ export class Backstage {
 
   private samples(): string {
     const icons = this.cb.sampleIcons?.() ?? {};
+    const targetVer = this.cb.getNewModVersion?.() ?? DEFAULT_VERSION_ID;
     return `<div class="bs-samples">${SAMPLES.map((s) => {
       const url = icons[s.key];
       const pic = url
         ? `<img class="bs-icon" src="${escapeHtml(url)}" alt="${escapeHtml(s.title)} icon" width="96" height="96" style="image-rendering:pixelated;width:96px;height:96px;object-fit:contain;border-radius:4px" />`
         : samplePic(s.key);
+      const desc =
+        s.key === 'default'
+          ? `Load official Spacebox v${targetVer} blocks, items, textures & 3D mobs in 1 click (cached offline)`
+          : s.desc;
       return `
-      <button type="button" class="bs-sample" data-bs-sample="${s.key}"><span class="bs-pic">${pic}</span><b>${s.title}</b><small>${s.desc}</small></button>`;
+      <button type="button" class="bs-sample" data-bs-sample="${s.key}"><span class="bs-pic">${pic}</span><b>${s.title}</b><small>${desc}</small></button>`;
     }).join('')}</div>`;
   }
 
@@ -258,7 +277,7 @@ export class Backstage {
     } else if (v === 'shortcuts') {
       main = `<h1>Keyboard shortcuts</h1><p class="bs-sub">Work in every workspace unless noted.</p>${this.shortcutsHtml()}`;
     } else {
-      main = `<h1>About ${APP_BRAND.name}</h1><p class="bs-sub">${APP_BRAND.version}: Mod IDE, 3D block designer and ship builder for Spacebox v0.1.5.1.</p>
+      main = `<h1>About ${APP_BRAND.name}</h1><p class="bs-sub">${APP_BRAND.version}: Mod IDE, 3D block designer and ship builder for Spacebox v0.1.5.1 &amp; v0.1.6.</p>
         <p><a href="${APP_BRAND.repoUrl}" target="_blank" rel="noopener noreferrer">${APP_BRAND.repoUrl.replace('https://', '')}</a></p>
         <p>Licensed under AGPL-3.0-only. Includes ports of FastNoiseLite (MIT). Made by olekkut.</p>`;
     }
@@ -308,7 +327,10 @@ export class Backstage {
 
   private onChange(e: Event): void {
     const t = e.target as HTMLInputElement | HTMLSelectElement;
-    if (t.id === 'bs-target-version' && isSupportedVersionId(t.value)) this.cb.setNewModVersion?.(t.value);
+    if (t.id === 'bs-target-version' && isSupportedVersionId(t.value)) {
+      this.cb.setNewModVersion?.(t.value);
+      this.render();
+    }
     else if (t.id === 'bs-pref-scale') this.cb.setUiScale(Number(t.value) / 100);
     else if (t.id === 'bs-pref-autosave') this.cb.setAutosave((t as HTMLInputElement).checked);
     else if (t.id === 'bs-pref-start') this.cb.setShowStart((t as HTMLInputElement).checked);

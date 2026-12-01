@@ -1,6 +1,12 @@
 // Startup welcome screen: quick starts on the left, recent files and demos on the right.
 import { APP_BRAND } from '../../core/brand';
 import { escapeHtml } from '../../core/syntax-highlight';
+import {
+  DEFAULT_VERSION_ID,
+  SUPPORTED_VERSIONS,
+  isSupportedVersionId,
+  type SpaceboxVersionId,
+} from '../../schema/versions';
 
 export type WelcomeAction =
   | 'open-gameset'
@@ -16,6 +22,15 @@ export interface RecentEntry {
   label: string;
   action: WelcomeAction;
   at: number;
+  path?: string;
+  version?: SpaceboxVersionId;
+}
+
+export function parseRecentVersion(entry: Pick<RecentEntry, 'label' | 'version'>): SpaceboxVersionId | undefined {
+  if (entry.version && isSupportedVersionId(entry.version)) return entry.version;
+  const m = /\b(0\.1\.(?:5\.1|6))\b/.exec(entry.label);
+  if (m && isSupportedVersionId(m[1]!)) return m[1];
+  return undefined;
 }
 
 const RECENT_KEY = 'spacebox_recent_v1';
@@ -56,9 +71,19 @@ export function loadRecent(): RecentEntry[] {
 }
 
 /** Remembers an opened folder/mod/file (most recent first, max 8, no duplicates by label). */
-export function rememberRecent(label: string, action: WelcomeAction): void {
+export function rememberRecent(
+  label: string,
+  action: WelcomeAction,
+  opts?: { path?: string; version?: SpaceboxVersionId },
+): void {
   const list = loadRecent().filter((e) => e.label !== label);
-  list.unshift({ label, action, at: Date.now() });
+  list.unshift({
+    label,
+    action,
+    at: Date.now(),
+    ...(opts?.path ? { path: opts.path } : {}),
+    ...(opts?.version ? { version: opts.version } : {}),
+  });
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8))); } catch { /* storage unavailable */ }
 }
 
@@ -84,11 +109,21 @@ const LEFT: Array<[WelcomeAction, string]> = [
   ['open-ships', 'Ship & Blueprint Converter (.schem / .sbs)'],
 ];
 
+export interface WelcomeVersionOptions {
+  getVersion: () => SpaceboxVersionId;
+  setVersion: (v: SpaceboxVersionId) => void;
+  onRecent?: (entry: RecentEntry) => void;
+}
+
 export class WelcomeModal {
   private el: HTMLElement | null = null;
   private keyHandler = (e: KeyboardEvent) => { if (e.key === 'Escape') this.close(); };
 
-  constructor(private readonly onAction: (a: WelcomeAction) => void, private readonly devGameSet: () => Promise<boolean>) {}
+  constructor(
+    private readonly onAction: (a: WelcomeAction) => void,
+    private readonly devGameSet: () => Promise<boolean>,
+    private readonly versionOpts?: WelcomeVersionOptions,
+  ) {}
 
   get isOpen(): boolean {
     return !!this.el;
@@ -98,12 +133,17 @@ export class WelcomeModal {
     if (this.el) return;
     const dev = await this.devGameSet().catch(() => false);
     const recent = loadRecent();
+    const activeVer = this.versionOpts?.getVersion() ?? DEFAULT_VERSION_ID;
     const wrap = document.createElement('div');
     wrap.className = 'welcome-backdrop';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;';
-    const btn = (a: WelcomeAction, label: string) =>
-      `<button type="button" class="welcome-btn" data-wa="${a}" style="display:block;width:100%;text-align:left;margin:0 0 3px;padding:5px 8px;background:var(--panel2,#25252a);border:1px solid var(--line2,#383842);color:var(--text,#dcdce0);cursor:pointer;">${escapeHtml(label)}</button>`;
+    const btn = (a: WelcomeAction, label: string, extraAttrs = '') =>
+      `<button type="button" class="welcome-btn" data-wa="${a}"${extraAttrs} style="display:block;width:100%;text-align:left;margin:0 0 3px;padding:5px 8px;background:var(--panel2,#25252a);border:1px solid var(--line2,#383842);color:var(--text,#dcdce0);cursor:pointer;">${escapeHtml(label)}</button>`;
+    const recentBtn = (r: RecentEntry, idx: number) =>
+      `<button type="button" class="welcome-btn" data-wa="${r.action}" data-recent-idx="${idx}" style="display:block;width:100%;text-align:left;margin:0 0 3px;padding:5px 8px;background:var(--panel2,#25252a);border:1px solid var(--line2,#383842);color:var(--text,#dcdce0);cursor:pointer;">${escapeHtml(r.label)}</button>`;
     const checked = readJson<boolean>(SHOW_KEY, true) !== false;
+    const onlineLabel = (ver: SpaceboxVersionId) =>
+      dev ? 'Load Default GameSet (Local Dev)' : `Load Spacebox v${ver} Default GameSet (Online)`;
     wrap.innerHTML = `
       <div class="welcome-card" role="dialog" aria-label="Welcome" style="width:560px;max-width:96vw;background:#1e1e22;border:1px solid #383842;color:var(--text,#dcdce0);font-size:12px;">
         <div style="height:96px;position:relative;border-bottom:1px solid #2c2f3a;background:#0b0c10;overflow:hidden;">
@@ -148,11 +188,17 @@ export class WelcomeModal {
           <div style="position:absolute;left:16px;bottom:14px;font-size:21px;font-weight:700;letter-spacing:.02em;color:#f6f7fa;">${APP_BRAND.name}</div>
           <span style="position:absolute;left:16px;top:12px;font-size:10px;font-weight:600;padding:2px 7px;border-radius:3px;background:rgba(36,28,20,0.88);border:1px solid #af6c2a;color:#f2a84c;">${escapeHtml(APP_BRAND.version)}</span>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:14px 16px;">
+        <div style="padding:8px 16px 0;display:flex;align-items:center;gap:8px;">
+          <label for="welcome-target-version" style="color:var(--dim,#8c8c96);">Target Spacebox Version</label>
+          <select id="welcome-target-version" value="${activeVer}" style="min-width:140px;padding:2px 6px;background:var(--panel2,#25252a);color:var(--text,#dcdce0);border:1px solid var(--line2,#383842);border-radius:3px;">
+            ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === activeVer ? 'selected' : ''}>${p.label}</option>`).join('')}
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:12px 16px 14px;">
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">New / Start</div>${LEFT.map(([a, l]) => btn(a, l)).join('')}</div>
           <div><div style="color:var(--dim,#8c8c96);margin-bottom:6px;">Recent &amp; Quick Demos</div>
-            ${recent.length ? recent.map((r) => btn(r.action, r.label)).join('') : '<div style="color:var(--dim,#8c8c96);margin-bottom:6px;">No recent files yet.</div>'}
-            ${btn('load-dev-gameset', dev ? 'Load Default GameSet (Local Dev)' : 'Load Spacebox Default GameSet (Online)')}
+            ${recent.length ? recent.map((r, idx) => recentBtn(r, idx)).join('') : '<div style="color:var(--dim,#8c8c96);margin-bottom:6px;">No recent files yet.</div>'}
+            ${btn('load-dev-gameset', onlineLabel(activeVer), ' id="welcome-load-gameset-btn"')}
             ${btn('demo-ship', 'Try Demo Ship (Starter Corvette Mk1)')}
           </div>
         </div>
@@ -161,19 +207,39 @@ export class WelcomeModal {
         </div>
       </div>`;
     wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) this.close(); });
+    const verSel = wrap.querySelector<HTMLSelectElement>('#welcome-target-version');
+    verSel?.addEventListener('change', () => {
+      if (!isSupportedVersionId(verSel.value)) return;
+      this.versionOpts?.setVersion(verSel.value);
+      const gsBtn = wrap.querySelector<HTMLButtonElement>('#welcome-load-gameset-btn');
+      if (gsBtn) gsBtn.textContent = onlineLabel(verSel.value);
+    });
     wrap.querySelectorAll<HTMLButtonElement>('.welcome-btn').forEach((b) =>
-      b.addEventListener('click', () => { const a = b.dataset.wa as WelcomeAction; this.close(); this.onAction(a); }));
+      b.addEventListener('click', () => {
+        const recIdx = b.dataset.recentIdx;
+        if (recIdx !== undefined && this.versionOpts?.onRecent) {
+          const entry = recent[Number(recIdx)];
+          if (entry) {
+            this.close();
+            this.versionOpts.onRecent(entry);
+            return;
+          }
+        }
+        const a = b.dataset.wa as WelcomeAction;
+        this.close();
+        this.onAction(a);
+      }));
     wrap.querySelector<HTMLInputElement>('#welcome-show')?.addEventListener('change', (e) => {
       saveStartupScreenMode((e.target as HTMLInputElement).checked ? 'splash' : 'off');
     });
     document.body.appendChild(wrap);
-    document.addEventListener('keydown', this.keyHandler);
+    document.addEventListener?.('keydown', this.keyHandler);
     this.el = wrap;
   }
 
   close(): void {
     this.el?.remove();
     this.el = null;
-    document.removeEventListener('keydown', this.keyHandler);
+    document.removeEventListener?.('keydown', this.keyHandler);
   }
 }

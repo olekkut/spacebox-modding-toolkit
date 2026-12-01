@@ -24,6 +24,8 @@ export interface StudioWorkspace {
   extendsMod: string;
   /** Target Spacebox schema version profile (auto-detected from config.json / workspace content or chosen by user). */
   targetVersion?: SpaceboxVersionId;
+  /** Optional version fallback notice when neither config.json nor content carried an explicit version tag. */
+  versionNotice?: string | null;
   /** Set when this workspace was loaded directly from the online Spacebox Default GameSet mirror. */
   remoteDefaultVersion?: SpaceboxVersionId;
   iconPng: Uint8Array;

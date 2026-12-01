@@ -500,3 +500,335 @@ export function detectTargetVersionFromConfig(
     reason: 'No target Spacebox version specified in config.json; defaulting to Spacebox 0.1.5.1.',
   };
 }
+
+export interface WorkspaceVersionDetectionInput {
+  config?: Record<string, unknown> | null;
+  filePaths?: Iterable<string>;
+  blocks?: Iterable<Record<string, unknown>>;
+  items?: Iterable<Record<string, unknown>>;
+  mobs?: Iterable<Record<string, unknown>>;
+  projectiles?: Iterable<Record<string, unknown>>;
+  shipsJson?: Record<string, unknown> | null;
+  disassemblyJson?: Record<string, unknown> | null;
+  generatorJson?: Record<string, unknown> | null;
+  fieldHelpKeys?: Iterable<string>;
+}
+
+const V016_ONLY_BLOCK_TYPES = new Set<string>([...BLOCK_TYPES_016_NEW, 'modular']);
+const V016_ONLY_ITEM_TYPES = new Set<string>(ITEM_TYPES_016_NEW);
+const V016_ONLY_MOB_BEHAVIOURS = new Set<string>(MOB_BEHAVIOURS_016_NEW);
+const V016_ONLY_COMPONENTS = new Set<string>(COMPONENTS_016_NEW.map((c) => c.id));
+const V016_ONLY_TOP_DIRS = new Set<string>(['structures', 'presets', 'languages', 'with']);
+const V016_ONLY_BLOCK_KEYS = [
+  'Gyroscope', 'Tank', 'FuelPort', 'Spotlight', 'Airlock', 'Vent', 'Sorter',
+  'Assembler', 'RepairBench', 'Charger', 'Neon', 'NeonSign', 'WaypointBeacon',
+  'Repellent', 'Dispenser', 'Rotatable', 'Upright', 'FacesPlayer', 'Steps',
+  'Climbable', 'Seat', 'SenseColor', 'GlowsWhenDropped',
+] as const;
+const V016_ONLY_ITEM_KEYS = [
+  'Durability', 'RepairMaterials', 'BindsToOwner', 'Binds', 'Charge', 'Homing',
+  'ClickToFire', 'ClickFireRateBonus', 'Silent', 'Boost', 'SoundVolume', 'ShotProtection',
+] as const;
+const V016_ONLY_MOB_KEYS = [
+  'Gun', 'Combat', 'Beam', 'Glow', 'Parts', 'Variants', 'Launcher', 'Homing',
+  'BaitBlocks', 'HostileMobs', 'Electronic', 'IgnoresGravity', 'SneakNoticeRange',
+] as const;
+const V016_ONLY_PROJECTILE_KEYS = [
+  'Look', 'LookScale', 'ImpactSound', 'BreaksOnly', 'AfterDestroyBlockDeviation', 'Emp',
+] as const;
+const V016_FIELD_HELP_MARKERS = new Set<string>([
+  'airlocksettings', 'gyroscopesettings', 'assemblersettings', 'tanksettings',
+  'spotlightsettings', 'sortersettings', 'chargersettings', 'repairbenchsettings',
+  'waypointbeaconsettings', 'neonsettings', 'neonsignsettings',
+]);
+const V015_LEGACY_DEFAULT_IDS = new Set<string>(DEFAULT_ID_RENAMES_016.map((r) => r.oldId));
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+/**
+ * Auto-detects Spacebox target version (`0.1.5.1` vs `0.1.6`) from `config.json` plus
+ * workspace folders, `ships.json`/`disassembly.json`/`generator.json`, `field-help.json`,
+ * and block/item/mob/projectile definitions.
+ */
+export function detectTargetVersionFromWorkspace(
+  input: WorkspaceVersionDetectionInput | null | undefined,
+): VersionDetectionResult {
+  if (!input || typeof input !== 'object') {
+    return detectTargetVersionFromConfig(undefined);
+  }
+
+  // 1. Explicit config.json version signals always take precedence.
+  const cfgRes = detectTargetVersionFromConfig(input.config);
+  if (cfgRes.detected) return cfgRes;
+
+  // 2. 0.1.6-only workspace directories (Structures/, Presets/, Languages/, With/).
+  if (input.filePaths) {
+    for (const rawPath of input.filePaths) {
+      if (typeof rawPath !== 'string') continue;
+      const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      const firstSeg = norm.split('/')[0]?.toLowerCase() ?? '';
+      if (V016_ONLY_TOP_DIRS.has(firstSeg)) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from workspace folder "${norm.split('/')[0]}/".`,
+        };
+      }
+    }
+  }
+
+  // 3. 0.1.6-only ships.json / disassembly.json / generator.json fields.
+  if (isObj(input.shipsJson)) {
+    for (const k of ['AngularDrag', 'FuelPerThrust', 'FuelPerTorque']) {
+      if (readCi(input.shipsJson, k) !== undefined) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from ships.json "${k}".`,
+        };
+      }
+    }
+  }
+  if (isObj(input.disassemblyJson) && readCi(input.disassemblyJson, 'UncraftableTimeMultiplier') !== undefined) {
+    return {
+      versionId: '0.1.6',
+      detected: true,
+      rawVersion: '0.1.6',
+      reason: 'Detected Spacebox 0.1.6 from disassembly.json UncraftableTimeMultiplier.',
+    };
+  }
+  if (isObj(input.generatorJson)) {
+    for (const k of ['Spacers', 'Structures']) {
+      if (readCi(input.generatorJson, k) !== undefined) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from generator.json "${k}".`,
+        };
+      }
+    }
+  }
+
+  // 4. 0.1.6 field-help.json schema sections.
+  if (input.fieldHelpKeys) {
+    let keyCount = 0;
+    for (const k of input.fieldHelpKeys) {
+      if (typeof k !== 'string') continue;
+      keyCount++;
+      if (V016_FIELD_HELP_MARKERS.has(k.toLowerCase())) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from field-help.json schema "${k}".`,
+        };
+      }
+    }
+    if (keyCount >= 100) {
+      return {
+        versionId: '0.1.6',
+        detected: true,
+        rawVersion: '0.1.6',
+        reason: `Detected Spacebox 0.1.6 from field-help.json (${keyCount} schema types).`,
+      };
+    }
+  }
+
+  // 5. 0.1.6-only Block types, Components, and fields.
+  let sawLegacy015Signal = false;
+  if (input.blocks) {
+    for (const b of input.blocks) {
+      if (!isObj(b)) continue;
+      const bType = readCi(b, 'Type');
+      if (typeof bType === 'string' && V016_ONLY_BLOCK_TYPES.has(bType.trim().toLowerCase())) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from block Type "${bType.trim()}".`,
+        };
+      }
+      const comps = readCi(b, 'Components');
+      if (Array.isArray(comps)) {
+        for (const c of comps) {
+          if (typeof c === 'string' && V016_ONLY_COMPONENTS.has(c.trim().toLowerCase())) {
+            return {
+              versionId: '0.1.6',
+              detected: true,
+              rawVersion: '0.1.6',
+              reason: `Detected Spacebox 0.1.6 from block component "${c.trim()}".`,
+            };
+          }
+        }
+      }
+      for (const k of V016_ONLY_BLOCK_KEYS) {
+        if (readCi(b, k) !== undefined) {
+          return {
+            versionId: '0.1.6',
+            detected: true,
+            rawVersion: '0.1.6',
+            reason: `Detected Spacebox 0.1.6 from block field "${k}".`,
+          };
+        }
+      }
+      const door = readCi(b, 'Door');
+      if (isObj(door)) {
+        if (readCi(door, 'AutoCloseMode') !== undefined) {
+          return {
+            versionId: '0.1.6',
+            detected: true,
+            rawVersion: '0.1.6',
+            reason: 'Detected Spacebox 0.1.6 from Door.AutoCloseMode.',
+          };
+        }
+        if (readCi(door, 'AutoClose') !== undefined) sawLegacy015Signal = true;
+      }
+      const tex = readCi(b, 'Textures');
+      if (isObj(tex)) {
+        for (const sub of ['Empty', 'Full', 'EmptyInactive']) {
+          if (readCi(tex, sub) !== undefined) {
+            return {
+              versionId: '0.1.6',
+              detected: true,
+              rawVersion: '0.1.6',
+              reason: `Detected Spacebox 0.1.6 from Textures.${sub}.`,
+            };
+          }
+        }
+      }
+      const grav = readCi(b, 'Gravity');
+      if (isObj(grav)) {
+        for (const sub of ['InsideOnly', 'PlayerGravityScale', 'BlackHole']) {
+          if (readCi(grav, sub) !== undefined) {
+            return {
+              versionId: '0.1.6',
+              detected: true,
+              rawVersion: '0.1.6',
+              reason: `Detected Spacebox 0.1.6 from Gravity.${sub}.`,
+            };
+          }
+        }
+      }
+      const bId = readCi(b, 'ID');
+      if (typeof bId === 'string' && V015_LEGACY_DEFAULT_IDS.has(bId.trim())) {
+        sawLegacy015Signal = true;
+      }
+    }
+  }
+
+  // 6. 0.1.6-only Item types and fields.
+  if (input.items) {
+    for (const it of input.items) {
+      if (!isObj(it)) continue;
+      const iType = readCi(it, 'Type');
+      if (typeof iType === 'string' && V016_ONLY_ITEM_TYPES.has(iType.trim().toLowerCase())) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from item Type "${iType.trim()}".`,
+        };
+      }
+      for (const k of V016_ONLY_ITEM_KEYS) {
+        if (readCi(it, k) !== undefined) {
+          return {
+            versionId: '0.1.6',
+            detected: true,
+            rawVersion: '0.1.6',
+            reason: `Detected Spacebox 0.1.6 from item field "${k}".`,
+          };
+        }
+      }
+      const weapon = readCi(it, 'Weapon');
+      if (isObj(weapon) && (readCi(weapon, 'Charge') !== undefined || readCi(weapon, 'Homing') !== undefined || readCi(weapon, 'ClickToFire') !== undefined)) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: 'Detected Spacebox 0.1.6 from Item Weapon 0.1.6 fields.',
+        };
+      }
+      const cons = readCi(it, 'Consumable');
+      if (isObj(cons) && readCi(cons, 'Boost') !== undefined) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: 'Detected Spacebox 0.1.6 from Item Consumable.Boost.',
+        };
+      }
+      const eq = readCi(it, 'Equipment');
+      if (isObj(eq) && readCi(eq, 'ShotProtection') !== undefined) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: 'Detected Spacebox 0.1.6 from Item Equipment.ShotProtection.',
+        };
+      }
+      const iId = readCi(it, 'ID');
+      if (typeof iId === 'string' && V015_LEGACY_DEFAULT_IDS.has(iId.trim())) {
+        sawLegacy015Signal = true;
+      }
+    }
+  }
+
+  // 7. 0.1.6-only Mob behaviours and fields.
+  if (input.mobs) {
+    for (const m of input.mobs) {
+      if (!isObj(m)) continue;
+      const beh = readCi(m, 'Behaviour');
+      if (typeof beh === 'string' && V016_ONLY_MOB_BEHAVIOURS.has(beh.trim().toLowerCase())) {
+        return {
+          versionId: '0.1.6',
+          detected: true,
+          rawVersion: '0.1.6',
+          reason: `Detected Spacebox 0.1.6 from mob Behaviour "${beh.trim()}".`,
+        };
+      }
+      for (const k of V016_ONLY_MOB_KEYS) {
+        if (readCi(m, k) !== undefined) {
+          return {
+            versionId: '0.1.6',
+            detected: true,
+            rawVersion: '0.1.6',
+            reason: `Detected Spacebox 0.1.6 from mob field "${k}".`,
+          };
+        }
+      }
+    }
+  }
+
+  // 8. 0.1.6-only Projectile fields.
+  if (input.projectiles) {
+    for (const pr of input.projectiles) {
+      if (!isObj(pr)) continue;
+      for (const k of V016_ONLY_PROJECTILE_KEYS) {
+        if (readCi(pr, k) !== undefined) {
+          return {
+            versionId: '0.1.6',
+            detected: true,
+            rawVersion: '0.1.6',
+            reason: `Detected Spacebox 0.1.6 from projectile field "${k}".`,
+          };
+        }
+      }
+    }
+  }
+
+  if (sawLegacy015Signal || (isObj(input.shipsJson) && readCi(input.shipsJson, 'MaxSpeed') !== undefined)) {
+    return {
+      versionId: '0.1.5.1',
+      detected: true,
+      rawVersion: '0.1.5.1',
+      reason: 'Detected Spacebox 0.1.5.1 workspace content.',
+    };
+  }
+
+  return cfgRes;
+}

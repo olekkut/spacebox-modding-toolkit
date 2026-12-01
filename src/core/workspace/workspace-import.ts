@@ -14,6 +14,7 @@ import type { DisassemblyConfig, DisassemblyItemJSON } from "../disassembly";
 import type { LootTable } from "../loot";
 import type { TutorialJSON } from "../tutorials";
 import { blockCellSize, flatPanelSize } from "../block-shapes";
+import { detectTargetVersionFromWorkspace } from "../../schema/versions";
 import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, clamp, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
 
 /** Imports an unpacked Spacebox Extension/GameSet folder (for example Mods/Extensions/olekkut's MechWorks or Mods/GameSets/Default). */
@@ -527,6 +528,28 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     }
   }
 
+  let shipsJson: Record<string, unknown> | null = null;
+  const shipsBytes = byRel['ships.json'];
+  if (shipsBytes) {
+    try {
+      const parsedShips = parseLooseJson(dec.decode(shipsBytes));
+      if (isPlainRecord(parsedShips)) shipsJson = parsedShips;
+    } catch {}
+  }
+
+  const detectedVer = detectTargetVersionFromWorkspace({
+    config: Object.keys(cfg).length > 0 ? cfg : null,
+    filePaths: Object.keys(byRel),
+    blocks: projects.map((p) => (isPlainRecord(p.meta.rawBlockJson) ? p.meta.rawBlockJson : { ID: p.meta.blockId, Type: p.meta.rawType ?? p.meta.type })),
+    items: items as unknown as Iterable<Record<string, unknown>>,
+    mobs: Object.values(mobs) as unknown as Iterable<Record<string, unknown>>,
+    projectiles: Object.values(projectiles) as unknown as Iterable<Record<string, unknown>>,
+    shipsJson,
+    disassemblyJson: isPlainRecord(disassemblyConfig) ? disassemblyConfig : null,
+    generatorJson: isPlainRecord(generatorSettings) ? generatorSettings : null,
+    fieldHelpKeys: Object.keys(fieldHelp),
+  });
+
   return {
     modId,
     modName,
@@ -534,6 +557,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     author,
     version,
     extendsMod,
+    targetVersion: detectedVer.versionId,
+    versionNotice: detectedVer.detected ? null : detectedVer.reason,
     config: cfg,
     iconPng: byRel['icon.png'] ?? renderStudioModIcon((projects[0]?.texture ?? createStudioTexture(32))),
     projects,
