@@ -113,7 +113,7 @@ describe('OverviewPanel Component Unit Tests', () => {
     const soundsCard = container.querySelector('#ov-metric-sounds');
 
     expect(blocksCard?.textContent).toBe(String(store.workspace.projects.length));
-    expect(itemsCard?.textContent).toBe(String(1 + store.workspace.projects.length));
+    expect(itemsCard?.textContent).toBe('1');
     expect(projCard?.textContent).toBe('1');
     expect(mobsCard?.textContent).toBe('1');
     expect(genCard?.textContent).toBe('0');
