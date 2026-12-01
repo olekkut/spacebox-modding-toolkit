@@ -20,6 +20,7 @@ import {
   type StudioPresetKey,
   type StudioProject,
 } from '../../core/model-studio';
+import { globalProgress } from '../../core/async-progress';
 import { BLOCK_TYPE_HELP } from '../../core/spacebox-help';
 import { buildWorkspaceZip, splitMeshComponents } from '../../core/studio-workspace';
 import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
@@ -240,37 +241,56 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
   // File import (.bbmodel / .obj / .png) + Viewport Drag & Drop
   const importSingleFile = async (f: File) => {
     try {
-      pushStudioUndo(ctx);
-      const proj = ctx.store.project;
-      if (/\.png$/i.test(f.name)) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, proj.texture.width, proj.texture.height);
-        blockThumbCache.invalidate(proj.meta.blockId);
-        syncGpuTextures(ctx);
-        renderCanvas2d(ctx);
-        refreshActiveBlockThumb(ctx);
-        ctx.cb.onStatus(`Imported PNG onto "${ctx.store.activeLayer}" layer`);
-      } else if (/\.obj$/i.test(f.name)) {
-        const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
-        const rawMesh = parseObjToStudioMesh(text, f.name.replace(/\.obj$/i, ''));
-        const parts = splitMeshComponents(rawMesh);
-        proj.elements.push(...parts);
-        ctx.store.selectedPartId = parts[0]?.id ?? null;
-        blockThumbCache.invalidate(proj.meta.blockId);
-        ctx.syncAll();
-        ctx.cb.onStatus(`Imported .obj mesh "${rawMesh.name}" (${parts.length} parts)`);
-      } else {
-        const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
-        const imported = importBbmodel(text);
-        imported.meta.modId = ctx.store.workspace.modId;
-        imported.meta.modName = ctx.store.workspace.modName;
-        ctx.store.workspace.projects[ctx.store.activeBlockIndex] = imported;
-        ctx.store.selectedPartId = imported.elements[0]?.id ?? null;
-        blockThumbCache.invalidate();
-        allocateGpuTextures(ctx);
-        ctx.syncAll();
-        ctx.cb.onStatus(`Imported Blockbench model "${imported.meta.name}"`);
-      }
+      await globalProgress.runTask(
+        {
+          id: 'studio-import',
+          label: `Importing ${f.name}...`,
+          scope: 'viewport',
+          targetId: 'st-vp-wrap',
+          progress: 15,
+        },
+        async (reporter) => {
+          pushStudioUndo(ctx);
+          const proj = ctx.store.project;
+          if (/\.png$/i.test(f.name)) {
+            const bytes = new Uint8Array(await f.arrayBuffer());
+            reporter.update(60, 'Decoding PNG texture...');
+            proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, proj.texture.width, proj.texture.height);
+            blockThumbCache.invalidate(proj.meta.blockId);
+            syncGpuTextures(ctx);
+            renderCanvas2d(ctx);
+            refreshActiveBlockThumb(ctx);
+            reporter.update(100, 'Imported');
+            ctx.cb.onStatus(`Imported PNG onto "${ctx.store.activeLayer}" layer`);
+          } else if (/\.obj$/i.test(f.name)) {
+            const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
+            reporter.update(55, 'Parsing Wavefront .obj mesh...');
+            const rawMesh = parseObjToStudioMesh(text, f.name.replace(/\.obj$/i, ''));
+            const parts = splitMeshComponents(rawMesh);
+            proj.elements.push(...parts);
+            ctx.store.selectedPartId = parts[0]?.id ?? null;
+            blockThumbCache.invalidate(proj.meta.blockId);
+            reporter.update(85, 'Rebuilding viewport geometry...');
+            ctx.syncAll();
+            reporter.update(100, 'Imported');
+            ctx.cb.onStatus(`Imported .obj mesh "${rawMesh.name}" (${parts.length} parts)`);
+          } else {
+            const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
+            reporter.update(55, 'Importing Blockbench .bbmodel...');
+            const imported = importBbmodel(text);
+            imported.meta.modId = ctx.store.workspace.modId;
+            imported.meta.modName = ctx.store.workspace.modName;
+            ctx.store.workspace.projects[ctx.store.activeBlockIndex] = imported;
+            ctx.store.selectedPartId = imported.elements[0]?.id ?? null;
+            blockThumbCache.invalidate();
+            reporter.update(85, 'Uploading GPU textures...');
+            allocateGpuTextures(ctx);
+            ctx.syncAll();
+            reporter.update(100, 'Imported');
+            ctx.cb.onStatus(`Imported Blockbench model "${imported.meta.name}"`);
+          }
+        },
+      );
     } catch (err) {
       ctx.cb.onError(err instanceof Error ? err.message : String(err));
     }
@@ -373,11 +393,14 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
 
   // Exports
   q(ctx, '#st-btn-packzip').addEventListener('click', () => {
-    try {
-      ctx.cb.onStatus(ctx.store.exportZip());
-    } catch (err) {
-      ctx.cb.onError(err instanceof Error ? err.message : String(err));
-    }
+    void ctx.store
+      .exportZipAsync()
+      .then(() => {
+        ctx.cb.onStatus(`Exported "${ctx.store.workspace.modName}" (${ctx.store.workspace.projects.length} blocks)`);
+      })
+      .catch((err) => {
+        ctx.cb.onError(err instanceof Error ? err.message : String(err));
+      });
   });
   q(ctx, '#st-btn-zip').addEventListener('click', () => {
     try {

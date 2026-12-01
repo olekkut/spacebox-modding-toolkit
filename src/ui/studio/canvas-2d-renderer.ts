@@ -198,6 +198,31 @@ export function drawUvEditOverlay(ctx: StudioContext, ctx2d: CanvasRenderingCont
   }
 }
 
+interface Canvas2dBlitCache {
+  width: number;
+  height: number;
+  srcSnapshot: Uint8Array;
+  imgData: ImageData;
+}
+
+const BLIT_CACHE = new WeakMap<StudioContext, Canvas2dBlitCache>();
+
+function bytesEqualFast(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  if (a.byteOffset % 4 === 0 && b.byteOffset % 4 === 0 && a.length % 4 === 0) {
+    const wa = new Uint32Array(a.buffer, a.byteOffset, a.length >>> 2);
+    const wb = new Uint32Array(b.buffer, b.byteOffset, b.length >>> 2);
+    for (let i = 0; i < wa.length; i++) {
+      if (wa[i] !== wb[i]) return false;
+    }
+    return true;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function compositeRgbaToCtx(
   ctx: StudioContext,
   dstCtx: CanvasRenderingContext2D,
@@ -205,30 +230,58 @@ export function compositeRgbaToCtx(
   height: number,
   src: Uint8Array,
 ): void {
-  ctx.pxBufferCanvas.width = width;
-  ctx.pxBufferCanvas.height = height;
   const bctx = ctx.pxBufferCanvas.getContext('2d')!;
-  const img = bctx.createImageData(width, height);
-  const dst = img.data;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
-      const a = src[i + 3]!;
-      const cBg = ((x + y) & 1) === 0 ? 28 : 20;
-      if (a === 255) {
-        dst[i] = src[i]!; dst[i + 1] = src[i + 1]!; dst[i + 2] = src[i + 2]!; dst[i + 3] = 255;
-      } else if (a === 0) {
-        dst[i] = cBg; dst[i + 1] = cBg; dst[i + 2] = cBg + 2; dst[i + 3] = 255;
-      } else {
-        const alpha = a / 255;
-        dst[i] = Math.round(src[i]! * alpha + cBg * (1 - alpha));
-        dst[i + 1] = Math.round(src[i + 1]! * alpha + cBg * (1 - alpha));
-        dst[i + 2] = Math.round(src[i + 2]! * alpha + (cBg + 2) * (1 - alpha));
-        dst[i + 3] = 255;
+  let cache = BLIT_CACHE.get(ctx);
+  const sameSize =
+    cache !== undefined &&
+    cache.width === width &&
+    cache.height === height &&
+    ctx.pxBufferCanvas.width === width &&
+    ctx.pxBufferCanvas.height === height;
+
+  if (!sameSize || !bytesEqualFast(cache!.srcSnapshot, src)) {
+    if (ctx.pxBufferCanvas.width !== width) ctx.pxBufferCanvas.width = width;
+    if (ctx.pxBufferCanvas.height !== height) ctx.pxBufferCanvas.height = height;
+    if (!cache || cache.width !== width || cache.height !== height) {
+      cache = {
+        width,
+        height,
+        srcSnapshot: new Uint8Array(src.length),
+        imgData: bctx.createImageData(width, height),
+      };
+      BLIT_CACHE.set(ctx, cache);
+    } else if (cache.srcSnapshot.length !== src.length) {
+      cache.srcSnapshot = new Uint8Array(src.length);
+    }
+    cache.srcSnapshot.set(src);
+    const dst = cache.imgData.data;
+    for (let y = 0; y < height; y++) {
+      const rowOffset = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        const i = rowOffset + (x << 2);
+        const a = src[i + 3]!;
+        const cBg = ((x + y) & 1) === 0 ? 28 : 20;
+        if (a === 255) {
+          dst[i] = src[i]!;
+          dst[i + 1] = src[i + 1]!;
+          dst[i + 2] = src[i + 2]!;
+          dst[i + 3] = 255;
+        } else if (a === 0) {
+          dst[i] = cBg;
+          dst[i + 1] = cBg;
+          dst[i + 2] = cBg + 2;
+          dst[i + 3] = 255;
+        } else {
+          const invA = 255 - a;
+          dst[i] = ((src[i]! * a + cBg * invA + 127) / 255) | 0;
+          dst[i + 1] = ((src[i + 1]! * a + cBg * invA + 127) / 255) | 0;
+          dst[i + 2] = ((src[i + 2]! * a + (cBg + 2) * invA + 127) / 255) | 0;
+          dst[i + 3] = 255;
+        }
       }
     }
+    bctx.putImageData(cache.imgData, 0, 0);
   }
-  bctx.putImageData(img, 0, 0);
   dstCtx.imageSmoothingEnabled = false;
   dstCtx.drawImage(ctx.pxBufferCanvas, 0, 0, dstCtx.canvas.width, dstCtx.canvas.height);
 }
@@ -284,8 +337,10 @@ export function renderCanvas2d(ctx: StudioContext): void {
   const layer = ctx.store.activeLayer;
   const { width, height, crossFaceSize } = getCanvasTexDims(ctx);
   const z = effectiveZoom(ctx);
-  c2d.width = width * z;
-  c2d.height = height * z;
+  const targetW = width * z;
+  const targetH = height * z;
+  if (c2d.width !== targetW) c2d.width = targetW;
+  if (c2d.height !== targetH) c2d.height = targetH;
 
   const ctx2d = c2d.getContext('2d')!;
   let src: Uint8Array;

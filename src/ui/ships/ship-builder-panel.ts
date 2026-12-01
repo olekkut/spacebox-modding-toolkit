@@ -20,6 +20,7 @@ import type { StudioStore, WorkspaceTabId } from '../studio-store';
 import { Splitter } from '../components/splitter';
 import { NavBar, type NavBarPrefs } from '../components/nav-bar';
 import { DockManager } from '../components/dock-manager';
+import { mountInlineProgress } from '../components/progress-bar';
 import { downloadBlob } from '../components/render-preserve';
 import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type Row, type ShipBuilderState } from './ship-builder-core';
 
@@ -70,8 +71,31 @@ export function createShipBuilderController(opts: {
     return mcFacts(id)?.baseBlock ?? id.replace(/_(stairs|slab|wall|fence_gate|fence|button|pressure_plate|trapdoor|door|wall_sign|sign|carpet|pane)$/, '');
   }
 
-  function buildRows(): Row[] {
-    if (!S.result) return [];
+  let cachedAllRows: Row[] = [];
+  let cachedAllRowsMeta: { result: unknown; groupMode: string; rulesSig: string } | null = null;
+  let cachedFilteredRows: Row[] = [];
+  let cachedFilteredMeta: { allRows: Row[]; query: string } | null = null;
+  let filterDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function rulesSignature(): string {
+    return S.profile.rules.map((r) => `${r.match}=>${r.target}`).join('|');
+  }
+
+  function getUnfilteredRows(): Row[] {
+    if (!S.result) {
+      cachedAllRows = [];
+      cachedAllRowsMeta = null;
+      return cachedAllRows;
+    }
+    const sig = rulesSignature();
+    if (
+      cachedAllRowsMeta &&
+      cachedAllRowsMeta.result === S.result &&
+      cachedAllRowsMeta.groupMode === S.groupMode &&
+      cachedAllRowsMeta.rulesSig === sig
+    ) {
+      return cachedAllRows;
+    }
     const map = new Map<string, Row>();
     for (const s of S.result.report.states) {
       const id = parseStateKey(s.key).id;
@@ -83,8 +107,20 @@ export function createShipBuilderController(opts: {
       r.targets.add(s.target);
       if (S.profile.rules.some((x) => x.match === id || x.match.startsWith(`${id}[`))) r.ruled = true;
     }
+    cachedAllRows = [...map.values()].sort((a, b) => b.count - a.count);
+    cachedAllRowsMeta = { result: S.result, groupMode: S.groupMode, rulesSig: sig };
+    return cachedAllRows;
+  }
+
+  function buildRows(): Row[] {
+    const allRows = getUnfilteredRows();
     const q = S.filter.trim().toLowerCase();
-    return [...map.values()].filter((r) => !q || r.key.toLowerCase().includes(q)).sort((a, b) => b.count - a.count);
+    if (cachedFilteredMeta && cachedFilteredMeta.allRows === allRows && cachedFilteredMeta.query === q) {
+      return cachedFilteredRows;
+    }
+    cachedFilteredRows = q ? allRows.filter((r) => r.key.toLowerCase().includes(q)) : allRows;
+    cachedFilteredMeta = { allRows, query: q };
+    return cachedFilteredRows;
   }
 
   function mcSwatch(id: string): string {
@@ -103,8 +139,9 @@ export function createShipBuilderController(opts: {
     return `<div class="tg${cls}" title="${escapeHtml(t)}">${icon ? `<img src="${icon}">` : ''}${escapeHtml(label)}</div>`;
   }
 
-  function renderRows(): void {
-    $('rows').innerHTML = buildRows().map((r) => {
+  function renderRows(rowsOverride?: Row[]): void {
+    const rows = rowsOverride ?? buildRows();
+    $('rows').innerHTML = rows.map((r) => {
       const on = S.selection?.key === r.key;
       return `<div class="row${on ? ' sel' : ''}" data-key="${escapeHtml(r.key)}"><span class="sw" style="background:${mcSwatch(r.ids[0]!)}"></span>` +
         `<span class="nm" title="${escapeHtml(r.ids.join(', '))}">${escapeHtml(r.key.replace(/^[a-z0-9_]+:/, ''))}</span><span class="ct">${num(r.count)}</span>${targetCell(r)}</div>`;
@@ -112,13 +149,14 @@ export function createShipBuilderController(opts: {
   }
 
   function select(key: string | null): void {
+    const visibleRows = buildRows();
     if (key === null) S.selection = null;
     else {
-      const row = buildRows().find((r) => r.key === key);
+      const row = visibleRows.find((r) => r.key === key) ?? getUnfilteredRows().find((r) => r.key === key);
       S.selection = { key, ids: row?.ids ?? [key], props: {} };
     }
     core.draw(false);
-    renderRows();
+    renderRows(visibleRows);
     renderPickerState();
     document.querySelector('#rows .row.sel')?.scrollIntoView({ block: 'nearest' });
   }
@@ -127,7 +165,21 @@ export function createShipBuilderController(opts: {
     const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
     if (row) { setTool('remap'); select(row.dataset.key!); }
   });
-  $('filter').addEventListener('input', (e) => { S.filter = (e.target as HTMLInputElement).value; renderRows(); });
+  $('filter').addEventListener('input', (e) => {
+    S.filter = (e.target as HTMLInputElement).value;
+    if (filterDebounceTimer !== null) {
+      clearTimeout(filterDebounceTimer);
+      filterDebounceTimer = null;
+    }
+    if (getUnfilteredRows().length >= 150) {
+      filterDebounceTimer = setTimeout(() => {
+        filterDebounceTimer = null;
+        renderRows();
+      }, 100);
+    } else {
+      renderRows();
+    }
+  });
   for (const [id, mode] of [['tab-id', 'id'], ['tab-family', 'family']] as const) {
     $(id).addEventListener('click', () => {
       S.groupMode = mode;
@@ -385,7 +437,7 @@ export function createShipBuilderController(opts: {
     }
     applyTarget(id);
   });
-  $('btn-reset-rules').addEventListener('click', () => { S.profile.rules = []; core.run(false); });
+  $('btn-reset-rules').addEventListener('click', () => { S.profile.rules = []; core.run(false); core.recordNow(); });
   $('btn-auto').addEventListener('click', () => applyTarget(null));
   $('btn-air').addEventListener('click', () => applyTarget('air'));
   $('chk-isolate').addEventListener('change', (e) => { S.isolate = (e.target as HTMLInputElement).checked; core.draw(false); });
@@ -468,6 +520,9 @@ export function createShipBuilderController(opts: {
   $('in-model').addEventListener('change', (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void openModel(f); });
 
   const view = $('view');
+  if (view) {
+    mountInlineProgress(view, 'view');
+  }
   view.addEventListener('dragover', (e) => { e.preventDefault(); view.classList.add('over'); });
   view.addEventListener('dragleave', () => view.classList.remove('over'));
   view.addEventListener('drop', (e) => { e.preventDefault(); view.classList.remove('over'); const f = e.dataTransfer?.files[0]; if (f) void openModel(f); });

@@ -1,6 +1,7 @@
 // Ship & Structure Builder core state, GameSet/extension registration, voxel conversion,
 // history undo/redo, .sbs blueprint export with progress toast, and 3D SDF/WorldEdit generator.
 
+import { globalProgress } from '../../core/async-progress';
 import { convert, type ConversionResult } from '../../core/convert';
 import { applyEdits, type ManualEdit } from '../../core/edits';
 import { fallbackGameSet } from '../../core/fallback';
@@ -147,6 +148,16 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     updateUndo();
   }
 
+  let looksRev = 0;
+  let cachedLooks: Map<string, BlockLook> | null = null;
+  let cachedLooksMeta: { gs: GameSet; texSize: number; thumbSize: number; rev: number } | null = null;
+
+  function invalidateLooks(): void {
+    looksRev++;
+    cachedLooks = null;
+    cachedLooksMeta = null;
+  }
+
   // ---------- GameSet & extension loading ----------
   function updateGameSetBadge(): void {
     const b = $('gs-badge');
@@ -184,14 +195,23 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
       }
     }
     S.gameSet = gs;
+    invalidateLooks();
   }
 
   async function setGameSet(src: FileSource): Promise<void> {
+    const reporter = globalProgress.beginTask({
+      label: 'Loading GameSet',
+      scope: 'viewport',
+      targetId: 'view',
+      progress: 0,
+    });
     try {
       cb.onStatus('Reading GameSet');
+      reporter.update(20, 'Reading GameSet definitions...');
       const gs = await loadGameSet(src);
       for (const url of S.texUrls.values()) revokeLater(url);
       S.texUrls.clear();
+      reporter.update(55, `Loading block textures (${gs.blocks.length} blocks)...`);
       for (const b of gs.blocks) {
         for (const path of Object.values(b.textures)) {
           if (S.texUrls.has(path) || !/\.png$/i.test(path)) continue;
@@ -199,6 +219,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
         }
       }
       S.baseGameSet = gs;
+      reporter.update(80, 'Syncing workspace...');
       try { await studioStore.trackAsync(studioStore.openFromFileSource(src), 'loading folder'); } catch { /* synthetic minimal GameSet */ }
       applyChroma();
       S.demo = false;
@@ -207,7 +228,12 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
       cb.onStatus(`GameSet "${gs.modName}" ${gs.version} loaded: ${gs.blocks.length} blocks in ${gs.categories.length} categories`);
       cb.renderPicker();
       run(true);
-    } catch (e) { cb.onFail(e instanceof Error ? e.message : String(e)); }
+      reporter.update(100, 'GameSet ready');
+    } catch (e) {
+      cb.onFail(e instanceof Error ? e.message : String(e));
+    } finally {
+      reporter.finish();
+    }
   }
 
   /** An opened .sbs file as a source: its Spacebox ids pass through the mapper unchanged unless a rule remaps them. */
@@ -220,6 +246,8 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   function useSource(src: SourceGrid, name: string, meta: SourceMeta = {}): void {
+    clearTimeout(recTimer);
+    recTimer = 0;
     S.source = src;
     S.selection = null;
     S.edits = [];
@@ -238,23 +266,51 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   async function setModel(bytes: Uint8Array, name: string): Promise<void> {
+    const reporter = globalProgress.beginTask({
+      label: `Opening ${name}`,
+      scope: 'viewport',
+      targetId: 'view',
+      progress: 15,
+    });
     try {
       cb.onStatus(`Reading ${name}`);
       await new Promise((r) => setTimeout(r, 20));
+      reporter.update(55, 'Decoding structure blocks...');
       if (/\.sbs$/i.test(name)) {
         const { src, meta } = sbsToSource(bytes);
         useSource(src, name, { name: meta.name, author: meta.author, description: meta.description });
-      } else useSource(loadMinecraft(bytes, name), name);
-    } catch (e) { cb.onFail(e instanceof Error ? e.message : String(e)); }
+      } else {
+        useSource(loadMinecraft(bytes, name), name);
+      }
+      reporter.update(100, 'Structure ready');
+    } catch (e) {
+      cb.onFail(e instanceof Error ? e.message : String(e));
+    } finally {
+      reporter.finish();
+    }
   }
 
   async function loadDemo(): Promise<void> {
+    const reporter = globalProgress.beginTask({
+      label: 'Loading demo ship',
+      scope: 'viewport',
+      targetId: 'view',
+      progress: 10,
+    });
     try {
       cb.onStatus('Loading the demo ship');
+      reporter.update(35, 'Fetching starter_corvette.sbs...');
       const res = await fetch(`${import.meta.env.BASE_URL}demo/starter_corvette.sbs`);
       if (!res.ok) throw new Error(`Demo file not found (${res.status})`);
-      await setModel(new Uint8Array(await res.arrayBuffer()), 'starter_corvette.sbs');
-    } catch (e) { cb.onFail(e instanceof Error ? e.message : String(e)); }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      reporter.update(75, 'Building ship grid...');
+      await setModel(bytes, 'starter_corvette.sbs');
+      reporter.update(100, 'Demo ship loaded');
+    } catch (e) {
+      cb.onFail(e instanceof Error ? e.message : String(e));
+    } finally {
+      reporter.finish();
+    }
   }
 
   // ---------- conversion and rendering ----------
@@ -268,6 +324,16 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   function looks(): Map<string, BlockLook> {
+    if (
+      cachedLooks &&
+      cachedLooksMeta &&
+      cachedLooksMeta.gs === S.gameSet &&
+      cachedLooksMeta.texSize === S.texUrls.size &&
+      cachedLooksMeta.thumbSize === S.thumbUrls.size &&
+      cachedLooksMeta.rev === looksRev
+    ) {
+      return cachedLooks;
+    }
     const m = new Map<string, BlockLook>();
     for (const b of S.gameSet.blocks) {
       m.set(b.id, {
@@ -277,6 +343,13 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
         faces: { all: texOf(b, 'All') ?? texOf(b, 'Side') ?? texOf(b, 'Walls') ?? iconUrl(b), up: texOf(b, 'Up'), down: texOf(b, 'Down'), forward: texOf(b, 'Forward') },
       });
     }
+    cachedLooks = m;
+    cachedLooksMeta = {
+      gs: S.gameSet,
+      texSize: S.texUrls.size,
+      thumbSize: S.thumbUrls.size,
+      rev: looksRev,
+    };
     return m;
   }
 
@@ -409,10 +482,20 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
       const name = ($('meta-name') as HTMLInputElement).value.trim() || 'Structure';
       const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
       openToast();
+      const reporter = globalProgress.beginTask({
+        label: `Exporting ${file}`,
+        scope: 'viewport',
+        targetId: 'view',
+        progress: 0,
+      });
+      const stepProgress = async (pct: number, text: string): Promise<void> => {
+        reporter.update(pct, text);
+        await progress(pct, text);
+      };
       try {
-        await progress(20, 'Rendering clean 3D thumbnail...');
+        await stepProgress(20, 'Rendering clean 3D thumbnail...');
         const thumb = await thumbnail();
-        await progress(60, 'Packing chunks & compressing .sbs...');
+        await stepProgress(60, 'Packing chunks & compressing .sbs...');
         const bytes = writeSbs(f, {
           id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
           name,
@@ -431,15 +514,17 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
           picture: thumb.bytes,
         });
         lastBytes = { bytes, name: file };
-        await progress(90, 'Starting browser download...');
+        await stepProgress(90, 'Starting browser download...');
         downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
-        await progress(100, 'Export complete!');
+        await stepProgress(100, 'Export complete!');
         finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
         cb.onStatus(`Exported ${file}`);
       } catch (e) {
         $('toast').classList.remove('on', 'done');
         ($('toast-note') as HTMLElement).style.display = 'none';
         cb.onFail(`Export failed: ${describe(e)}`);
+      } finally {
+        reporter.finish();
       }
     });
   }
@@ -477,19 +562,29 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
         ? (['gen-x', 'gen-y', 'gen-z'].map((id) => Number(($(id) as HTMLInputElement).value) || 1) as Vec3)
         : ([1, 2, 3].map(() => Number(genEl.size.value)) as Vec3);
       btn.disabled = true; btn.textContent = 'Generating...'; $('gen-err').textContent = '';
+      const reporter = globalProgress.beginTask({
+        label: 'Generating 3D structure',
+        step: `Evaluating ${n.join('x')} voxel field...`,
+        scope: 'viewport',
+        targetId: 'view',
+        progress: 20,
+      });
       await nextFrame();
       try {
         const preset = PRESETS.find((x) => x.id === genEl.preset.value);
         const g = generate({ expr: genEl.expr.value, preset: preset?.id, size: n, scale: Number(genEl.scale.value) || 1, t: Number(genEl.t.value), layers: genEl.layers.value as LayerMode });
+        reporter.update(75, 'Converting generated grid...');
         S.profile.flipZ = false;
         ($('chk-flip') as HTMLInputElement).checked = false;
         const label = g.label === 'Expression' ? 'Generated structure' : g.label;
         useSource(g.grid, `${label}.generated`, { name: label, description: `Generated with Spacebox Studio: ${label}` });
+        reporter.update(100, 'Generation complete');
         closeGen();
         cb.onStatus(`Generated ${num(g.blocks)} blocks (${g.grid.size.join('x')} grid)`);
       } catch (e) {
         $('gen-err').textContent = e instanceof Error ? e.message : String(e);
       } finally {
+        reporter.finish();
         btn.disabled = false; btn.textContent = 'Generate';
       }
     });
@@ -497,7 +592,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
 
   return {
     state: S, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
-    useSource, setModel, loadDemo, iconUrl, inSelection, sourceIndexAt, draw, run,
+    useSource, setModel, loadDemo, iconUrl, looks, invalidateLooks, inSelection, sourceIndexAt, draw, run,
     bindExportAndToastControls, bindShipGeneratorModal, closeGen,
   };
 }

@@ -429,29 +429,33 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
 
   c2d.addEventListener('pointermove', (e) => {
     const [px, py] = pxAt(e);
+    const prevHover = ctx.hover2dPx;
+    const hoverChanged = !prevHover || prevHover[0] !== px || prevHover[1] !== py;
     ctx.hover2dPx = [px, py];
     const proj = ctx.store.project;
     const layer = ctx.store.activeLayer;
-    const dims = getCanvasTexDims(ctx);
-    if (dims.crossFaceSize > 0) {
-      const cell = cubeCrossCellAt(px, py, dims.crossFaceSize);
-      q(ctx, '#st-px-readout').textContent = cell
-        ? `Px ${cell.localX}, ${cell.localY} (${layer}) • ${cell.spaceboxFace}`
-        : `Px ${px}, ${py} (empty cross margin)`;
-    } else {
-      const regions = elementUvRects(proj);
-      const tileHit = regions.find(
-        (r) => r.elementId.startsWith('atlas_') &&
-          px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
-          py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
-      );
-      const elHit = regions.find(
-        (r) => !r.elementId.startsWith('atlas_') &&
-          px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
-          py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
-      );
-      const tag = [tileHit?.label, elHit?.label].filter(Boolean).join(', ');
-      q(ctx, '#st-px-readout').textContent = `Px ${px}, ${py} (${layer})${tag ? `, ${tag}` : ''}`;
+    if (hoverChanged) {
+      const dims = getCanvasTexDims(ctx);
+      if (dims.crossFaceSize > 0) {
+        const cell = cubeCrossCellAt(px, py, dims.crossFaceSize);
+        q(ctx, '#st-px-readout').textContent = cell
+          ? `Px ${cell.localX}, ${cell.localY} (${layer}) • ${cell.spaceboxFace}`
+          : `Px ${px}, ${py} (empty cross margin)`;
+      } else {
+        const regions = elementUvRects(proj);
+        const tileHit = regions.find(
+          (r) => r.elementId.startsWith('atlas_') &&
+            px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
+            py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
+        );
+        const elHit = regions.find(
+          (r) => !r.elementId.startsWith('atlas_') &&
+            px >= Math.min(r.uv[0], r.uv[2]) && px < Math.max(r.uv[0], r.uv[2]) &&
+            py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
+        );
+        const tag = [tileHit?.label, elHit?.label].filter(Boolean).join(', ');
+        q(ctx, '#st-px-readout').textContent = `Px ${px}, ${py} (${layer})${tag ? `, ${tag}` : ''}`;
+      }
     }
 
     if (ctx.editMode === 'edit') {
@@ -460,7 +464,10 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
       return;
     }
     c2d.style.cursor = ctx.spaceHeld ? 'grab' : 'crosshair';
-    if (!ctx.painting2d) { renderCanvas2d(ctx); return; }
+    if (!ctx.painting2d) {
+      if (hoverChanged) renderCanvas2d(ctx);
+      return;
+    }
 
     if (ctx.drawTool === 'shift' && ctx.shapeStartPx) {
       const dx = px - ctx.shapeStartPx[0], dy = py - ctx.shapeStartPx[1];

@@ -27,9 +27,9 @@ import {
 } from './studio/studio-state-and-shell';
 import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
-  allocateGpuTextures, disposeThreeViewport, initThreeViewport, raycastMain,
-  rebuildMeshOnly, refreshDoorGizmo, resizeViewport, syncGpuTextures,
-  syncTransformGizmo, update3dHoverCursor, updateDoorTest,
+  allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastMain,
+  rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
+  syncGpuTextures, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from './studio/viewport-3d';
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
@@ -60,10 +60,22 @@ function syncStudioAll(ctx: StudioContext): void {
 
 export class ModelStudioPanel {
   private readonly ctx: StudioContext;
+  private hoverRafId = 0;
+  private hoverRafQueued = false;
+  private pendingHoverEvent: PointerEvent | null = null;
 
   constructor(root: HTMLElement, store: StudioStore, cb: StudioCallbacks) {
     this.ctx = createStudioContext(root, store, cb);
     this.ctx.syncAll = () => syncStudioAll(this.ctx);
+  }
+
+  private cancelHoverRaf(): void {
+    if (this.hoverRafId) {
+      cancelAnimationFrame(this.hoverRafId);
+      this.hoverRafId = 0;
+    }
+    this.hoverRafQueued = false;
+    this.pendingHoverEvent = null;
   }
 
   private startRenderLoop(): void {
@@ -72,9 +84,13 @@ export class ModelStudioPanel {
     const tick = () => {
       ctx.raf = 0;
       if (!ctx.active || ctx.disposed) return;
+      const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
       updateDoorTest(ctx);
       if (ctx.autoRotate) ctx.orbit.update();
-      ctx.renderer.render(ctx.scene, ctx.camera);
+      if (shouldStudioRenderFrame(ctx) || doorMovingBefore) {
+        ctx.renderer.render(ctx.scene, ctx.camera);
+        clearStudioRenderFlag(ctx);
+      }
       if (ctx.active && !ctx.disposed) {
         ctx.raf = requestAnimationFrame(tick);
       }
@@ -91,6 +107,7 @@ export class ModelStudioPanel {
         cancelAnimationFrame(ctx.raf);
         ctx.raf = 0;
       }
+      this.cancelHoverRaf();
       if (ctx.modalTransform.active) cancelModalTransform(ctx);
       return;
     }
@@ -117,6 +134,7 @@ export class ModelStudioPanel {
     resizeViewport(ctx);
     ctx.syncAll();
     ctx.renderer.render(ctx.scene, ctx.camera);
+    clearStudioRenderFlag(ctx);
     this.startRenderLoop();
   }
 
@@ -214,16 +232,15 @@ export class ModelStudioPanel {
       { capture: true },
     );
 
-    glCanvas.addEventListener('pointermove', (e) => {
-      if (ctx.modalTransform.active || ctx.tempOrbitLmb) return;
-      if (ctx.painting3d && ctx.vpTool === 'paint3d') {
-        const hit = raycastMain(ctx, e);
-        update3dHoverCursor(ctx, hit);
-        if (hit) paintAt3dEvent(ctx, e, hit);
+    const flushHoverRaycast = () => {
+      this.hoverRafId = 0;
+      this.hoverRafQueued = false;
+      const ev = this.pendingHoverEvent;
+      this.pendingHoverEvent = null;
+      if (!ev || !ctx.active || ctx.disposed || ctx.modalTransform.active || ctx.tempOrbitLmb || ctx.transform.dragging) {
         return;
       }
-      if (ctx.transform.dragging || e.buttons !== 0) return;
-      const hit = raycastMain(ctx, e);
+      const hit = raycastMain(ctx, ev);
       if (ctx.vpTool === 'paint3d') update3dHoverCursor(ctx, hit);
       else update3dHoverCursor(ctx, null);
       const ro = q(ctx, '#st-vp-readout');
@@ -240,8 +257,25 @@ export class ModelStudioPanel {
       } else {
         ro.style.display = 'none';
       }
+    };
+
+    glCanvas.addEventListener('pointermove', (e) => {
+      if (ctx.modalTransform.active || ctx.tempOrbitLmb) return;
+      if (ctx.painting3d && ctx.vpTool === 'paint3d') {
+        const hit = raycastMain(ctx, e);
+        update3dHoverCursor(ctx, hit);
+        if (hit) paintAt3dEvent(ctx, e, hit);
+        return;
+      }
+      if (ctx.transform.dragging || e.buttons !== 0) return;
+      this.pendingHoverEvent = e;
+      if (!this.hoverRafQueued) {
+        this.hoverRafQueued = true;
+        this.hoverRafId = requestAnimationFrame(flushHoverRaycast);
+      }
     });
     glCanvas.addEventListener('pointerleave', () => {
+      this.cancelHoverRaf();
       if (!ctx.modalTransform.active) q(ctx, '#st-vp-readout').style.display = 'none';
       update3dHoverCursor(ctx, null);
     });
@@ -265,6 +299,11 @@ export class ModelStudioPanel {
 
     q(ctx, '#st-undo').addEventListener('click', () => this.undo());
     q(ctx, '#st-redo').addEventListener('click', () => this.redo());
+    ctx.root.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest?.('[data-ol-origin]')) {
+        requestStudioRender(ctx);
+      }
+    });
 
     const updateSpaceCursor = () => {
       const wrap = ctx.root.querySelector<HTMLElement>('#st-canvas-wrap');
@@ -452,6 +491,7 @@ export class ModelStudioPanel {
       cancelAnimationFrame(ctx.raf);
       ctx.raf = 0;
     }
+    this.cancelHoverRaf();
     ctx.unsubStore?.();
     ctx.unsubStore = null;
     ctx.unsubKeymap?.();
