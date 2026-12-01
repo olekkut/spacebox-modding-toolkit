@@ -14,13 +14,13 @@ import type { DisassemblyConfig, DisassemblyItemJSON } from "../disassembly";
 import type { LootTable } from "../loot";
 import type { TutorialJSON } from "../tutorials";
 import { blockCellSize, flatPanelSize } from "../block-shapes";
-import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, clamp, dec, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
+import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, clamp, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
 
 /** Imports an unpacked Spacebox Extension/GameSet folder (for example Mods/Extensions/olekkut's MechWorks or Mods/GameSets/Default). */
 export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): StudioWorkspace {
   const {
     byRel, cfg, modId, modName, description, author, version, extendsMod,
-    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, extraFiles, fieldHelp,
+    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, installResources, extraFiles, fieldHelp,
   } = prepareWorkspaceImportIndex(rawFiles);
 
   const resolveTexName = (raw: unknown): string => {
@@ -327,7 +327,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
           items.push(it as unknown as ItemJSON);
         }
       } catch {}
-    } else if ((path.startsWith('Items/') || path.startsWith('Resources/Textures/Items/')) && /\.png$/i.test(path)) {
+    } else if (!isExternalResourcePath(path) && path.startsWith('Items/') && /\.png$/i.test(path)) {
       const filename = path.split('/').pop()?.replace(/\.png$/i, '');
       // Emissions/ images are glow maps: they never replace the base sprite of the same name.
       if (/(^|\/)emissions\//i.test(path)) {
@@ -525,6 +525,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     ...(soundFiles.size ? { soundFiles } : {}),
     ...(pngByBase.size ? { blockTextures: pngByBase } : {}),
     ...(emByBase.size ? { emissionTextures: emByBase } : {}),
+    installResources,
     ...(extraFiles.size ? { extraFiles, rawFiles: extraFiles } : {}),
     ...(Object.keys(fieldHelp).length ? { fieldHelp } : {}),
   };

@@ -2,17 +2,12 @@
 // Zero DOM / Three.js imports.
 import { encode } from "fast-png";
 import { zipSync } from "fflate";
-import { buildCustomBlockJsonPayload, compileProjectToObj, emitNativeCubeBlockFiles, encodeLayerPng, flattenTextureSlots, layerHasPixels, validateStudioProject } from "../model-studio";
+import { yieldToUi, type ProgressReporter } from "../async-progress";
+import { buildCustomBlockJsonPayload, compileProjectToObj, emitNativeCubeBlockFiles, encodeLayerPng, flattenTextureSlots, layerHasPixels, validateStudioProject, type StudioProject } from "../model-studio";
 import type { ItemJSON } from "../items";
 import { allFaces, clamp, enc, isExternalResourcePath, isPlainRecord, jsonBytes, sanitizeWorkspacePath, sanitizeWorkspaceSegment, type DirectoryWritable, type StudioWorkspace, type WorkspaceFileEntry } from "./workspace-types";
 
-export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Array> {
-  const files: Record<string, Uint8Array> = {};
-  const putSafeFile = (rawPath: string, data: Uint8Array): void => {
-    if (isExternalResourcePath(rawPath)) return;
-    const clean = sanitizeWorkspacePath(rawPath);
-    if (clean) files[clean] = data;
-  };
+function writeWorkspaceHeader(ws: StudioWorkspace, files: Record<string, Uint8Array>): void {
   const cfgPayload: Record<string, unknown> = {
     ModId: ws.modId,
     ModName: ws.modName,
@@ -32,60 +27,76 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
   cfgPayload.Extends = ws.extendsMod || 'default';
   files['config.json'] = jsonBytes(cfgPayload);
   files['icon.png'] = ws.iconPng.length ? ws.iconPng : encode({ width: 32, height: 32, data: new Uint8Array(32 * 32 * 4), channels: 4, depth: 8 });
+}
 
-  const customIds: string[] = [];
-  for (const projSrc of ws.projects) {
-    // Multi-texture custom models are exported as one baked atlas texture; native 1-Face / 6-Face cubes export cleanly without .obj.
-    const proj = flattenTextureSlots(projSrc);
-    const check = validateStudioProject(proj);
-    if (!check.valid) throw new Error(`Block "${proj.meta.blockId}": ${check.errors[0]}`);
+function compileProjectIntoFiles(
+  projSrc: StudioProject,
+  files: Record<string, Uint8Array>,
+  customIds: string[],
+): void {
+  // Multi-texture custom models are exported as one baked atlas texture; native 1-Face / 6-Face cubes export cleanly without .obj.
+  const proj = flattenTextureSlots(projSrc);
+  const check = validateStudioProject(proj);
+  if (!check.valid) throw new Error(`Block "${proj.meta.blockId}": ${check.errors[0]}`);
 
-    const id = proj.meta.blockId;
-    const modelName = proj.meta.modelName || id;
-    const texName = proj.meta.texName || `${id}Tex`;
-    const hasOff = layerHasPixels(proj.texture, 'off');
-    const hasEm = layerHasPixels(proj.texture, 'em');
-    const texOffName = texName.endsWith('_off') ? texName : proj.meta.isPatch ? `${texName}_off` : `${texName}Off`;
+  const id = proj.meta.blockId;
+  const modelName = proj.meta.modelName || id;
+  const texName = proj.meta.texName || `${id}Tex`;
+  const hasOff = layerHasPixels(proj.texture, 'off');
+  const hasEm = layerHasPixels(proj.texture, 'em');
+  const texOffName = texName.endsWith('_off') ? texName : proj.meta.isPatch ? `${texName}_off` : `${texName}Off`;
 
-    const dir = proj.meta.isPatch ? `Blocks/Patches/${id}` : `Blocks/Custom/${id}`;
-    const nativeCube = emitNativeCubeBlockFiles(projSrc, dir, files);
-    if (!nativeCube) {
-      // Spacebox Extension .obj models sit on y in [0, 1] by default (DEFAULT_OBJ_SPEC); shift +0.5 for patches.
-      files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
-      files[`${dir}/${texName}.png`] = encodeLayerPng(proj.texture, 'on');
-      if (hasOff) files[`${dir}/${texOffName}.png`] = encodeLayerPng(proj.texture, 'off');
-      if (hasEm) files[`${dir}/Emissions/${texName}.png`] = encodeLayerPng(proj.texture, 'em');
-    }
-
-    if (proj.meta.isPatch) {
-      files[`${dir}/${id}.json`] = jsonBytes({
-        ID: id,
-        Model: modelName,
-        IsTransparent: proj.meta.isTransparent,
-        FrontDirection: proj.meta.frontDirection,
-        ...(typeof proj.meta.efficiency === 'number' && proj.meta.efficiency !== 1 ? { Efficiency: proj.meta.efficiency } : {}),
-        Textures: hasOff
-          ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
-          : { Active: allFaces(texName) },
-      });
-    } else {
-      files[`${dir}/${id}.json`] = jsonBytes(
-        buildCustomBlockJsonPayload(proj.meta, {
-          modelName,
-          nativeCube,
-          texName,
-          texOffName,
-          hasOff,
-        }),
-      );
-      files[`${dir}/blueprint.json`] = jsonBytes({
-        Product: { Item: id, Quantity: clamp(Math.round(proj.meta.makes), 1, 255) },
-        Ingredients: (proj.meta.ingredients.length ? proj.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
-          .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
-      });
-      customIds.push(id);
-    }
+  const dir = proj.meta.isPatch ? `Blocks/Patches/${id}` : `Blocks/Custom/${id}`;
+  const nativeCube = emitNativeCubeBlockFiles(projSrc, dir, files);
+  if (!nativeCube) {
+    // Spacebox Extension .obj models sit on y in [0, 1] by default (DEFAULT_OBJ_SPEC); shift +0.5 for patches.
+    files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
+    files[`${dir}/${texName}.png`] = encodeLayerPng(proj.texture, 'on');
+    if (hasOff) files[`${dir}/${texOffName}.png`] = encodeLayerPng(proj.texture, 'off');
+    if (hasEm) files[`${dir}/Emissions/${texName}.png`] = encodeLayerPng(proj.texture, 'em');
   }
+
+  if (proj.meta.isPatch) {
+    files[`${dir}/${id}.json`] = jsonBytes({
+      ID: id,
+      Model: modelName,
+      IsTransparent: proj.meta.isTransparent,
+      FrontDirection: proj.meta.frontDirection,
+      ...(typeof proj.meta.efficiency === 'number' && proj.meta.efficiency !== 1 ? { Efficiency: proj.meta.efficiency } : {}),
+      Textures: hasOff
+        ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
+        : { Active: allFaces(texName) },
+    });
+  } else {
+    files[`${dir}/${id}.json`] = jsonBytes(
+      buildCustomBlockJsonPayload(proj.meta, {
+        modelName,
+        nativeCube,
+        texName,
+        texOffName,
+        hasOff,
+      }),
+    );
+    files[`${dir}/blueprint.json`] = jsonBytes({
+      Product: { Item: id, Quantity: clamp(Math.round(proj.meta.makes), 1, 255) },
+      Ingredients: (proj.meta.ingredients.length ? proj.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
+        .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
+    });
+    customIds.push(id);
+  }
+}
+
+function serializeNonBlockEntities(
+  ws: StudioWorkspace,
+  files: Record<string, Uint8Array>,
+  customIds: readonly string[],
+): void {
+  // Explicitly never touch ws.installResources and drop any external Resources/ path.
+  const putSafeFile = (rawPath: string, data: Uint8Array): void => {
+    if (isExternalResourcePath(rawPath)) return;
+    const clean = sanitizeWorkspacePath(rawPath);
+    if (clean && !isExternalResourcePath(clean)) files[clean] = data;
+  };
 
   if (customIds.length > 0) files['Blocks/order.json'] = jsonBytes(customIds);
 
@@ -288,24 +299,90 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
     for (const [path, bytes] of extraEntries) {
       if (bytes && bytes.length > 0 && !isExternalResourcePath(path)) {
         const clean = sanitizeWorkspacePath(path);
-        if (clean && !files[clean]) files[clean] = bytes;
+        if (clean && !isExternalResourcePath(clean) && !files[clean]) files[clean] = bytes;
       }
     }
   }
 
+  // Final defense-in-depth sweep: never emit any path matching Resources/
+  for (const key of Object.keys(files)) {
+    if (isExternalResourcePath(key)) {
+      delete files[key];
+    }
+  }
+}
+
+export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  writeWorkspaceHeader(ws, files);
+  const customIds: string[] = [];
+  for (const projSrc of ws.projects) {
+    compileProjectIntoFiles(projSrc, files, customIds);
+  }
+  serializeNonBlockEntities(ws, files, customIds);
   return files;
 }
 
-export function buildWorkspaceZip(ws: StudioWorkspace): Uint8Array {
-  const raw = buildWorkspaceFiles(ws);
+function wrapAndZipWorkspaceFiles(ws: StudioWorkspace, raw: Record<string, Uint8Array>): Uint8Array {
   const safeId = sanitizeWorkspaceSegment(ws.modId, 'mod');
   const folder = sanitizeWorkspaceSegment(ws.modName, safeId);
   const wrapped: Record<string, Uint8Array> = {};
   for (const [rel, bytes] of Object.entries(raw)) {
+    if (isExternalResourcePath(rel)) continue;
     const cleanRel = sanitizeWorkspacePath(rel);
-    if (cleanRel) wrapped[`${folder}/${cleanRel}`] = bytes;
+    if (cleanRel && !isExternalResourcePath(cleanRel)) wrapped[`${folder}/${cleanRel}`] = bytes;
   }
   return zipSync(wrapped);
+}
+
+export function buildWorkspaceZip(ws: StudioWorkspace): Uint8Array {
+  const raw = buildWorkspaceFiles(ws);
+  return wrapAndZipWorkspaceFiles(ws, raw);
+}
+
+export async function buildWorkspaceZipAsync(
+  ws: StudioWorkspace,
+  opts?: {
+    reporter?: ProgressReporter;
+    scheduler?: (cb: () => void) => void;
+  },
+): Promise<Uint8Array> {
+  const reporter = opts?.reporter;
+  reporter?.update(0, 'Preparing mod archive...');
+  const files: Record<string, Uint8Array> = {};
+  writeWorkspaceHeader(ws, files);
+
+  const customIds: string[] = [];
+  const totalBlocks = ws.projects.length;
+  for (let i = 0; i < totalBlocks; i++) {
+    if (reporter?.isCancelled()) {
+      throw new Error('Workspace export cancelled');
+    }
+    compileProjectIntoFiles(ws.projects[i]!, files, customIds);
+    const done = i + 1;
+    if (done % 4 === 0 || done === totalBlocks) {
+      const pct = Math.round((done / Math.max(1, totalBlocks)) * 75);
+      reporter?.update(pct, `Compiling blocks (${done}/${totalBlocks})...`);
+      if (done < totalBlocks) {
+        await yieldToUi(0, opts?.scheduler);
+      }
+    }
+  }
+
+  if (reporter?.isCancelled()) {
+    throw new Error('Workspace export cancelled');
+  }
+  reporter?.update(82, 'Serializing GameSet files...');
+  serializeNonBlockEntities(ws, files, customIds);
+  await yieldToUi(0, opts?.scheduler);
+
+  if (reporter?.isCancelled()) {
+    throw new Error('Workspace export cancelled');
+  }
+  reporter?.update(92, 'Compressing ZIP archive...');
+  const zipped = wrapAndZipWorkspaceFiles(ws, files);
+  reporter?.update(100, 'Export complete');
+  return zipped;
 }
 
 export function buildWorkspaceFileEntries(ws: StudioWorkspace): WorkspaceFileEntry[] {

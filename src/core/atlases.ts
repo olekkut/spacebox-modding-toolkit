@@ -1,6 +1,8 @@
 // Pure TypeScript Texture Atlas packing, 4 targets, coordinate hit-testing, and zoom fit calculation.
 // Milestone 4 — Feature 13 / 18. Strictly pure TypeScript (0 DOM, 0 Three.js).
 
+import { chunkedLoop, type ProgressReporter } from './async-progress';
+
 export type AtlasTarget = 'Blocks' | 'Blocks emission' | 'Items' | 'Items emission';
 
 export interface AtlasTile {
@@ -63,6 +65,65 @@ export function packAtlas(
     target,
     width: atlasWidth,
     height: atlasHeight,
+    tiles,
+    textureCount: tiles.length,
+  };
+}
+
+export async function packAtlasAsync(
+  textures: { id: string; name: string; width: number; height: number }[],
+  target: AtlasTarget,
+  opts?: {
+    maxAtlasWidth?: number;
+    chunkSize?: number;
+    reporter?: ProgressReporter;
+    scheduler?: (cb: () => void) => void;
+  },
+): Promise<PackedAtlas> {
+  const maxAtlasWidth = opts?.maxAtlasWidth ?? 4096;
+  let currentX = 0;
+  let currentY = 0;
+  let rowHeight = 0;
+  let requiredWidth = 0;
+  const tiles: AtlasTile[] = [];
+
+  await chunkedLoop(
+    textures,
+    opts?.chunkSize ?? 16,
+    (tex) => {
+      if (currentX + tex.width > maxAtlasWidth && currentX > 0) {
+        currentX = 0;
+        currentY += rowHeight;
+        rowHeight = 0;
+      }
+
+      tiles.push({
+        id: tex.id,
+        name: tex.name,
+        x: currentX,
+        y: currentY,
+        width: tex.width,
+        height: tex.height,
+        target,
+      });
+
+      currentX += tex.width;
+      if (currentX > requiredWidth) requiredWidth = currentX;
+      if (tex.height > rowHeight) rowHeight = tex.height;
+    },
+    {
+      reporter: opts?.reporter,
+      labelPrefix: `Packing ${target}`,
+      scheduler: opts?.scheduler,
+    },
+  );
+
+  const totalHeight = currentY + rowHeight;
+  const pot = (v: number) => Math.max(32, Math.pow(2, Math.ceil(Math.log2(v || 1))));
+  return {
+    target,
+    width: pot(requiredWidth),
+    height: pot(totalHeight),
     tiles,
     textureCount: tiles.length,
   };

@@ -10,11 +10,13 @@ export const AUTOSAVE_FORMAT = 1;
 export const AUTOSAVE_KEEP = 10;
 /** Debounce after the last edit before a snapshot is written. */
 export const AUTOSAVE_DELAY_MS = 1200;
+/** Minimum interval between consecutive autosave writes during continuous editing. */
+export const AUTOSAVE_MIN_INTERVAL_MS = 4000;
 
 /** Workspace fields holding big binary asset maps (not stored in snapshots). */
-export const AUTOSAVE_SKIP_WORKSPACE_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'extraFiles'] as const;
+export const AUTOSAVE_SKIP_WORKSPACE_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'extraFiles', 'installResources'] as const;
 /** Entity maps holding binary assets (not stored in snapshots). */
-export const AUTOSAVE_SKIP_ENTITY_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles'] as const;
+export const AUTOSAVE_SKIP_ENTITY_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'installResources'] as const;
 
 export interface AutosaveMeta {
   id: string;

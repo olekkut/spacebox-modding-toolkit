@@ -194,9 +194,11 @@ const EXPECTED_PRESETS_EXPORTS = ['STUDIO_PRESETS', 'createPresetProject'].sort(
 const EXPECTED_WORKSPACE_EXPORTS = [
   'MECHWORKS_UV_TILES',
   'buildWorkspaceAtlas',
+  'buildWorkspaceAtlasAsync',
   'buildWorkspaceFileEntries',
   'buildWorkspaceFiles',
   'buildWorkspaceZip',
+  'buildWorkspaceZipAsync',
   'createBlankWorkspace',
   'createMechWorksDemoWorkspace',
   'encodeWorkspaceAtlasPng',

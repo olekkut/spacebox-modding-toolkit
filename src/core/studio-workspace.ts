@@ -23,11 +23,13 @@ export {
   buildWorkspaceFileEntries,
   buildWorkspaceFiles,
   buildWorkspaceZip,
+  buildWorkspaceZipAsync,
   writeWorkspaceFilesToDirectory,
 } from "./workspace/workspace-export";
 
 export {
   buildWorkspaceAtlas,
+  buildWorkspaceAtlasAsync,
   createBlankWorkspace,
   createMechWorksDemoWorkspace,
   encodeWorkspaceAtlasPng,

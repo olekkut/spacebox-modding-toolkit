@@ -54,6 +54,8 @@ export interface StudioWorkspace {
   soundMappings?: Map<string, string[]> | Record<string, string[]>;
   blockTextures?: Map<string, Uint8Array>;
   emissionTextures?: Map<string, Uint8Array>;
+  /** Read-only install Resources/ assets (Audio, Player, Skins, UI/Effects/Items, Mobs, Editor/field-help.json); never exported in user mods. */
+  installResources?: Map<string, Uint8Array>;
   extraFiles?: Map<string, Uint8Array> | Record<string, Uint8Array>;
   rawFiles?: Map<string, Uint8Array> | Record<string, Uint8Array>;
 }
@@ -307,8 +309,47 @@ export function sanitizeWorkspaceSegment(raw: string, fallback: string): string 
 }
 
 export function isExternalResourcePath(raw: string): boolean {
-  const norm = raw.replace(/\\/g, '/').replace(/^\/+/, '');
-  return /^resources(\/|$)/i.test(norm);
+  const norm = String(raw ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+  // Mod-internal entity category folders (`Blocks/Resources/<id>/...`, `Items/Resources/<id>/...`) are part of the GameSet/Mod,
+  // unless someone nested an install subtree (`Editor/`, `Audio/`, `Sounds/`, `Models/`, `Textures/`, `Shaders/`, etc.) inside them.
+  if (
+    /^(?:blocks|items)\/resources(?:\/|$)/i.test(norm) &&
+    !/^(?:blocks|items)\/resources\/(?:editor|audio|sounds|models|textures|shaders|dashboard|fonts|(?:settings|default_input|theme)\.json)(?:\/|$)/i.test(norm)
+  ) {
+    return false;
+  }
+  return /(?:^|\/)resources(?:\/|$)/i.test(norm);
+}
+
+const REJECTED_RESOURCE_SUBPATH_RE = /^(?:shaders|dashboard|fonts)(?:\/|$)|^(?:settings\.json|default_input\.json|theme\.json)$/i;
+
+/**
+ * Normalizes an install `Resources/...` path into canonical casing, returning `null`
+ * for non-resource paths or engine-internal files (`Shaders/`, `Settings.json`, etc.).
+ */
+export function canonicalizeWorkspaceResourcePath(raw: string): string | null {
+  const norm = String(raw ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const m = norm.match(/(?:^|\/)resources\/(.+)$/i);
+  if (!m || !m[1]) return null;
+  const sub = m[1];
+  if (REJECTED_RESOURCE_SUBPATH_RE.test(sub)) return null;
+
+  let mSub: RegExpMatchArray | null;
+  if (/^editor\/field-help\.json$/i.test(sub)) return 'Resources/Editor/field-help.json';
+  if ((mSub = sub.match(/^editor\/(.+)$/i))) return `Resources/Editor/${mSub[1]}`;
+  if ((mSub = sub.match(/^audio\/(.+\.(?:ogg|wav|mp3))$/i))) return `Resources/Audio/${mSub[1]}`;
+  if ((mSub = sub.match(/^sounds\/(.+\.(?:ogg|wav|mp3))$/i))) return `Resources/Sounds/${mSub[1]}`;
+  if ((mSub = sub.match(/^models\/mobs\/(.+\.obj)$/i))) return `Resources/Models/Mobs/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/mobs\/(.+\.png)$/i))) return `Resources/Textures/Mobs/${mSub[1]}`;
+  if ((mSub = sub.match(/^models\/player\/(.+\.obj)$/i))) return `Resources/Models/Player/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/skins\/(.+\.(?:png|jpg|jpeg))$/i))) return `Resources/Textures/Skins/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/ui\/(.+\.png)$/i))) return `Resources/Textures/UI/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/effects\/(.+\.png)$/i))) return `Resources/Textures/Effects/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/items\/(.+\.png)$/i))) return `Resources/Textures/Items/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/blocks\/(.+\.png)$/i))) return `Resources/Textures/Blocks/${mSub[1]}`;
+  if ((mSub = sub.match(/^textures\/emissions\/(.+\.png)$/i))) return `Resources/Textures/Emissions/${mSub[1]}`;
+  if ((mSub = sub.match(/^models\/blocks\/(.+\.obj)$/i))) return `Resources/Models/Blocks/${mSub[1]}`;
+  return null;
 }
 
 
@@ -328,6 +369,7 @@ export interface PreparedWorkspaceImport {
   biomes: Map<string, BiomeConfig>;
   generatorSettings: GeneratorSettings | null;
   soundFiles: Map<string, Uint8Array>;
+  installResources: Map<string, Uint8Array>;
   extraFiles: Map<string, Uint8Array>;
   fieldHelp: FieldHelpDefinitions;
 }
@@ -365,15 +407,20 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
   const byRel: Record<string, Uint8Array> = {};
   for (const [k, v] of Object.entries(files)) {
     if (k.startsWith(rootPrefix)) {
-      byRel[k.slice(rootPrefix.length)] = v;
+      const rel = k.slice(rootPrefix.length);
+      if (isExternalResourcePath(rel)) {
+        const canonical = canonicalizeWorkspaceResourcePath(rel);
+        if (canonical) byRel[canonical] = v;
+      } else {
+        byRel[rel] = v;
+      }
       continue;
     }
     // If the user opened the Spacebox install root (containing both Mods/GameSets/Default and sibling Resources/),
-    // preserve sibling Resources/ mob models, mob textures, and Editor/field-help.json so real in-game models render.
-    const resMatch = k.match(/(?:^|\/)(Resources\/(?:Models\/Mobs|Textures\/Mobs|Editor)\/.+)$/i);
-    if (resMatch && resMatch[1]) {
-      const normalized = resMatch[1].replace(/^resources\//i, 'Resources/');
-      if (!byRel[normalized]) byRel[normalized] = v;
+    // preserve allowed sibling Resources/ runtime assets cleanly in canonical form.
+    const canonical = canonicalizeWorkspaceResourcePath(k);
+    if (canonical && !byRel[canonical]) {
+      byRel[canonical] = v;
     }
   }
 
@@ -391,15 +438,41 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
   const version = String(cfg.Version ?? '0.1.0');
   const extendsMod = String(cfg.Extends ?? 'default');
 
-  // Index block PNGs and Models/Blocks/*.obj (supporting both Extension and full GameSet folder structures)
+  // Index block PNGs, Models/Blocks/*.obj, and read-only installResources
   const pngByBase = new Map<string, Uint8Array>();
   const emByBase = new Map<string, Uint8Array>();
   const objByBase = new Map<string, string>();
+  const installResources = new Map<string, Uint8Array>();
+
   for (const [path, bytes] of Object.entries(byRel)) {
     const lower = path.toLowerCase();
+    if (isExternalResourcePath(path)) {
+      if (/^resources\/models\/blocks\/.+\.obj$/i.test(path)) {
+        const objStr = dec.decode(bytes);
+        const fileStem = path.slice(path.lastIndexOf('/') + 1).replace(/\.obj$/i, '');
+        objByBase.set(fileStem, objStr);
+        objByBase.set(path.slice('Resources/Models/Blocks/'.length).replace(/\.obj$/i, ''), objStr);
+        objByBase.set(path.replace(/\.obj$/i, ''), objStr);
+      } else if (/^resources\/textures\/blocks\/.+\.png$/i.test(path)) {
+        const base = path.slice(path.lastIndexOf('/') + 1).replace(/\.png$/i, '');
+        if (lower.includes('/emissions/')) {
+          emByBase.set(base, bytes);
+        } else {
+          pngByBase.set(base, bytes);
+        }
+      } else if (/^resources\/textures\/emissions\/.+\.png$/i.test(path)) {
+        const base = path.slice(path.lastIndexOf('/') + 1).replace(/\.png$/i, '');
+        emByBase.set(base, bytes);
+      } else {
+        installResources.set(path, bytes);
+      }
+      continue;
+    }
+
     if (
-      (path.startsWith('Models/Blocks/') || path.startsWith('Resources/Models/Blocks/') || path.startsWith('Models/')) &&
+      (path.startsWith('Models/Blocks/') || path.startsWith('Models/')) &&
       !lower.includes('/mobs/') &&
+      !lower.includes('/player/') &&
       /\.obj$/i.test(path)
     ) {
       const objStr = dec.decode(bytes);
@@ -407,16 +480,10 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
       objByBase.set(fileStem, objStr);
       if (path.startsWith('Models/Blocks/')) {
         objByBase.set(path.slice('Models/Blocks/'.length).replace(/\.obj$/i, ''), objStr);
-      } else if (path.startsWith('Resources/Models/Blocks/')) {
-        objByBase.set(path.slice('Resources/Models/Blocks/'.length).replace(/\.obj$/i, ''), objStr);
       }
       objByBase.set(path.replace(/\.obj$/i, ''), objStr);
     } else if (
-      (path.startsWith('Blocks/') ||
-        path.startsWith('Resources/Textures/Blocks/') ||
-        path.startsWith('Resources/Textures/Emissions/') ||
-        path.startsWith('Emissions/') ||
-        (path.startsWith('Resources/Textures/') && !lower.includes('/items/') && !lower.includes('/mobs/'))) &&
+      (path.startsWith('Blocks/') || path.startsWith('Emissions/')) &&
       /\.png$/i.test(path)
     ) {
       const base = path.slice(path.lastIndexOf('/') + 1).replace(/\.png$/i, '');
@@ -459,10 +526,10 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
     }
   }
 
-  // Deserialization: Sounds (Sounds/**/*.{ogg,wav,mp3} or Resources/Sounds/**/*.{ogg,wav,mp3})
+  // Deserialization: Mod-local Sounds (Sounds/**/*.{ogg,wav,mp3} only; Resources/Audio/** stays in installResources)
   const soundFiles = new Map<string, Uint8Array>();
   for (const [path, bytes] of Object.entries(byRel)) {
-    if ((path.startsWith('Sounds/') || /^resources\/sounds\//i.test(path)) && /\.(ogg|wav|mp3)$/i.test(path)) {
+    if (!isExternalResourcePath(path) && path.startsWith('Sounds/') && /\.(ogg|wav|mp3)$/i.test(path)) {
       soundFiles.set(path, bytes);
     }
   }
@@ -497,7 +564,7 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
 
   return {
     byRel, cfg, modId, modName, description, author, version, extendsMod,
-    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, extraFiles, fieldHelp,
+    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, installResources, extraFiles, fieldHelp,
   };
 }
 

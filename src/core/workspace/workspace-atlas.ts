@@ -1,12 +1,15 @@
 // Workspace starter templates, mod pack texture atlas compiler, summary validator, and GameSet block registration.
 // Zero DOM / Three.js imports.
-import { encode } from "fast-png";
+import { decode, encode } from "fast-png";
+import { chunkedLoop, type ProgressReporter } from "../async-progress";
+import type { AtlasTarget } from "../atlases";
 import type { GameSet } from "../gameset";
 import { MECHWORKS_FOLDER_NAME, MECHWORKS_MOD_ID, MECH_SPECS, type MechBlockSpec } from "../mechworks";
 import { buildBlockTexturesRgba, mechworksIconPng } from "../mechworks-tex";
 import {
   createPresetProject,
   createStudioTexture,
+  decodePngToRgba,
   flattenTextureSlots,
   layerHasPixels,
   parseObjToStudioMesh,
@@ -89,6 +92,7 @@ export function createMechWorksDemoWorkspace(): StudioWorkspace {
     extendsMod: 'default',
     iconPng: mechworksIconPng(),
     projects: MECH_SPECS.map(mechSpecToProject),
+    installResources: new Map(),
   };
 }
 
@@ -161,6 +165,201 @@ export function buildWorkspaceAtlas(
   return { width, height, cellSize, cols, rows, rgba, tiles };
 }
 
+interface RawAtlasTileCandidate {
+  blockIndex: number;
+  blockId: string;
+  name: string;
+  texKey: string;
+  layer: TextureLayer;
+  srcW: number;
+  srcH: number;
+  src: Uint8Array;
+}
+
+function decodeBankPngEntry(bytes: Uint8Array): { w: number; h: number; rgba: Uint8Array } | null {
+  if (!bytes || bytes.byteLength === 0) return null;
+  try {
+    const info = decode(bytes);
+    const w = Math.max(1, info.width);
+    const h = Math.max(1, info.height);
+    return { w, h, rgba: decodePngToRgba(bytes, w, h) };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildWorkspaceAtlasAsync(
+  ws: StudioWorkspace,
+  target: TextureLayer | 'all' | AtlasTarget = 'all',
+  opts?: {
+    chunkSize?: number;
+    reporter?: ProgressReporter;
+    scheduler?: (cb: () => void) => void;
+  },
+): Promise<WorkspaceAtlas> {
+  const candidates: RawAtlasTileCandidate[] = [];
+  let alignedMode = false;
+
+  if (target === 'all' || target === 'on' || target === 'off' || target === 'em') {
+    alignedMode = target !== 'all';
+    for (let i = 0; i < ws.projects.length; i++) {
+      const proj = flattenTextureSlots(ws.projects[i]!);
+      const baseTex = proj.meta.texName || `${proj.meta.blockId}Tex`;
+      const offTex = baseTex.endsWith('_off') ? baseTex : proj.meta.isPatch ? `${baseTex}_off` : `${baseTex}Off`;
+      if (target === 'all' || target === 'on') {
+        candidates.push({
+          blockIndex: i,
+          blockId: proj.meta.blockId,
+          name: proj.meta.name,
+          texKey: baseTex,
+          layer: 'on',
+          srcW: proj.texture.width,
+          srcH: proj.texture.height,
+          src: proj.texture.on,
+        });
+      }
+      if ((target === 'all' || target === 'off') && layerHasPixels(proj.texture, 'off')) {
+        candidates.push({
+          blockIndex: i,
+          blockId: proj.meta.blockId,
+          name: proj.meta.name,
+          texKey: offTex,
+          layer: 'off',
+          srcW: proj.texture.width,
+          srcH: proj.texture.height,
+          src: proj.texture.off,
+        });
+      }
+      if ((target === 'all' || target === 'em') && layerHasPixels(proj.texture, 'em')) {
+        candidates.push({
+          blockIndex: i,
+          blockId: proj.meta.blockId,
+          name: proj.meta.name,
+          texKey: `${baseTex}_em`,
+          layer: 'em',
+          srcW: proj.texture.width,
+          srcH: proj.texture.height,
+          src: proj.texture.em,
+        });
+      }
+    }
+  } else if (target === 'Blocks' || target === 'Blocks emission') {
+    const isEm = target === 'Blocks emission';
+    const seen = new Set<string>();
+    for (let i = 0; i < ws.projects.length; i++) {
+      const proj = flattenTextureSlots(ws.projects[i]!);
+      const key = isEm ? `${proj.meta.blockId}_emission` : proj.meta.blockId;
+      seen.add(key);
+      candidates.push({
+        blockIndex: i,
+        blockId: proj.meta.blockId,
+        name: proj.meta.name,
+        texKey: key,
+        layer: isEm ? 'em' : 'on',
+        srcW: proj.texture.width,
+        srcH: proj.texture.height,
+        src: isEm ? proj.texture.em : proj.texture.on,
+      });
+    }
+    const bank = isEm ? ws.emissionTextures : ws.blockTextures;
+    if (bank) {
+      for (const [texKey, bytes] of bank.entries()) {
+        if (seen.has(texKey)) continue;
+        const decoded = decodeBankPngEntry(bytes);
+        if (!decoded) continue;
+        seen.add(texKey);
+        candidates.push({
+          blockIndex: candidates.length,
+          blockId: texKey,
+          name: texKey,
+          texKey,
+          layer: isEm ? 'em' : 'on',
+          srcW: decoded.w,
+          srcH: decoded.h,
+          src: decoded.rgba,
+        });
+      }
+    }
+  } else {
+    const isEm = target === 'Items emission';
+    const sprites = ws.itemSprites instanceof Map
+      ? Array.from(ws.itemSprites.entries())
+      : ws.itemSprites
+      ? Object.entries(ws.itemSprites)
+      : [];
+    for (const [itemId, bytes] of sprites) {
+      const decoded = decodeBankPngEntry(bytes);
+      if (!decoded) continue;
+      const texKey = isEm ? `${itemId}_emission` : itemId;
+      candidates.push({
+        blockIndex: candidates.length,
+        blockId: itemId,
+        name: itemId,
+        texKey,
+        layer: isEm ? 'em' : 'on',
+        srcW: decoded.w,
+        srcH: decoded.h,
+        src: decoded.rgba,
+      });
+    }
+  }
+
+  let cellSize = 64;
+  for (const c of candidates) {
+    if (c.srcW > cellSize) cellSize = c.srcW;
+  }
+  const count = Math.max(1, alignedMode ? ws.projects.length : candidates.length);
+  const cols = Math.max(1, Math.min(8, Math.ceil(Math.sqrt(count))));
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const width = cols * cellSize;
+  const height = rows * cellSize;
+  const rgba = new Uint8Array(width * height * 4);
+  const tiles: AtlasTileEntry[] = [];
+
+  await chunkedLoop(
+    candidates,
+    opts?.chunkSize ?? 8,
+    (it, idx) => {
+      const slot = alignedMode ? it.blockIndex : idx;
+      const gx = (slot % cols) * cellSize;
+      const gy = Math.floor(slot / cols) * cellSize;
+      const { srcW, srcH, src } = it;
+
+      for (let dy = 0; dy < cellSize; dy++) {
+        const sy = Math.min(srcH - 1, Math.floor((dy * srcH) / cellSize));
+        for (let dx = 0; dx < cellSize; dx++) {
+          const sx = Math.min(srcW - 1, Math.floor((dx * srcW) / cellSize));
+          const si = (sy * srcW + sx) * 4;
+          const di = ((gy + dy) * width + (gx + dx)) * 4;
+          rgba[di] = src[si]!;
+          rgba[di + 1] = src[si + 1]!;
+          rgba[di + 2] = src[si + 2]!;
+          rgba[di + 3] = src[si + 3]!;
+        }
+      }
+
+      tiles.push({
+        blockIndex: it.blockIndex,
+        blockId: it.blockId,
+        name: it.name,
+        texKey: it.texKey,
+        layer: it.layer,
+        srcSize: srcW,
+        x: gx,
+        y: gy,
+        cellSize,
+      });
+    },
+    {
+      reporter: opts?.reporter,
+      labelPrefix: `Compiling atlas (${target})`,
+      scheduler: opts?.scheduler,
+    },
+  );
+
+  return { width, height, cellSize, cols, rows, rgba, tiles };
+}
+
 export function encodeWorkspaceAtlasPng(atlas: WorkspaceAtlas): Uint8Array {
   return encode({ width: atlas.width, height: atlas.height, data: atlas.rgba, channels: 4, depth: 8 });
 }
@@ -196,6 +395,7 @@ export function createBlankWorkspace(
     config,
     iconPng: renderStudioModIcon(starter.texture),
     projects: [starter],
+    installResources: new Map(),
   };
 }
 

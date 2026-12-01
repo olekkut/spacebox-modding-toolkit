@@ -160,6 +160,22 @@ export function wikiPageUrl(title: string, baseUrl = SPACEBOX_WIKI_BASE): string
   return `${baseUrl.replace(/\/+$/, '')}/${encodeURIComponent(slug).replace(/%3A/g, ':')}`;
 }
 
+/** Permits only valid absolute http: or https: URLs; blocks javascript:, data:, vbscript:, control chars, etc. */
+export function sanitizeExternalHttpUrl(rawUrl: string | undefined | null): string | null {
+  if (rawUrl === null || rawUrl === undefined) return null;
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    /* invalid URL */
+  }
+  return null;
+}
+
 /**
  * Produces the canonical Spacebox Miraheze Wiki image filename
  * (e.g. "Iron Ore" -> "Iron_ore.png", "Heavy Rock" -> "Heavy_rock.png").
