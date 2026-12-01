@@ -17,8 +17,29 @@ import {
   getAllWikiPresets,
   type WikiAddonPrefs,
 } from '../../core/wiki-prefs';
+import {
+  buildDefaultPluginSettings,
+  cloneSettingValue,
+  globalPluginRegistry,
+  type PluginRecordState,
+  type PluginRegistry,
+  type PluginScope,
+  type PluginSettingField,
+} from '../../core/plugins';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  ensureBuiltinPluginsRegistered,
+  pluginStateToWikiPrefs,
+  wikiPrefsToPluginDraft,
+} from '../plugins';
 
 export type PrefsPage = 'general' | 'appearance' | 'layout' | 'graphics' | 'addons' | 'shortcuts';
+
+export interface PluginDraftEntry {
+  enabled: boolean;
+  scope: PluginScope;
+  settings: Record<string, unknown>;
+}
 
 export interface PrefsValues {
   ribbon: RibbonPrefs;
@@ -31,6 +52,7 @@ export interface PrefsValues {
   sync: boolean;
   studioKeymap?: StudioKeymapPreset;
   wikiAddon?: WikiAddonPrefs;
+  pluginDrafts?: Record<string, PluginDraftEntry>;
 }
 
 export interface PrefsCallbacks {
@@ -38,6 +60,7 @@ export interface PrefsCallbacks {
   apply: (v: PrefsValues) => void;
   shortcuts: () => Array<[string, string]>;
   onResetLayout: () => void;
+  registry?: PluginRegistry;
 }
 
 const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string }> = [
@@ -61,6 +84,21 @@ const PAGE_DEFAULTS: Record<PrefsPage, (v: PrefsValues) => void> = {
   shortcuts: () => { /* read-only */ },
 };
 
+const clonePluginDrafts = (
+  src?: Record<string, PluginDraftEntry>,
+): Record<string, PluginDraftEntry> => {
+  const out: Record<string, PluginDraftEntry> = {};
+  if (!src) return out;
+  for (const [id, entry] of Object.entries(src)) {
+    out[id] = {
+      enabled: entry.enabled,
+      scope: entry.scope,
+      settings: cloneSettingValue(entry.settings ?? {}),
+    };
+  }
+  return out;
+};
+
 const clone = (v: PrefsValues): PrefsValues => ({
   ...v,
   ribbon: { ...v.ribbon, hiddenGroups: v.ribbon.hiddenGroups.slice(), hiddenButtons: v.ribbon.hiddenButtons.slice(), hiddenTabs: (v.ribbon.hiddenTabs ?? []).slice() },
@@ -69,6 +107,7 @@ const clone = (v: PrefsValues): PrefsValues => ({
   startupScreen: v.startupScreen ?? (v.showStart ? 'hub' : 'off'),
   studioKeymap: v.studioKeymap ?? 'default',
   wikiAddon: cloneWikiAddonPrefs(v.wikiAddon ?? DEFAULT_WIKI_ADDON_PREFS),
+  pluginDrafts: clonePluginDrafts(v.pluginDrafts),
 });
 
 /** Regular polygon outline: how round a cylinder with `n` segments looks. */
@@ -98,6 +137,8 @@ export class PreferencesDialog {
   private page: PrefsPage = 'general';
   private draft: PrefsValues;
   private query = '';
+  private registry: PluginRegistry;
+  private pluginsTouched = false;
   private keyHandler = (e: KeyboardEvent) => {
     if (!this.isOpen) return;
     if (e.key === 'Escape') { e.preventDefault(); this.close(); }
@@ -105,7 +146,8 @@ export class PreferencesDialog {
   };
 
   constructor(private root: HTMLElement, private cb: PrefsCallbacks) {
-    this.draft = clone(cb.get());
+    this.registry = cb.registry ?? ensureBuiltinPluginsRegistered(globalPluginRegistry);
+    this.draft = this.hydrateDraft(cb.get());
     this.root.classList.add('prefs-overlay');
     this.root.hidden = true;
     this.root.addEventListener('click', (e) => this.onClick(e));
@@ -119,9 +161,42 @@ export class PreferencesDialog {
       }
       const field = t.dataset?.pfWpField;
       if (field) {
+        this.pluginsTouched = true;
         this.updateCustomWikiPresetField(field, t.value);
+        return;
+      }
+      const pluginId = t.dataset?.pfPluginSetting;
+      const settingKey = t.dataset?.pfSettingKey;
+      const settingType = t.dataset?.pfSettingType;
+      if (pluginId && settingKey && (settingType === 'string' || settingType === 'number')) {
+        this.pluginsTouched = true;
+        this.updatePluginSettingValue(pluginId, settingKey, settingType, t.value);
       }
     });
+  }
+
+  private hydrateDraft(raw: PrefsValues): PrefsValues {
+    const next = clone(raw);
+    const drafts = clonePluginDrafts(raw.pluginDrafts);
+    for (const p of this.registry.listPlugins()) {
+      const id = p.manifest.id;
+      if (id === MEDIAWIKI_PLUGIN_ID) {
+        const wa =
+          raw.wikiAddon !== undefined
+            ? cloneWikiAddonPrefs(raw.wikiAddon)
+            : pluginStateToWikiPrefs(p);
+        next.wikiAddon = wa;
+        drafts[id] = wikiPrefsToPluginDraft(wa);
+      } else if (!drafts[id]) {
+        drafts[id] = {
+          enabled: p.enabled,
+          scope: p.scope,
+          settings: cloneSettingValue(p.settings),
+        };
+      }
+    }
+    next.pluginDrafts = drafts;
+    return next;
   }
 
   get isOpen(): boolean { return !this.root.hidden; }
@@ -130,7 +205,8 @@ export class PreferencesDialog {
 
   open(page: PrefsPage = 'general'): void {
     this.page = page;
-    this.draft = clone(this.cb.get());
+    this.pluginsTouched = false;
+    this.draft = this.hydrateDraft(this.cb.get());
     this.query = '';
     this.root.hidden = false;
     if (typeof window !== 'undefined') {
@@ -141,6 +217,7 @@ export class PreferencesDialog {
   }
 
   close(): void {
+    this.pluginsTouched = false;
     this.root.hidden = true;
     if (typeof window !== 'undefined') window.removeEventListener('keydown', this.keyHandler);
   }
@@ -149,7 +226,24 @@ export class PreferencesDialog {
     this.close();
   }
 
-  apply(): void { this.cb.apply(clone(this.draft)); }
+  apply(): void {
+    if (this.draft.wikiAddon) {
+      if (!this.draft.pluginDrafts) this.draft.pluginDrafts = {};
+      this.draft.pluginDrafts[MEDIAWIKI_PLUGIN_ID] = wikiPrefsToPluginDraft(this.draft.wikiAddon);
+    }
+    if (this.pluginsTouched && this.draft.pluginDrafts) {
+      for (const [pluginId, entry] of Object.entries(this.draft.pluginDrafts)) {
+        if (!this.registry.getState(pluginId)) continue;
+        this.registry.applyDraftState(pluginId, {
+          enabled: entry.enabled,
+          scope: entry.scope,
+          settings: cloneSettingValue(entry.settings),
+        });
+      }
+      this.pluginsTouched = false;
+    }
+    this.cb.apply(clone(this.draft));
+  }
 
   private render(): void {
     let lastSection = '';
@@ -282,107 +376,26 @@ export class PreferencesDialog {
         html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">UI scale</span><select data-pf-scale="1">${[80, 90, 100, 110, 125, 140, 160].map((v) => `<option value="${v}"${v === scale ? ' selected' : ''}>${v}%</option>`).join('')}</select></div>`,
       });
     } else if (pg === 'addons') {
-      const wa = d.wikiAddon ?? cloneWikiAddonPrefs(DEFAULT_WIKI_ADDON_PREFS);
-      const presets = getAllWikiPresets(wa);
-      const active = getActiveWikiPreset(wa);
-      const isCustom = !active.builtIn;
-      const dis = isCustom ? '' : ' disabled';
-
-      out.push({ k: 'addons core plugins built-in extensions', html: '<div class="pf-sec">Core Plugins (Built-in Add-ons)</div>' });
-
-      const scopeSeg = this.seg('wikiAddon.scope', 'Active scope', wa.scope, [
-        ['all', 'All'],
-        ['gamesets', 'GameSets Only'],
-        ['mods', 'Mods Only'],
-      ]).html;
-
-      const sizeSeg = this.seg('wikiAddon.imageSize', 'Export image size', String(wa.imageSize), [
-        ['256', '256 x 256'],
-        ['512', '512 x 512'],
-        ['600', '600 x 600'],
-        ['1024', '1,024 x 1,024'],
-      ]).html;
-
-      const presetOpts = presets
-        .map((p) => `<option value="${escapeHtml(p.id)}"${p.id === active.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.builtIn ? ' (Built-in)' : ' (Custom)'}</option>`)
-        .join('');
-
-      const presetEditorHtml = `
-        <div class="pf-addon-subsec">Wiki Parser Preset</div>
-        <div class="pf-row pf-seg-row">
-          <span class="pf-lbl">Active preset</span>
-          <div style="display:flex;gap:6px;align-items:center;flex:1;flex-wrap:wrap;">
-            <select data-pf-wiki-preset="1" style="flex:1;min-width:210px;">${presetOpts}</select>
-            <button type="button" data-pf="wiki-preset-new">+ New / Clone Preset</button>
-            ${isCustom ? '<button type="button" data-pf="wiki-preset-del" title="Delete this custom preset">Delete</button>' : ''}
-          </div>
-        </div>
-        ${
-          !isCustom
-            ? '<div class="pf-row pf-hint">Built-in preset is read-only. Click "+ New / Clone Preset" to create and customize your own wiki parser rules.</div>'
-            : '<div class="pf-row pf-hint">Editing custom preset. Changes are saved when you click Apply or OK.</div>'
-        }
-        <div class="pf-wp-grid">
-          <label><span>Preset name</span><input type="text" data-pf-wp-field="name" value="${escapeHtml(active.name)}"${dis} /></label>
-          <label><span>Wiki base URL</span><input type="text" data-pf-wp-field="baseUrl" value="${escapeHtml(active.baseUrl)}"${dis} /></label>
-          <label><span>Image syntax</span>
-            <select data-pf-wp-field="imageSyntax"${dis}>
-              <option value="plain"${active.imageSyntax === 'plain' ? ' selected' : ''}>Plain filename (Dense_ice.png)</option>
-              <option value="file-thumb"${active.imageSyntax === 'file-thumb' ? ' selected' : ''}>Wiki file tag ([[File:Dense_ice.png|thumb]])</option>
-            </select>
-          </label>
-          <label><span>Block template</span><input type="text" data-pf-wp-field="blockTemplate" value="${escapeHtml(active.blockTemplate)}"${dis} /></label>
-          <label><span>Item template</span><input type="text" data-pf-wp-field="itemTemplate" value="${escapeHtml(active.itemTemplate)}"${dis} /></label>
-          <label><span>Mob template</span><input type="text" data-pf-wp-field="mobTemplate" value="${escapeHtml(active.mobTemplate)}"${dis} /></label>
-          <label><span>Block category</span><input type="text" data-pf-wp-field="blockCategory" value="${escapeHtml(active.blockCategory)}"${dis} /></label>
-          <label><span>Item category</span><input type="text" data-pf-wp-field="itemCategory" value="${escapeHtml(active.itemCategory)}"${dis} /></label>
-          <label><span>Mob category</span><input type="text" data-pf-wp-field="mobCategory" value="${escapeHtml(active.mobCategory)}"${dis} /></label>
-        </div>
-        <div class="pf-wp-checks">
-          <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeSpecs"${active.includeSpecs ? ' checked' : ''}${dis} />Specifications</label>
-          <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeObtaining"${active.includeObtaining ? ' checked' : ''}${dis} />Obtaining</label>
-          <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeUsage"${active.includeUsage ? ' checked' : ''}${dis} />Usage</label>
-          <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeMobDrops"${active.includeMobDrops ? ' checked' : ''}${dis} />Mob Drops &amp; Loot</label>
-          <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeRecipeInInfobox"${active.includeRecipeInInfobox ? ' checked' : ''}${dis} />Recipe in Infobox</label>
-        </div>
-      `;
-
-      const addonCardHtml = `
-        <div class="pf-addon-card${wa.enabled ? ' on' : ''}">
-          <div class="pf-addon-head">
-            <label class="pf-addon-toggle">
-              <input type="checkbox" data-pf-check="wikiAddon.enabled"${wa.enabled ? ' checked' : ''} />
-              <b>MediaWiki Exporter</b>
-            </label>
-            <span class="pf-addon-pill">Core Plugin</span>
-            <span class="pf-addon-state ${wa.enabled ? 'on' : 'off'}">${wa.enabled ? 'Enabled' : 'Disabled'}</span>
-          </div>
-          <div class="pf-addon-desc">Generate MediaWiki articles, Infobox templates, 600px 3D PNG renders, and Special:Import XML bundles for Blocks, Items, and Mobs.</div>
-          <div class="pf-addon-meta">
-            <span><b>Type</b> Core Built-in</span>
-            <span><b>Target</b> ${escapeHtml(active.baseUrl)}</span>
-            <span><b>Preset</b> ${escapeHtml(active.name)}</span>
-          </div>
-          ${
-            wa.enabled
-              ? `<div class="pf-addon-body">
-                  <div class="pf-addon-subsec">Integration &amp; Scope</div>
-                  ${this.check('wikiAddon.showListLinks', 'Show Spacebox Wiki links (↗) next to entries in Blocks, Items & Mobs lists', wa.showListLinks).html}
-                  ${scopeSeg}
-                  <div class="pf-row pf-hint">GameSets Only: active for base GameSets (Extends = empty). Mods Only: active only for extension mods.</div>
-                  ${sizeSeg}
-                  <div class="pf-row pf-hint">3D Blocks &amp; Mobs render at this PNG resolution. Pixel-art Items upscale using exact integer multipliers (nearest-neighbor, zero blur).</div>
-                  ${presetEditorHtml}
-                </div>`
-              : ''
-          }
-        </div>
-      `;
-
       out.push({
-        k: 'mediawiki wiki exporter plugin addon links list gamesets mods scope preset parser template infobox category image file thumb',
-        html: addonCardHtml,
+        k: 'addons core plugins built-in extensions registry',
+        html: '<div class="pf-sec">Core Plugins (Built-in &amp; Extensions)</div>',
       });
+
+      const plugins = this.registry.listPlugins();
+      if (plugins.length === 0) {
+        out.push({
+          k: 'empty no plugins registered',
+          html: '<div class="pf-empty">No plugins are currently registered.</div>',
+        });
+      }
+
+      for (const pluginRec of plugins) {
+        if (pluginRec.manifest.id === MEDIAWIKI_PLUGIN_ID) {
+          out.push(this.renderMediaWikiPluginRow(pluginRec));
+        } else {
+          out.push(this.renderGenericPluginRow(pluginRec));
+        }
+      }
     } else {
       out.push({
         k: `shortcuts keyboard ${this.cb.shortcuts().map((s) => s.join(' ')).join(' ')}`,
@@ -390,6 +403,274 @@ export class PreferencesDialog {
       });
     }
     return out;
+  }
+
+  private renderMediaWikiPluginRow(pluginRec: PluginRecordState): { k: string; html: string } {
+    const wa = this.draft.wikiAddon ?? cloneWikiAddonPrefs(DEFAULT_WIKI_ADDON_PREFS);
+    const presets = getAllWikiPresets(wa);
+    const active = getActiveWikiPreset(wa);
+    const isCustom = !active.builtIn;
+    const dis = isCustom ? '' : ' disabled';
+
+    const scopeSeg = this.seg('wikiAddon.scope', 'Active scope', wa.scope, [
+      ['all', 'All'],
+      ['gamesets', 'GameSets Only'],
+      ['mods', 'Mods Only'],
+    ]).html;
+
+    const sizeSeg = this.seg('wikiAddon.imageSize', 'Export image size', String(wa.imageSize), [
+      ['256', '256 x 256'],
+      ['512', '512 x 512'],
+      ['600', '600 x 600'],
+      ['1024', '1,024 x 1,024'],
+    ]).html;
+
+    const presetOpts = presets
+      .map(
+        (p) =>
+          `<option value="${escapeHtml(p.id)}"${p.id === active.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.builtIn ? ' (Built-in)' : ' (Custom)'}</option>`,
+      )
+      .join('');
+
+    const presetEditorHtml = `
+      <div class="pf-addon-subsec">Wiki Parser Preset</div>
+      <div class="pf-row pf-seg-row">
+        <span class="pf-lbl">Active preset</span>
+        <div style="display:flex;gap:6px;align-items:center;flex:1;flex-wrap:wrap;">
+          <select data-pf-wiki-preset="1" style="flex:1;min-width:210px;">${presetOpts}</select>
+          <button type="button" data-pf="wiki-preset-new">+ New / Clone Preset</button>
+          ${isCustom ? '<button type="button" data-pf="wiki-preset-del" title="Delete this custom preset">Delete</button>' : ''}
+        </div>
+      </div>
+      ${
+        !isCustom
+          ? '<div class="pf-row pf-hint">Built-in preset is read-only. Click "+ New / Clone Preset" to create and customize your own wiki parser rules.</div>'
+          : '<div class="pf-row pf-hint">Editing custom preset. Changes are saved when you click Apply or OK.</div>'
+      }
+      <div class="pf-wp-grid">
+        <label><span>Preset name</span><input type="text" data-pf-wp-field="name" value="${escapeHtml(active.name)}"${dis} /></label>
+        <label><span>Wiki base URL</span><input type="text" data-pf-wp-field="baseUrl" value="${escapeHtml(active.baseUrl)}"${dis} /></label>
+        <label><span>Image syntax</span>
+          <select data-pf-wp-field="imageSyntax"${dis}>
+            <option value="plain"${active.imageSyntax === 'plain' ? ' selected' : ''}>Plain filename (Dense_ice.png)</option>
+            <option value="file-thumb"${active.imageSyntax === 'file-thumb' ? ' selected' : ''}>Wiki file tag ([[File:Dense_ice.png|thumb]])</option>
+          </select>
+        </label>
+        <label><span>Block template</span><input type="text" data-pf-wp-field="blockTemplate" value="${escapeHtml(active.blockTemplate)}"${dis} /></label>
+        <label><span>Item template</span><input type="text" data-pf-wp-field="itemTemplate" value="${escapeHtml(active.itemTemplate)}"${dis} /></label>
+        <label><span>Mob template</span><input type="text" data-pf-wp-field="mobTemplate" value="${escapeHtml(active.mobTemplate)}"${dis} /></label>
+        <label><span>Block category</span><input type="text" data-pf-wp-field="blockCategory" value="${escapeHtml(active.blockCategory)}"${dis} /></label>
+        <label><span>Item category</span><input type="text" data-pf-wp-field="itemCategory" value="${escapeHtml(active.itemCategory)}"${dis} /></label>
+        <label><span>Mob category</span><input type="text" data-pf-wp-field="mobCategory" value="${escapeHtml(active.mobCategory)}"${dis} /></label>
+      </div>
+      <div class="pf-wp-checks">
+        <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeSpecs"${active.includeSpecs ? ' checked' : ''}${dis} />Specifications</label>
+        <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeObtaining"${active.includeObtaining ? ' checked' : ''}${dis} />Obtaining</label>
+        <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeUsage"${active.includeUsage ? ' checked' : ''}${dis} />Usage</label>
+        <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeMobDrops"${active.includeMobDrops ? ' checked' : ''}${dis} />Mob Drops &amp; Loot</label>
+        <label class="pf-chip-check"><input type="checkbox" data-pf-wp-check="includeRecipeInInfobox"${active.includeRecipeInInfobox ? ' checked' : ''}${dis} />Recipe in Infobox</label>
+      </div>
+    `;
+
+    const addonCardHtml = `
+      <div class="pf-addon-card${wa.enabled ? ' on' : ''}" data-plugin-card="${escapeHtml(pluginRec.manifest.id)}">
+        <div class="pf-addon-head">
+          <label class="pf-addon-toggle">
+            <input type="checkbox" data-pf-check="wikiAddon.enabled" data-pf-plugin-enable="${escapeHtml(pluginRec.manifest.id)}"${wa.enabled ? ' checked' : ''} />
+            <b>${escapeHtml(pluginRec.manifest.name)}</b>
+          </label>
+          <span class="pf-addon-pill">Core Plugin · v${escapeHtml(pluginRec.manifest.version)}</span>
+          <span class="pf-addon-state ${wa.enabled ? 'on' : 'off'}">${wa.enabled ? 'Enabled' : 'Disabled'}</span>
+        </div>
+        <div class="pf-addon-desc">${escapeHtml(pluginRec.manifest.description)}</div>
+        ${pluginRec.error ? `<div class="pf-row pf-hint" style="color:var(--bad);">Plugin error: ${escapeHtml(pluginRec.error)}</div>` : ''}
+        <div class="pf-addon-meta">
+          <span><b>Type</b> Core Built-in (${escapeHtml(pluginRec.manifest.category)})</span>
+          ${pluginRec.manifest.author ? `<span><b>Author</b> ${escapeHtml(pluginRec.manifest.author)}</span>` : ''}
+          <span><b>Target</b> ${escapeHtml(active.baseUrl)}</span>
+          <span><b>Preset</b> ${escapeHtml(active.name)}</span>
+        </div>
+        ${
+          wa.enabled
+            ? `<div class="pf-addon-body">
+                <div class="pf-addon-subsec">Integration &amp; Scope</div>
+                ${this.check('wikiAddon.showListLinks', 'Show Spacebox Wiki links (↗) next to entries in Blocks, Items & Mobs lists', wa.showListLinks).html}
+                ${scopeSeg}
+                <div class="pf-row pf-hint">GameSets Only: active for base GameSets (Extends = empty). Mods Only: active only for extension mods.</div>
+                ${sizeSeg}
+                <div class="pf-row pf-hint">3D Blocks &amp; Mobs render at this PNG resolution. Pixel-art Items upscale using exact integer multipliers (nearest-neighbor, zero blur).</div>
+                ${presetEditorHtml}
+              </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    return {
+      k: `mediawiki wiki exporter plugin addon links list gamesets mods scope preset parser template infobox category image file thumb ${pluginRec.manifest.id}`,
+      html: addonCardHtml,
+    };
+  }
+
+  private ensurePluginDraft(pluginRec: PluginRecordState): PluginDraftEntry {
+    if (!this.draft.pluginDrafts) this.draft.pluginDrafts = {};
+    const id = pluginRec.manifest.id;
+    let pd = this.draft.pluginDrafts[id];
+    if (!pd) {
+      pd = {
+        enabled: pluginRec.enabled,
+        scope: pluginRec.scope,
+        settings: cloneSettingValue(pluginRec.settings),
+      };
+      this.draft.pluginDrafts[id] = pd;
+    }
+    return pd;
+  }
+
+  private renderPluginSettingField(pluginId: string, field: PluginSettingField, value: unknown): string {
+    const pid = escapeHtml(pluginId);
+    const key = escapeHtml(field.key);
+    const label = escapeHtml(field.label);
+    const desc = field.description ? `<small>${escapeHtml(field.description)}</small>` : '';
+
+    switch (field.type) {
+      case 'boolean':
+        return `<label class="pf-row pf-check"><input type="checkbox" data-pf-plugin-setting="${pid}" data-pf-setting-key="${key}" data-pf-setting-type="boolean"${Boolean(value) ? ' checked' : ''} /><span>${label}</span>${desc}</label>`;
+      case 'number':
+        return `<div class="pf-row pf-seg-row"><span class="pf-lbl">${label}</span><input type="number"${field.min !== undefined ? ` min="${field.min}"` : ''}${field.max !== undefined ? ` max="${field.max}"` : ''} data-pf-plugin-setting="${pid}" data-pf-setting-key="${key}" data-pf-setting-type="number" value="${escapeHtml(String(value ?? field.defaultValue ?? 0))}" /></div>${field.description ? `<div class="pf-row pf-hint">${escapeHtml(field.description)}</div>` : ''}`;
+      case 'select': {
+        const cur = String(value ?? field.defaultValue ?? '');
+        const optsHtml = (field.options ?? [])
+          .map(
+            (o) =>
+              `<option value="${escapeHtml(o.value)}"${o.value === cur ? ' selected' : ''}>${escapeHtml(o.label)}</option>`,
+          )
+          .join('');
+        return `<div class="pf-row pf-seg-row"><span class="pf-lbl">${label}</span><select data-pf-plugin-setting="${pid}" data-pf-setting-key="${key}" data-pf-setting-type="select">${optsHtml}</select></div>${field.description ? `<div class="pf-row pf-hint">${escapeHtml(field.description)}</div>` : ''}`;
+      }
+      case 'string':
+      default:
+        return `<div class="pf-row pf-seg-row"><span class="pf-lbl">${label}</span><input type="text" data-pf-plugin-setting="${pid}" data-pf-setting-key="${key}" data-pf-setting-type="string" value="${escapeHtml(String(value ?? field.defaultValue ?? ''))}" /></div>${field.description ? `<div class="pf-row pf-hint">${escapeHtml(field.description)}</div>` : ''}`;
+    }
+  }
+
+  private renderGenericPluginRow(pluginRec: PluginRecordState): { k: string; html: string } {
+    const pd = this.ensurePluginDraft(pluginRec);
+    const m = pluginRec.manifest;
+    const pid = escapeHtml(m.id);
+    const scopeOpts: Array<[PluginScope, string]> = [
+      ['all', 'All'],
+      ['gamesets', 'GameSets Only'],
+      ['mods', 'Mods Only'],
+    ];
+    const scopeSegHtml = `<div class="pf-row pf-seg-row"><span class="pf-lbl">Active scope</span><div class="pf-seg">${scopeOpts
+      .map(
+        ([v, l]) =>
+          `<button type="button" data-pf-plugin-scope="${pid}" data-v="${v}" class="${v === pd.scope ? 'on' : ''}">${l}</button>`,
+      )
+      .join('')}</div></div>`;
+
+    const schemaFields = m.settingsSchema ?? [];
+    const settingsHtml = schemaFields
+      .map((field) =>
+        this.renderPluginSettingField(
+          m.id,
+          field,
+          field.key in pd.settings ? pd.settings[field.key] : field.defaultValue,
+        ),
+      )
+      .join('');
+
+    const caps = Object.entries(m.capabilities)
+      .filter(([, on]) => Boolean(on))
+      .map(([k]) => escapeHtml(k))
+      .join(', ');
+
+    const html = `
+      <div class="pf-addon-card${pd.enabled ? ' on' : ''}" data-plugin-card="${pid}">
+        <div class="pf-addon-head">
+          <label class="pf-addon-toggle">
+            <input type="checkbox" data-pf-plugin-enable="${pid}"${pd.enabled ? ' checked' : ''} />
+            <b>${escapeHtml(m.name)}</b>
+          </label>
+          <span class="pf-addon-pill">${m.builtIn ? 'Core Plugin' : 'Extension'} · v${escapeHtml(m.version)}</span>
+          <span class="pf-addon-state ${pd.enabled ? 'on' : 'off'}">${pd.enabled ? 'Enabled' : 'Disabled'}</span>
+        </div>
+        <div class="pf-addon-desc">${escapeHtml(m.description)}</div>
+        ${pluginRec.error ? `<div class="pf-row pf-hint" style="color:var(--bad);">Plugin error: ${escapeHtml(pluginRec.error)}</div>` : ''}
+        <div class="pf-addon-meta">
+          <span><b>ID</b> <code>${pid}</code></span>
+          <span><b>Category</b> ${escapeHtml(m.category)}</span>
+          ${m.author ? `<span><b>Author</b> ${escapeHtml(m.author)}</span>` : ''}
+          ${caps ? `<span><b>Capabilities</b> ${caps}</span>` : ''}
+        </div>
+        ${
+          pd.enabled
+            ? `<div class="pf-addon-body">
+                <div class="pf-addon-subsec">Scope &amp; Settings</div>
+                ${scopeSegHtml}
+                ${settingsHtml}
+                <div class="pf-row"><span class="pf-lbl"></span><button type="button" data-pf-plugin-reset="${pid}">Reset plugin defaults</button></div>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    const searchKeywords = [
+      m.id,
+      m.name,
+      m.description,
+      m.category,
+      m.author ?? '',
+      ...schemaFields.map((f) => `${f.key} ${f.label} ${f.description ?? ''}`),
+    ].join(' ');
+    return { k: `plugin addon extension ${searchKeywords}`, html };
+  }
+
+  private updatePluginSettingValue(
+    pluginId: string,
+    key: string,
+    type: string,
+    rawValue: string | boolean,
+  ): void {
+    const rec = this.registry.getState(pluginId);
+    if (!rec) return;
+    const pd = this.ensurePluginDraft(rec);
+    const field = rec.manifest.settingsSchema?.find((f) => f.key === key);
+    if (type === 'boolean') {
+      pd.settings[key] = Boolean(rawValue);
+    } else if (type === 'number') {
+      const n = Number(rawValue);
+      if (Number.isFinite(n)) {
+        let clamped = n;
+        if (field?.min !== undefined) clamped = Math.max(field.min, clamped);
+        if (field?.max !== undefined) clamped = Math.min(field.max, clamped);
+        pd.settings[key] = clamped;
+      }
+    } else if (type === 'select' && typeof field?.defaultValue === 'number') {
+      const n = Number(rawValue);
+      pd.settings[key] = Number.isFinite(n) ? n : rawValue;
+    } else {
+      pd.settings[key] = String(rawValue);
+    }
+  }
+
+  private resetAddonsDraftToDefaults(): void {
+    this.draft.wikiAddon = cloneWikiAddonPrefs(DEFAULT_WIKI_ADDON_PREFS);
+    if (!this.draft.pluginDrafts) this.draft.pluginDrafts = {};
+    for (const p of this.registry.listPlugins()) {
+      const id = p.manifest.id;
+      if (id === MEDIAWIKI_PLUGIN_ID) {
+        this.draft.pluginDrafts[id] = wikiPrefsToPluginDraft(this.draft.wikiAddon);
+      } else {
+        this.draft.pluginDrafts[id] = {
+          enabled: p.manifest.defaultEnabled,
+          scope: p.manifest.scope,
+          settings: buildDefaultPluginSettings(p.manifest.settingsSchema),
+        };
+      }
+    }
   }
 
   private ensureWikiAddon(): WikiAddonPrefs {
@@ -427,13 +708,39 @@ export class PreferencesDialog {
     if (!el) return;
     const ds = el.dataset;
     if (ds.pfPage) { this.page = ds.pfPage as PrefsPage; this.query = ''; this.render(); return; }
+    if (ds.pfPluginScope) {
+      const rec = this.registry.getState(ds.pfPluginScope);
+      if (rec && (ds.v === 'all' || ds.v === 'gamesets' || ds.v === 'mods')) {
+        const pd = this.ensurePluginDraft(rec);
+        pd.scope = ds.v;
+        this.pluginsTouched = true;
+        this.renderBody();
+      }
+      return;
+    }
+    if (ds.pfPluginReset) {
+      const rec = this.registry.getState(ds.pfPluginReset);
+      if (rec) {
+        this.draft.pluginDrafts = this.draft.pluginDrafts ?? {};
+        this.draft.pluginDrafts[rec.manifest.id] = {
+          enabled: rec.manifest.defaultEnabled,
+          scope: rec.manifest.scope,
+          settings: buildDefaultPluginSettings(rec.manifest.settingsSchema),
+        };
+        this.pluginsTouched = true;
+        this.renderBody();
+      }
+      return;
+    }
     if (ds.pfSeg) {
       if (ds.pfSeg.startsWith('graphics.')) {
         this.set(ds.pfSeg, Number(ds.v));
         this.draft.graphics.preset = presetFor(this.draft.graphics);
       } else if (ds.pfSeg === 'wikiAddon.imageSize') {
+        this.pluginsTouched = true;
         this.set(ds.pfSeg, Number(ds.v));
       } else {
+        if (ds.pfSeg.startsWith('wikiAddon.')) this.pluginsTouched = true;
         this.set(ds.pfSeg, ds.v);
         if (ds.pfSeg === 'startupScreen') this.draft.showStart = ds.v !== 'off';
       }
@@ -458,10 +765,19 @@ export class PreferencesDialog {
       case 'cancel': this.close(); return;
       case 'apply': this.apply(); return;
       case 'ok': this.apply(); this.close(); return;
-      case 'defaults': PAGE_DEFAULTS[this.page](this.draft); this.renderBody(); return;
+      case 'defaults':
+        if (this.page === 'addons') {
+          this.pluginsTouched = true;
+          this.resetAddonsDraftToDefaults();
+        } else {
+          PAGE_DEFAULTS[this.page](this.draft);
+        }
+        this.renderBody();
+        return;
       case 'nav-reset': this.draft.nav = { ...DEFAULT_NAV_PREFS, slots: DEFAULT_NAV_PREFS.slots.slice() }; this.renderBody(); return;
       case 'reset-layout': this.cb.onResetLayout(); return;
       case 'wiki-preset-new': {
+        this.pluginsTouched = true;
         const wa = this.ensureWikiAddon();
         const active = getActiveWikiPreset(wa);
         const created = createCustomWikiPreset(`${active.name.replace(/\s*\(Custom\)$/i, '')} Copy`, active);
@@ -471,6 +787,7 @@ export class PreferencesDialog {
         return;
       }
       case 'wiki-preset-del': {
+        this.pluginsTouched = true;
         const wa = this.ensureWikiAddon();
         const idx = wa.customPresets.findIndex((p) => p.id === wa.activePresetId);
         if (idx >= 0) {
@@ -487,8 +804,26 @@ export class PreferencesDialog {
     const t = e.target as HTMLInputElement;
     const ds = t.dataset ?? {};
     if (ds.pfCheck) {
+      if (ds.pfCheck.startsWith('wikiAddon.')) this.pluginsTouched = true;
       this.set(ds.pfCheck, t.checked);
       if (ds.pfCheck === 'wikiAddon.enabled') this.renderBody();
+    } else if (ds.pfPluginEnable) {
+      const rec = this.registry.getState(ds.pfPluginEnable);
+      if (rec) {
+        const pd = this.ensurePluginDraft(rec);
+        pd.enabled = t.checked;
+        this.pluginsTouched = true;
+        this.renderBody();
+      }
+    } else if (ds.pfPluginSetting && ds.pfSettingKey) {
+      const settingType = ds.pfSettingType ?? 'string';
+      this.pluginsTouched = true;
+      this.updatePluginSettingValue(
+        ds.pfPluginSetting,
+        ds.pfSettingKey,
+        settingType,
+        settingType === 'boolean' ? t.checked : t.value,
+      );
     } else if (ds.pfGroup) {
       const key = ds.pfGroup;
       const hidden = this.draft.ribbon.hiddenGroups.filter((k) => k !== key);
@@ -497,10 +832,12 @@ export class PreferencesDialog {
     } else if (ds.pfScale) {
       this.draft.uiScale = Number(t.value) / 100;
     } else if (ds.pfWikiPreset) {
+      this.pluginsTouched = true;
       const wa = this.ensureWikiAddon();
       wa.activePresetId = t.value;
       this.renderBody();
     } else if (ds.pfWpField) {
+      this.pluginsTouched = true;
       this.updateCustomWikiPresetField(ds.pfWpField, t.value);
       if (ds.pfWpField === 'name') {
         const sel = this.root.querySelector<HTMLSelectElement>('select[data-pf-wiki-preset="1"]');
@@ -508,6 +845,7 @@ export class PreferencesDialog {
         if (opt) opt.textContent = `${t.value || 'Custom Wiki Preset'} (Custom)`;
       }
     } else if (ds.pfWpCheck) {
+      this.pluginsTouched = true;
       this.updateCustomWikiPresetField(ds.pfWpCheck, t.checked);
     }
   }

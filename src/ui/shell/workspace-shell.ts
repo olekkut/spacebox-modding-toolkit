@@ -12,10 +12,11 @@ import type { ModelStudioPanel } from '../studio-panel';
 import { showInfoModal } from '../components/menu-bar';
 import type { Ribbon } from '../components/ribbon';
 import { NavBar, type NavBarPrefs } from '../components/nav-bar';
-import { DockManager } from '../components/dock-manager';
+import { DockManager, type DockZone } from '../components/dock-manager';
 import { ribbonIconSvg } from '../components/icons';
 import type { Backstage } from '../components/backstage';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from '../components/chunk-recovery';
+import { ToolkitPluginHost, globalPluginHost } from '../plugins';
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 
@@ -38,7 +39,7 @@ export interface WorkspaceShell {
   getNavPrefs: () => NavBarPrefs;
   setNavPrefs: (prefs: NavBarPrefs) => void;
   registerNavBar: (nb: NavBar) => void;
-  registerDockManager: (dm: DockManager) => void;
+  registerDockManager: (dm: DockManager, ws?: WorkspaceTabId, zones?: Partial<Record<DockZone, HTMLElement>>) => void;
   getDockManagers: () => readonly DockManager[];
   setRibbon: (r: Ribbon | null) => void;
   getRibbon: () => Ribbon | null;
@@ -51,6 +52,7 @@ export interface WorkspaceShell {
   switchWorkspace: (tab: WorkspaceTabId, opts?: SwitchWorkspaceOptions) => Promise<void>;
   refreshChrome: () => void;
   notifyStaleDeploy?: (context: string) => void;
+  destroy?: () => void;
 }
 
 export function createWorkspaceShell(opts: {
@@ -60,8 +62,10 @@ export function createWorkspaceShell(opts: {
   initialNavPrefs: NavBarPrefs;
   onStatus: (msg: string) => void;
   onFail: (msg: string) => void;
+  pluginHost?: ToolkitPluginHost;
 }): WorkspaceShell {
   const { store: studioStore, viewer, ships, onStatus: status, onFail: fail } = opts;
+  const pluginHost = opts.pluginHost ?? globalPluginHost;
 
   let activeWs: WorkspaceTabId = 'mod';
   let modHubPanel: ModPackHubPanel | null = null;
@@ -75,6 +79,33 @@ export function createWorkspaceShell(opts: {
   let navPrefs: NavBarPrefs = opts.initialNavPrefs;
   const navBars: NavBar[] = [];
   const dockManagers: DockManager[] = [];
+  const dockByWorkspace = new Map<
+    WorkspaceTabId,
+    { dm: DockManager; zones: Partial<Record<DockZone, HTMLElement>> }
+  >();
+
+  function ensureModDockEntry(): { dm: DockManager; zones: Partial<Record<DockZone, HTMLElement>> } | null {
+    const existing = dockByWorkspace.get('mod');
+    if (existing) return existing;
+    const wsMod = document.getElementById('ws-mod');
+    if (!wsMod) return null;
+    let bottom = wsMod.querySelector<HTMLElement>('.mod-plugin-dock-zone');
+    if (!bottom) {
+      bottom = document.createElement('div');
+      bottom.className = 'dock-zone-bottom mod-plugin-dock-zone';
+      wsMod.appendChild(bottom);
+    }
+    const zones: Partial<Record<DockZone, HTMLElement>> = {
+      left: bottom,
+      right: bottom,
+      bottom,
+    };
+    const dm = new DockManager(wsMod, 'mod', zones);
+    dockManagers.push(dm);
+    const entry = { dm, zones };
+    dockByWorkspace.set('mod', entry);
+    return entry;
+  }
 
   let docTabsSig = '';
 
@@ -339,6 +370,11 @@ export function createWorkspaceShell(opts: {
     root.addEventListener('st:focus-panel', (e) => dm.focus((e as CustomEvent<string>).detail));
     dm.restore();
     dockManagers.push(dm);
+    dockByWorkspace.set('studio', {
+      dm,
+      zones: { left: cols[0], right: cols[cols.length - 1], bottom },
+    });
+    pluginHost.refreshPanels();
   }
 
   async function switchWorkspace(tab: WorkspaceTabId, swOpts?: SwitchWorkspaceOptions): Promise<void> {
@@ -501,6 +537,59 @@ export function createWorkspaceShell(opts: {
     );
   });
 
+  const unbindPluginHost = pluginHost.bind(studioStore, {
+    onMountPanel: (panel, runtimeCtx) => {
+      const entry =
+        panel.workspace === 'mod'
+          ? dockByWorkspace.get('mod') ?? ensureModDockEntry()
+          : dockByWorkspace.get(panel.workspace);
+      if (!entry) return false;
+      const preferredZone = panel.defaultZone ?? 'right';
+      const targetZone =
+        entry.zones[preferredZone] ?? entry.zones.right ?? entry.zones.left ?? entry.zones.bottom;
+      if (!targetZone) return false;
+
+      const dockId = `plugin:${panel.id}`;
+      let mountEl: HTMLElement | null = null;
+      if (entry.dm.has(dockId)) {
+        const wrap = entry.dm.panel(dockId);
+        if (!wrap) return false;
+        wrap.hidden = false;
+        wrap.classList.remove('dock-closed');
+        mountEl =
+          wrap.querySelector<HTMLElement>('.plugin-panel-mount') ??
+          wrap.querySelector<HTMLElement>('.dock-body');
+      } else {
+        const boxEl = document.createElement('div');
+        boxEl.className = 'box plugin-dock-panel';
+        boxEl.dataset.pluginPanel = panel.id;
+        mountEl = document.createElement('div');
+        mountEl.className = 'plugin-panel-mount';
+        boxEl.appendChild(mountEl);
+        targetZone.appendChild(boxEl);
+        entry.dm.register(dockId, panel.title, [boxEl]);
+      }
+      if (!mountEl) return false;
+      mountEl.innerHTML = '';
+      const cleanup = panel.mount(mountEl, runtimeCtx);
+      return () => {
+        if (typeof cleanup === 'function') cleanup();
+        mountEl!.innerHTML = '';
+      };
+    },
+    onUnmountPanel: (panelId, workspace) => {
+      const entry = dockByWorkspace.get(workspace);
+      const wrap = entry?.dm.panel(`plugin:${panelId}`);
+      if (wrap) {
+        wrap.hidden = true;
+        wrap.classList.add('dock-closed');
+      }
+    },
+    onRefreshMenus: () => refreshChrome(),
+    onStatus: status,
+    onError: fail,
+  });
+
   return {
     getActiveWs: () => activeWs,
     getNavPrefs: () => navPrefs,
@@ -509,7 +598,20 @@ export function createWorkspaceShell(opts: {
       for (const n of navBars) n.setPrefs(prefs);
     },
     registerNavBar: (nb) => navBars.push(nb),
-    registerDockManager: (dm) => dockManagers.push(dm),
+    registerDockManager: (dm, ws, zones) => {
+      if (!dockManagers.includes(dm)) dockManagers.push(dm);
+      const inferredWs: WorkspaceTabId = ws ?? 'ships';
+      if (!dockByWorkspace.has(inferredWs)) {
+        const shipsRoot = inferredWs === 'ships' ? document.getElementById('ws-ships') : null;
+        const resolvedZones: Partial<Record<DockZone, HTMLElement>> = zones ?? {
+          left: shipsRoot?.querySelector<HTMLElement>('aside.left') ?? undefined,
+          right: shipsRoot?.querySelector<HTMLElement>('aside.right') ?? undefined,
+          bottom: shipsRoot?.querySelector<HTMLElement>('.dock-zone-bottom') ?? undefined,
+        };
+        dockByWorkspace.set(inferredWs, { dm, zones: resolvedZones });
+      }
+      pluginHost.refreshPanels();
+    },
     getDockManagers: () => dockManagers,
     setRibbon: (r) => {
       ribbon = r;
@@ -526,5 +628,8 @@ export function createWorkspaceShell(opts: {
     switchWorkspace,
     refreshChrome,
     notifyStaleDeploy,
+    destroy: () => {
+      unbindPluginHost();
+    },
   };
 }

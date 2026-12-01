@@ -5,7 +5,7 @@ import { CHROMA_FOLDER_NAME, buildChromaHullFiles } from '../../core/chromahull'
 import { AERO_FOLDER_NAME, buildAeroShapesFiles } from '../../core/aeroshapes';
 import { DOORS_FOLDER_NAME, buildDoorsFiles } from '../../core/doors';
 import { importWorkspaceFromFiles } from '../../core/studio-workspace';
-import { isWikiAddonActiveForWorkspace, loadWikiAddonPrefs } from '../../core/wiki-prefs';
+import { globalPluginRegistry, type PluginRegistry } from '../../core/plugins';
 import { mechworksIconPng } from '../../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
 import { escapeHtml } from '../../core/syntax-highlight';
@@ -15,8 +15,8 @@ import { loadStudioKeymap, studioShortcutsForPreset } from '../../studio/keymap'
 import type { Viewer } from '../../viewer/viewer';
 import { isAutosaveEnabled, setAutosaveEnabled, type StudioStore } from '../studio-store';
 import { Splitter } from '../components/splitter';
-import { DesktopMenuBar, STUDIO_MENUS, showInfoModal, type MenuActionId } from '../components/menu-bar';
-import { Ribbon, loadRibbonPrefs } from '../components/ribbon';
+import { DesktopMenuBar, STUDIO_MENUS, showInfoModal, type MenuActionId, type MenuItemDef } from '../components/menu-bar';
+import { Ribbon, loadRibbonPrefs, type PluginRibbonButtonSpec } from '../components/ribbon';
 import { Backstage, type BackstageSample } from '../components/backstage';
 import { attachCommandPalette, type PaletteCommand } from '../components/command-palette';
 import { rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from '../components/welcome-modal';
@@ -24,9 +24,18 @@ import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from '../c
 import { bindQuickUndoButtons, runStoreHistory } from '../components/quick-undo';
 import { handleDynamicImportFailure } from '../components/chunk-recovery';
 import { downloadBlob } from '../components/render-preserve';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  ToolkitPluginHost,
+  ensureBuiltinPluginsRegistered,
+  globalPluginHost,
+  syncRegistryWithStore,
+} from '../plugins';
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 import type { WorkspaceShell } from './workspace-shell';
+
+const MENU_GROUP_LABELS = ['File', 'Edit', 'View', 'Window', 'Tools', 'Help'] as const;
 
 export function mountAppMenusAndPalette(opts: {
   store: StudioStore;
@@ -38,8 +47,12 @@ export function mountAppMenusAndPalette(opts: {
   loadDevGameSetSafe: () => Promise<void>;
   onStatus: (msg: string) => void;
   onFail: (msg: string) => void;
+  pluginRegistry?: PluginRegistry;
+  pluginHost?: ToolkitPluginHost;
 }) {
   const { store: studioStore, viewer, ships, shell, onStatus: status, onFail: fail } = opts;
+  const registry = ensureBuiltinPluginsRegistered(opts.pluginRegistry ?? globalPluginRegistry);
+  const pluginHost = opts.pluginHost ?? globalPluginHost;
   let newModTargetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
 
   const triggerMenuAction = (action: MenuActionId): void => {
@@ -186,8 +199,9 @@ export function mountAppMenusAndPalette(opts: {
           status('Compiled texture atlases (Active, Emissions, Items)');
         });
         break;
-      case 'tools:export-wiki-pack':
-        if (!isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), studioStore.workspace.extendsMod)) {
+      case 'tools:export-wiki-pack': {
+        syncRegistryWithStore(studioStore, registry);
+        if (!registry.isActive(MEDIAWIKI_PLUGIN_ID)) {
           status('MediaWiki Exporter add-on is disabled for this workspace (configure in Preferences > Add-ons).');
           break;
         }
@@ -207,6 +221,7 @@ export function mountAppMenusAndPalette(opts: {
             fail(err instanceof Error ? err.message : String(err));
           });
         break;
+      }
       case 'tools:toggle-sync-mod': {
         const chk = $('chk-sync-mod') as HTMLInputElement;
         chk.checked = !chk.checked;
@@ -226,16 +241,40 @@ export function mountAppMenusAndPalette(opts: {
       }
       case 'help:schema-rules': {
         const prof = getVersionProfile(studioStore.targetVersion);
+        const valInput = studioStore.getValidationInput();
         const val = studioStore.validateActiveWorkspace();
+        const evalCtx = syncRegistryWithStore(studioStore, registry);
+        const pluginDiags = registry.runValidators(valInput, evalCtx);
+        const allDiags: Array<{
+          severity: 'error' | 'warning' | 'deprecated' | 'info';
+          code: string;
+          entityId: string;
+          field?: string;
+          message: string;
+          suggestion?: string;
+          pluginId?: string;
+        }> = [...val.diagnostics, ...pluginDiags];
+        let errorCount = val.counts.error;
+        let warnCount = val.counts.warning;
+        let depCount = val.counts.deprecated;
+        let infoCount = 0;
+        for (const pd of pluginDiags) {
+          if (pd.severity === 'error') errorCount++;
+          else if (pd.severity === 'warning') warnCount++;
+          else if (pd.severity === 'deprecated') depCount++;
+          else infoCount++;
+        }
         const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
-          ? previewMigration(studioStore.getValidationInput(), '0.1.5.1', '0.1.6') : null;
-        const diagHtml = val.diagnostics.length === 0
+          ? previewMigration(valInput, '0.1.5.1', '0.1.6') : null;
+        const borderForSeverity = (sev: 'error' | 'warning' | 'deprecated' | 'info'): string =>
+          sev === 'error' ? 'var(--bad)' : sev === 'info' ? 'var(--info)' : 'var(--warn)';
+        const diagHtml = allDiags.length === 0
           ? `<div style="color:var(--ok);margin-bottom:10px;">All active workspace entries pass ${prof.label} schema validation (0 errors, 0 warnings).</div>`
           : `<div style="margin-bottom:10px;">
-              <div style="margin-bottom:6px;font-weight:600;">Active Workspace Diagnostics (${val.counts.error} errors, ${val.counts.warning} warnings, ${val.counts.deprecated} deprecated):</div>
+              <div style="margin-bottom:6px;font-weight:600;">Active Workspace Diagnostics (${errorCount} errors, ${warnCount} warnings, ${depCount} deprecated${infoCount > 0 ? `, ${infoCount} info` : ''}):</div>
               <div style="max-height:210px;overflow:auto;display:grid;gap:4px;">
-                ${val.diagnostics.slice(0, 40).map((d) => `<div style="padding:4px 6px;background:var(--panel2);border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};font-size:11.5px;">
-                  <b>${d.severity.toUpperCase()}</b> <code>${escapeHtml(d.entityId)}${d.field ? `.${escapeHtml(d.field)}` : ''}</code>: ${escapeHtml(d.message)}
+                ${allDiags.slice(0, 60).map((d) => `<div data-diag-severity="${escapeHtml(d.severity)}" style="padding:4px 6px;background:var(--panel2);border-left:2px solid ${borderForSeverity(d.severity)};font-size:11.5px;">
+                  <b>${escapeHtml(d.severity.toUpperCase())}</b> <code>${escapeHtml(d.entityId)}${d.field ? `.${escapeHtml(d.field)}` : ''}</code>${d.pluginId ? ` <small style="color:var(--dim);">[${escapeHtml(d.pluginId)}]</small>` : ''}<span>: ${escapeHtml(d.message)}</span>
                   ${d.suggestion ? `<div style="color:var(--dim);font-size:11px;">Hint: ${escapeHtml(d.suggestion)}</div>` : ''}
                 </div>`).join('')}
               </div>
@@ -260,12 +299,15 @@ export function mountAppMenusAndPalette(opts: {
       case 'help:github':
         window.open('https://github.com/PasterLak/SpaceboxModding', '_blank', 'noopener,noreferrer');
         break;
+      default:
+        void pluginHost.runCommand(String(action));
+        break;
     }
   };
 
   // ---------- Desktop Menu Bar & Header Quick Controls ----------
   const menuEl = document.getElementById('app-menubar');
-  if (menuEl) new DesktopMenuBar(menuEl, { onAction: triggerMenuAction });
+  const menuBar = menuEl ? new DesktopMenuBar(menuEl, { onAction: triggerMenuAction }) : null;
 
   document.getElementById('hdr-ui-scale-down')?.addEventListener('click', () => triggerMenuAction('view:ui-scale-down'));
   document.getElementById('hdr-ui-scale-up')?.addEventListener('click', () => triggerMenuAction('view:ui-scale-up'));
@@ -300,6 +342,55 @@ export function mountAppMenusAndPalette(opts: {
     document.getElementById('ws-stage')?.addEventListener('change', () => shell.refreshChrome(), true);
     studioStore.subscribe(() => shell.refreshChrome());
   }
+
+  const syncPluginChrome = (): void => {
+    const evalCtx = syncRegistryWithStore(studioStore, registry);
+    const wikiActive = registry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const activeCommands = registry.getCommands(evalCtx);
+
+    if (menuBar) {
+      menuBar.setHiddenActions(wikiActive ? [] : ['tools:export-wiki-pack']);
+      const byGroup = new Map<string, MenuItemDef[]>();
+      for (const cmd of activeCommands) {
+        if (!cmd.menuGroup) continue;
+        const list = byGroup.get(cmd.menuGroup) ?? [];
+        list.push({
+          id: cmd.id,
+          label: cmd.label,
+          shortcut: cmd.defaultShortcut,
+        });
+        byGroup.set(cmd.menuGroup, list);
+      }
+      for (const grp of MENU_GROUP_LABELS) {
+        menuBar.setDynamicItems(grp, byGroup.get(grp) ?? []);
+      }
+    }
+
+    const r = shell.getRibbon();
+    if (r) {
+      const pluginBtns: PluginRibbonButtonSpec[] = [];
+      for (const cmd of activeCommands) {
+        if (!cmd.ribbon) continue;
+        pluginBtns.push({
+          workspace: cmd.ribbon.workspace,
+          group: cmd.ribbon.group,
+          button: {
+            id: cmd.ribbon.buttonId || `rb-plug-${cmd.id.replace(/[^a-z0-9_-]+/gi, '-')}`,
+            label: cmd.label,
+            icon: cmd.ribbon.icon,
+            title: cmd.ribbon.title || cmd.label,
+            target: { action: cmd.id },
+          },
+        });
+      }
+      r.setPluginButtons(pluginBtns, wikiActive ? [] : ['rb-wiki', 'rb-wikipack']);
+    }
+  };
+
+  const unsubRegistryChrome = registry.subscribe(() => syncPluginChrome());
+  const unsubStoreChrome = studioStore.subscribe(() => syncPluginChrome());
+  const unsubSessionChrome = studioStore.onSessionChange(() => syncPluginChrome());
+  syncPluginChrome();
 
   // ---------- Start / File Backstage Hub & Sample Icons ----------
   const inNewTab = (): void => { if (studioStore.hasActiveSession) studioStore.openNextInNewTab = true; };
@@ -463,21 +554,43 @@ export function mountAppMenusAndPalette(opts: {
   // ---------- Command Palette & Global Keyboard Shortcuts ----------
   const cmdInput = document.getElementById('hdr-cmd-search') as HTMLInputElement | null;
   const cmdResults = document.getElementById('hdr-cmd-results');
-  const palette = cmdInput && cmdResults ? attachCommandPalette(cmdInput, cmdResults, () => {
+  const buildPaletteCommands = (): PaletteCommand[] => {
+    const evalCtx = syncRegistryWithStore(studioStore, registry);
+    const wikiActive = registry.isActive(MEDIAWIKI_PLUGIN_ID);
     const out: PaletteCommand[] = [];
     const wsName = { mod: 'Mod IDE', studio: '3D Studio', ships: 'Ships' } as const;
     for (const c of Ribbon.allCommands()) {
       if (c.group === 'Window' && c.ws !== 'mod') continue;
+      if (!wikiActive && (c.button.id === 'rb-wiki' || c.button.id === 'rb-wikipack')) continue;
       out.push({
         id: `rb:${c.ws}:${c.button.id}`, label: c.button.label, hint: `${wsName[c.ws]} / ${c.group}`, keywords: c.button.title,
         run: () => void shell.switchWorkspace(c.ws).then(() => requestAnimationFrame(() => shell.getRibbon()?.run(c.button.id))),
       });
     }
+    const addedActionIds = new Set<string>();
     for (const g of STUDIO_MENUS) {
       for (const it of g.items) {
         if (it.separator || !it.id) continue;
+        if (!wikiActive && it.id === 'tools:export-wiki-pack') continue;
+        addedActionIds.add(String(it.id));
         out.push({ id: `menu:${it.id}`, label: it.label ?? String(it.id), hint: `${g.label}${it.shortcut ? `  ${it.shortcut}` : ''}`, run: () => triggerMenuAction(it.id as MenuActionId) });
       }
+    }
+    for (const cmd of registry.getCommands(evalCtx)) {
+      if (addedActionIds.has(cmd.id)) continue;
+      out.push({
+        id: `plugin:${cmd.id}`,
+        label: cmd.label,
+        hint: cmd.hint ?? `${cmd.category}${cmd.defaultShortcut ? `  ${cmd.defaultShortcut}` : ''}`,
+        keywords: cmd.keywords,
+        run: () => {
+          if (cmd.workspace && cmd.workspace !== 'any' && cmd.workspace !== shell.getActiveWs()) {
+            void shell.switchWorkspace(cmd.workspace).then(() => pluginHost.runCommand(cmd.id));
+          } else {
+            void pluginHost.runCommand(cmd.id);
+          }
+        },
+      });
     }
     out.push({ id: 'bs:start', label: 'Start screen', hint: 'File', run: () => void shell.getBackstage()?.open('start') });
     out.push({ id: 'bs:recover', label: 'Recover autosaved session', hint: 'File', keywords: 'restore autosave backup', run: () => void shell.getBackstage()?.open('recover') });
@@ -489,7 +602,8 @@ export function mountAppMenusAndPalette(opts: {
       out.push({ id: `item:${id}`, label: String((it as { Name?: string }).Name ?? id), hint: `Item ${id}`, keywords: id, run: () => void shell.switchWorkspace('mod', { modSection: 'items' }) });
     }
     return out;
-  }) : null;
+  };
+  const palette = cmdInput && cmdResults ? attachCommandPalette(cmdInput, cmdResults, buildPaletteCommands) : null;
 
   cmdInput?.addEventListener('input', () => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(cmdInput.value); });
   cmdInput?.addEventListener('blur', () => { setTimeout(() => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(''); }, 200); });
@@ -515,5 +629,17 @@ export function mountAppMenusAndPalette(opts: {
     (dir) => triggerMenuAction(dir === 'undo' ? 'edit:undo' : 'edit:redo'),
   );
 
-  return { triggerMenuAction, runWelcomeAction };
+  return {
+    triggerMenuAction,
+    runWelcomeAction,
+    menuBar,
+    buildPaletteCommands,
+    syncPluginChrome,
+    destroy: () => {
+      unsubRegistryChrome();
+      unsubStoreChrome();
+      unsubSessionChrome();
+      menuBar?.destroy();
+    },
+  };
 }
