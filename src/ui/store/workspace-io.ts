@@ -16,6 +16,8 @@ import { globalProgress } from '../../core/async-progress';
 import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
 import type { ItemJSON } from '../../core/items';
 import { resolveMobAsset, type MobJSON } from '../../core/mobs';
+import { buildMemoryFileSourceFromZip } from '../../core/remote-gamesets';
+import { createFieldSchemaRegistry } from '../../core/spacebox-help';
 import type { SpaceboxVersionId } from '../../schema/versions';
 import { uiFrameScheduler, uiFrameYield } from '../components/progress-bar';
 import {
@@ -260,7 +262,7 @@ function storeInstallResourceOnHost(host: WorkspaceIoHost, key: string, bytes: U
   host.entities.installResources.set(key, bytes);
   host.workspace.installResources = host.entities.installResources;
   if (key.toLowerCase().endsWith('field-help.json')) {
-    host.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+    host.fieldSchema = createFieldSchemaRegistry(parseFieldHelpFile(new TextDecoder().decode(bytes)));
     host.fieldHelpLoadedFromInstall = true;
     return true;
   }
@@ -312,7 +314,7 @@ export async function loadOnlineResourcesPackOnHost(
         }
       }
       if (collected.size > 0) {
-        await saveCachedInstallResources(collected);
+        await saveCachedInstallResources(collected, res.version || host.targetVersion);
         for (const [k, bytes] of collected) {
           storeInstallResourceOnHost(host, k, bytes);
         }
@@ -431,6 +433,25 @@ export function removePackOverrideOnHost(
 }
 
 export async function openFromFileListOnHost(host: WorkspaceIoHost, list: FileList): Promise<string> {
+  if (list.length === 1 && /\.zip$/i.test(list[0]!.name)) {
+    const zipFile = list[0]!;
+    const runZip = globalProgress.runTask(
+      { id: 'open-zip-file', label: `Opening "${zipFile.name}"...`, scope: 'global', targetId: 'ws-mod', progress: 0 },
+      async (reporter) => {
+        reporter.update(25, `Reading ${zipFile.name}...`);
+        const bytes = new Uint8Array(await zipFile.arrayBuffer());
+        reporter.update(60, 'Unpacking archive...');
+        const unpacked = buildMemoryFileSourceFromZip(bytes);
+        const ws = importWorkspaceFromFiles(unpacked.files);
+        host.replaceWorkspace(ws, null);
+        reporter.update(90, 'Hydrating install resources...');
+        await hydrateInstallResourcesOnHost(host);
+        reporter.update(100, 'Ready');
+        return `Opened "${ws.modName}" (${ws.projects.length} blocks)`;
+      },
+    );
+    return host.trackAsync ? host.trackAsync(runZip, 'open archive') : runZip;
+  }
   const run = globalProgress.runTask(
     { id: 'open-file-list', label: 'Opening mod folder...', scope: 'global', targetId: 'ws-mod', progress: 0 },
     async (reporter) => {
@@ -539,18 +560,28 @@ export async function hydrateInstallResourcesOnHost(host: WorkspaceIoHost): Prom
       }
     }
   }
+  // If the opened workspace shipped its own Resources/Editor/field-help.json, persist it under the detected version too.
+  if (host.fieldHelpLoadedFromInstall && host.workspace.fieldHelp && Object.keys(host.workspace.fieldHelp).length > 0 && !toPersist.has('Resources/Editor/field-help.json')) {
+    toPersist.set('Resources/Editor/field-help.json', new TextEncoder().encode(JSON.stringify(host.workspace.fieldHelp)));
+  }
   host.workspace.installResources = host.entities.installResources;
-  if (toPersist.size > 0) void saveCachedInstallResources(toPersist);
+  if (toPersist.size > 0) {
+    try {
+      await saveCachedInstallResources(toPersist, host.targetVersion);
+    } catch {
+      /* ignore IndexedDB errors */
+    }
+  }
 
   let changed = false;
   try {
-    const cached = await loadCachedInstallResources();
+    const cached = await loadCachedInstallResources(host.targetVersion);
     for (const [k, bytes] of cached.entries()) {
       if (k.toLowerCase().endsWith('field-help.json')) {
-        host.entities.installResources.set(k, bytes);
-        host.workspace.installResources = host.entities.installResources;
         if (!host.fieldHelpLoadedFromInstall) {
-          host.fieldSchema.load(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+          host.entities.installResources.set(k, bytes);
+          host.workspace.installResources = host.entities.installResources;
+          host.fieldSchema = createFieldSchemaRegistry(parseFieldHelpFile(new TextDecoder().decode(bytes)));
           host.fieldHelpLoadedFromInstall = true;
           changed = true;
         }

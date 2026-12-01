@@ -61,6 +61,8 @@ export class StudioStore {
   workspace: StudioWorkspace = createMechWorksDemoWorkspace();
   targetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
   versionNotice: string | null = null;
+  /** Optional hook wired by the app shell to reload the online Spacebox Default GameSet when targetVersion switches on an untouched remote Default session. */
+  onSwitchRemoteDefaultVersion?: (versionId: SpaceboxVersionId) => void;
   activeBlockIndex = 0;
   selectedPartId: string | null = this.workspace.projects[0]?.elements[0]?.id ?? null;
   activeLayer: TextureLayer = 'on';

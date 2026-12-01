@@ -27,7 +27,14 @@ import { DesktopMenuBar, STUDIO_MENUS, showInfoModal, type MenuActionId, type Me
 import { Ribbon, loadRibbonPrefs, type PluginRibbonButtonSpec } from '../components/ribbon';
 import { Backstage, type BackstageSample } from '../components/backstage';
 import { attachCommandPalette, type PaletteCommand } from '../components/command-palette';
-import { rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from '../components/welcome-modal';
+import {
+  parseRecentVersion,
+  rememberRecent,
+  setShowWelcomeOnStartup,
+  shouldShowWelcomeOnStartup,
+  type RecentEntry,
+  type WelcomeAction,
+} from '../components/welcome-modal';
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from '../components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from '../components/quick-undo';
 import { handleDynamicImportFailure } from '../components/chunk-recovery';
@@ -52,7 +59,7 @@ export function mountAppMenusAndPalette(opts: {
   shell: WorkspaceShell;
   openPreferences: (tab: 'general' | 'layout') => boolean;
   openWelcomeFallback: () => void;
-  loadDevGameSetSafe: () => Promise<void>;
+  loadDevGameSetSafe: (preferredVersion?: SpaceboxVersionId) => Promise<void>;
   onStatus: (msg: string) => void;
   onFail: (msg: string) => void;
   pluginRegistry?: PluginRegistry;
@@ -63,6 +70,19 @@ export function mountAppMenusAndPalette(opts: {
   const pluginHost = opts.pluginHost ?? globalPluginHost;
   let newModTargetVersion: SpaceboxVersionId =
     loadWorkspaceDefaultsPrefs().defaultTargetVersion ?? DEFAULT_VERSION_ID;
+
+  const setSelectedTargetVersion = (v: SpaceboxVersionId): void => {
+    newModTargetVersion = v;
+    if (!studioStore.hasActiveSession) {
+      studioStore.targetVersion = v;
+      studioStore.workspace.targetVersion = v;
+      const footerVer = document.getElementById('status-target-ver');
+      if (footerVer) footerVer.textContent = `Target: ${getVersionProfile(v).label}`;
+    }
+  };
+  if (!studioStore.hasActiveSession) {
+    setSelectedTargetVersion(newModTargetVersion);
+  }
 
   const applyNewWorkspaceDefaults = (): SpaceboxVersionId => {
     const wd = loadWorkspaceDefaultsPrefs();
@@ -114,7 +134,7 @@ export function mountAppMenusAndPalette(opts: {
         $('in-gameset').click();
         break;
       case 'file:load-default-online':
-        void opts.loadDevGameSetSafe();
+        void opts.loadDevGameSetSafe(studioStore.hasActiveSession ? studioStore.targetVersion : newModTargetVersion);
         break;
       case 'file:open-structure':
         void shell.switchWorkspace('ships').then(() => $('in-model').click());
@@ -489,8 +509,18 @@ export function mountAppMenusAndPalette(opts: {
     syncPluginChrome();
     shell.refreshModHub?.();
   });
-  const unsubStoreChrome = studioStore.subscribe(() => syncPluginChrome());
-  const unsubSessionChrome = studioStore.onSessionChange(() => syncPluginChrome());
+  const unsubStoreChrome = studioStore.subscribe((kind) => {
+    if ((kind === 'workspace' || kind === 'meta') && studioStore.hasActiveSession && !shell.getBackstage()?.isOpen) {
+      newModTargetVersion = studioStore.targetVersion;
+    }
+    syncPluginChrome();
+  });
+  const unsubSessionChrome = studioStore.onSessionChange(() => {
+    if (studioStore.hasActiveSession && !shell.getBackstage()?.isOpen) {
+      newModTargetVersion = studioStore.targetVersion;
+    }
+    syncPluginChrome();
+  });
   syncPluginChrome();
 
   // ---------- Start / File Backstage Hub & Sample Icons ----------
@@ -510,9 +540,22 @@ export function mountAppMenusAndPalette(opts: {
       case 'load-mechworks': triggerMenuAction('file:demo-mechworks'); break;
       case 'open-studio': void shell.switchWorkspace('studio'); break;
       case 'open-ships': void shell.switchWorkspace('ships'); break;
-      case 'load-dev-gameset': void opts.loadDevGameSetSafe(); break;
+      case 'load-dev-gameset': void opts.loadDevGameSetSafe(newModTargetVersion); break;
       case 'demo-ship': openDemoShip(); break;
     }
+  };
+
+  const runRecentEntry = (entry: RecentEntry): void => {
+    const entryVer = parseRecentVersion(entry);
+    if (entry.action === 'load-dev-gameset') {
+      inNewTab();
+      const targetVer = entryVer ?? newModTargetVersion;
+      setSelectedTargetVersion(targetVer);
+      void opts.loadDevGameSetSafe(targetVer);
+      return;
+    }
+    if (entryVer) setSelectedTargetVersion(entryVer);
+    runWelcomeAction(entry.action);
   };
 
   const sampleIcons: Partial<Record<BackstageSample, string>> = {};
@@ -559,10 +602,20 @@ export function mountAppMenusAndPalette(opts: {
   const importAnyFile = (): void => {
     const inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.sbs,.schem,.litematic,.schematic,.nbt,.mcstructure,.obj,.bbmodel,.json,.png';
+    inp.accept = '.zip,.sbs,.schem,.litematic,.schematic,.nbt,.mcstructure,.obj,.bbmodel,.json,.png';
     inp.addEventListener('change', () => {
       const f = inp.files?.[0];
       if (!f) return;
+      if (/\.zip$/i.test(f.name) && inp.files) {
+        inNewTab();
+        void shell.switchWorkspace('mod', { modSection: 'overview' }).then(() =>
+          studioStore
+            .openFromFileList(inp.files!)
+            .then((msg) => status(msg))
+            .catch((err) => fail(err instanceof Error ? err.message : String(err))),
+        );
+        return;
+      }
       const structure = /\.(sbs|schem|litematic|schematic|nbt|mcstructure)$/i.test(f.name);
       const targetId = structure ? 'in-model' : 'st-in-import';
       void shell.switchWorkspace(structure ? 'ships' : 'studio').then(() => {
@@ -588,7 +641,7 @@ export function mountAppMenusAndPalette(opts: {
       sampleIcons: () => sampleIcons,
       onPreferences: () => opts.openPreferences('general'),
       getNewModVersion: () => newModTargetVersion,
-      setNewModVersion: (v) => { newModTargetVersion = v; },
+      setNewModVersion: (v) => setSelectedTargetVersion(v),
       onNew: (kind) => {
         if (kind === 'mod') {
           if (studioStore.hasActiveSession) {
@@ -618,9 +671,9 @@ export function mountAppMenusAndPalette(opts: {
         else if (key === 'aero') loadPack(AERO_FOLDER_NAME, buildAeroShapesFiles());
         else if (key === 'chroma') loadPack(CHROMA_FOLDER_NAME, buildChromaHullFiles());
         else if (key === 'corvette') openDemoShip();
-        else { inNewTab(); void opts.loadDevGameSetSafe(); }
+        else { inNewTab(); void opts.loadDevGameSetSafe(newModTargetVersion); }
       },
-      onRecent: (entry) => runWelcomeAction(entry.action),
+      onRecent: (entry) => runRecentEntry(entry),
       listRecover: () => studioStore.autosaves.list(),
       onRestore: async (id) => {
         const meta = await studioStore.restoreAutosave(id);
@@ -794,6 +847,9 @@ export function mountAppMenusAndPalette(opts: {
   return {
     triggerMenuAction,
     runWelcomeAction,
+    runRecentEntry,
+    getTargetVersion: () => newModTargetVersion,
+    setTargetVersion: setSelectedTargetVersion,
     menuBar,
     buildPaletteCommands,
     syncPluginChrome,

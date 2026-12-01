@@ -167,6 +167,7 @@ export interface RemoteGameSetLoadResult {
   fromCache: boolean;
   fileCount: number;
   resourceCount: number;
+  resourceFiles: Map<string, Uint8Array>;
 }
 
 /**
@@ -264,7 +265,7 @@ export async function fetchRemoteDefaultGameSet(opts?: {
       const unpacked = buildMemoryFileSourceFromZip(zipBytes);
       if (unpacked.resourceFiles.size > 0) {
         emit(92, 'Caching Spacebox install resources...', false);
-        await saveCachedInstallResources(unpacked.resourceFiles);
+        await saveCachedInstallResources(unpacked.resourceFiles, resolvedVersion);
       }
       emit(100, `Loaded Spacebox ${resolvedVersion} (${Object.keys(unpacked.files).length} files)`, false);
 
@@ -275,6 +276,7 @@ export async function fetchRemoteDefaultGameSet(opts?: {
         fromCache,
         fileCount: Object.keys(unpacked.files).length,
         resourceCount: unpacked.resourceFiles.size,
+        resourceFiles: unpacked.resourceFiles,
       };
     },
   );

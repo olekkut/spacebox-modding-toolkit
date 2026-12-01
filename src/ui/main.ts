@@ -18,6 +18,7 @@ import {
   saveWorkspaceDefaultsPrefs,
 } from '../core/preferences';
 import { DEFAULT_WIKI_ADDON_PREFS, loadWikiAddonPrefs, saveWikiAddonPrefs } from '../core/wiki-prefs';
+import { isSupportedVersionId, type SpaceboxVersionId } from '../schema/versions';
 import { loadStudioKeymap, saveStudioKeymap, studioShortcutsForPreset } from '../studio/keymap';
 import { StudioStore, isAutosaveEnabled, setAutosaveEnabled, type WorkspaceTabId } from './studio-store';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
@@ -125,6 +126,8 @@ attachNumericScrubbing(document.body);
 
 let prefsDialog: PreferencesDialog | null = null;
 let triggerMenuActionRef: ((action: 'file:load-gameset' | 'window:toggle-left' | 'window:reset-layout') => void) | null = null;
+let getMenuTargetVersionRef: (() => SpaceboxVersionId) | null = null;
+let suppressAutoRecent = false;
 
 const loadDevGameSet = async (): Promise<void> => {
   const files = (await (await fetch('/__dev/list')).json()) as string[];
@@ -134,7 +137,10 @@ const loadDevGameSet = async (): Promise<void> => {
   });
 };
 
-const loadDevGameSetSafe = async (): Promise<void> => {
+const loadDevGameSetSafe = async (preferredVersion?: SpaceboxVersionId): Promise<void> => {
+  const requestedVer =
+    preferredVersion ??
+    (studioStore.hasActiveSession ? studioStore.targetVersion : getMenuTargetVersionRef?.() ?? studioStore.targetVersion);
   let dev = false;
   if (import.meta.env.DEV) {
     try {
@@ -145,16 +151,39 @@ const loadDevGameSetSafe = async (): Promise<void> => {
   }
   if (dev) {
     try {
-      await loadDevGameSet();
-      return;
+      let devMatchesVersion = !preferredVersion;
+      if (!devMatchesVersion) {
+        const cfgRes = await fetch('/__dev/file?p=config.json');
+        if (cfgRes.ok) {
+          const cfgJson = (await cfgRes.json()) as { Version?: string };
+          if (typeof cfgJson?.Version === 'string' && cfgJson.Version.trim() === requestedVer) {
+            devMatchesVersion = true;
+          }
+        }
+      }
+      if (devMatchesVersion) {
+        await loadDevGameSet();
+        return;
+      }
     } catch {
       /* fall through to remote mirror */
     }
   }
   try {
-    const res = await fetchRemoteDefaultGameSet({ onStatus: status });
-    await shipBuilder.setGameSet(res.src);
-    rememberRecent(`Spacebox Default (${res.version})`, 'load-dev-gameset');
+    const res = await fetchRemoteDefaultGameSet({ version: requestedVer, onStatus: status });
+    suppressAutoRecent = true;
+    try {
+      await shipBuilder.setGameSet(res.src);
+    } finally {
+      suppressAutoRecent = false;
+    }
+    if (isSupportedVersionId(res.version)) {
+      studioStore.workspace.remoteDefaultVersion = res.version;
+    }
+    rememberRecent(`Spacebox Default (${res.version})`, 'load-dev-gameset', {
+      path: 'Mods/GameSets/Default',
+      version: isSupportedVersionId(res.version) ? res.version : undefined,
+    });
     void shell.switchWorkspace('mod', { modSection: 'overview' });
     status(
       `Spacebox ${res.version} Default GameSet loaded (${studioStore.workspace.projects.length} blocks, ${studioStore.entities.items.size} items${res.fromCache ? ', cached' : ''})`,
@@ -163,11 +192,31 @@ const loadDevGameSetSafe = async (): Promise<void> => {
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
+  if (dev) {
+    try {
+      await loadDevGameSet();
+      return;
+    } catch {
+      /* fall through to file picker */
+    }
+  }
   triggerMenuActionRef?.('file:load-gameset');
 };
 
+studioStore.onSwitchRemoteDefaultVersion = (ver) => {
+  studioStore.dirty = false;
+  studioStore.openNextInNewTab = false;
+  void loadDevGameSetSafe(ver);
+};
+
 let welcomeModalRef: WelcomeModal | null = null;
-const { triggerMenuAction, syncPluginChrome } = mountAppMenusAndPalette({
+const {
+  triggerMenuAction,
+  runRecentEntry,
+  getTargetVersion,
+  setTargetVersion,
+  syncPluginChrome,
+} = mountAppMenusAndPalette({
   store: studioStore,
   viewer,
   ships: shipBuilder,
@@ -185,6 +234,7 @@ const { triggerMenuAction, syncPluginChrome } = mountAppMenusAndPalette({
   onFail: fail,
 });
 triggerMenuActionRef = triggerMenuAction;
+getMenuTargetVersionRef = getTargetVersion;
 
 const welcome = new WelcomeModal(
   (a: WelcomeAction) => {
@@ -208,7 +258,7 @@ const welcome = new WelcomeModal(
         void shell.switchWorkspace('ships');
         break;
       case 'load-dev-gameset':
-        void loadDevGameSetSafe();
+        void loadDevGameSetSafe(getTargetVersion());
         break;
       case 'demo-ship':
         void shell.switchWorkspace('ships').then(() => shipBuilder.loadDemo());
@@ -220,16 +270,26 @@ const welcome = new WelcomeModal(
     const info = (await (await fetch('/__dev/info')).json()) as { gameset?: boolean };
     return !!info.gameset;
   },
+  {
+    getVersion: getTargetVersion,
+    setVersion: setTargetVersion,
+    onRecent: runRecentEntry,
+  },
 );
 welcomeModalRef = welcome;
 
 document.querySelector('header .brand')?.addEventListener('click', () => shell.openStartScreen() || void welcome.open());
 (document.querySelector('header .brand') as HTMLElement | null)?.setAttribute('style', 'cursor:pointer');
 studioStore.subscribe((kind) => {
-  if (kind !== 'workspace') return;
+  if (kind !== 'workspace' || suppressAutoRecent) return;
   const w = studioStore.workspace;
   if (w.config && w.projects.length > 0) {
-    rememberRecent(w.modName || w.modId, w.extendsMod === 'empty' ? 'open-gameset' : 'open-extension');
+    const isGameSet = w.extendsMod?.toLowerCase() === 'empty';
+    rememberRecent(
+      w.modName || w.modId,
+      isGameSet ? 'open-gameset' : 'open-extension',
+      isGameSet ? { path: `Mods/GameSets/${w.modName || w.modId}` } : undefined,
+    );
   }
 });
 

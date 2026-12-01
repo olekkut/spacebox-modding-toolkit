@@ -33,10 +33,14 @@ describe('Remote Spacebox GameSets Mirror (manifest + ZIP FileSource)', () => {
     expect(manifest).not.toBeNull();
     expect(manifest!.versions.length).toBe(2);
     expect(selectRemoteVersion(manifest!, '0.1.5.1')?.version).toBe('0.1.5.1');
+    expect(selectRemoteVersion(manifest!, '0.1.6')?.version).toBe('0.1.6');
     expect(selectRemoteVersion(manifest!)?.version).toBe('0.1.6');
     expect(selectRemoteVersion(manifest!, '9.9.9')?.version).toBe('0.1.6');
     expect(resolveRemotePackUrl('packs/default-0.1.5.1.zip')).toBe(
       `${REMOTE_GAMESETS_BASE_URL}/packs/default-0.1.5.1.zip`,
+    );
+    expect(resolveRemotePackUrl('packs/default-0.1.6.zip')).toBe(
+      `${REMOTE_GAMESETS_BASE_URL}/packs/default-0.1.6.zip`,
     );
   });
 

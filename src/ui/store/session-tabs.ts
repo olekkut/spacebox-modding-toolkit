@@ -9,11 +9,17 @@ import {
   type WorkspaceAtlas,
 } from '../../core/studio-workspace';
 import { createFieldSchemaRegistry } from '../../core/spacebox-help';
-import type { FieldSchemaRegistry } from '../../core/field-schema';
+import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
+import { parseLooseJson } from '../../core/gameset';
 import type { ItemJSON } from '../../core/items';
-import { DEFAULT_VERSION_ID, detectTargetVersionFromConfig, type SpaceboxVersionId } from '../../schema/versions';
+import {
+  DEFAULT_VERSION_ID,
+  detectTargetVersionFromWorkspace,
+  type SpaceboxVersionId,
+} from '../../schema/versions';
 import type { WorkspaceValidationInput } from '../../schema/validator';
 import { blockThumbCache } from '../block-thumb-renderer';
+import { loadCachedFieldHelpForVersion } from '../install-resources-cache';
 import { findTextureBytes } from '../preview/preview-utils';
 import {
   bytesToPngUrl,
@@ -257,7 +263,12 @@ export function getSessionTabs(host: SessionStoreHost): StudioSessionTab[] {
 }
 
 export function getSessionTitle(t: StudioSessionTab): string {
-  return t.titleOverride || t.workspace.modName || t.workspace.modId || 'Untitled';
+  if (t.titleOverride) return t.titleOverride;
+  const base = t.workspace.modName || t.workspace.modId || 'Untitled';
+  if (t.workspace.extendsMod?.toLowerCase() === 'empty' && t.workspace.version) {
+    return `${base} (${t.workspace.version})`;
+  }
+  return base;
 }
 
 export function isSessionDirty(host: SessionStoreHost, t: StudioSessionTab): boolean {
@@ -294,7 +305,9 @@ export function switchSessionTabOnHost(host: SessionStoreHost, tabId: string): v
   const t = list.find((x) => x.id === tabId);
   if (!t || tabId === host.activeSessionId) return;
   loadSessionTab(host, t);
+  const wasGlobalDirty = t.globalDirty;
   host.notify('workspace');
+  host._globalDirty = wasGlobalDirty;
   emitSessionListeners(host);
 }
 
@@ -404,6 +417,19 @@ export function setTargetVersionOnHost(host: SessionStoreHost, versionId: Spaceb
   if (ext && ext !== 'empty') {
     cfg.MinBaseVersion = versionId === '0.1.6' ? '0.1.6' : '0.1.5';
   }
+  // Reset field-help to clean built-in schema, then hydrate version-matched field-help.json from cache if available.
+  host.fieldSchema = createFieldSchemaRegistry();
+  host.fieldHelpLoadedFromInstall = false;
+  void loadCachedFieldHelpForVersion(versionId)
+    .then((bytes) => {
+      if (!bytes || host.targetVersion !== versionId) return;
+      host.entities.installResources.set('Resources/Editor/field-help.json', bytes);
+      host.workspace.installResources = host.entities.installResources;
+      host.fieldSchema = createFieldSchemaRegistry(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+      host.fieldHelpLoadedFromInstall = true;
+      host.notify('resources');
+    })
+    .catch(() => {});
   host.markDirty('config.json', 'meta');
   emitSessionListeners(host);
 }
@@ -454,7 +480,12 @@ export function replaceWorkspaceOnHost(
     host.openNextInNewTab = false;
     if (host.hasActiveSession) {
       const same = getSessionTabs(host).find(
-        (t) => !t.titleOverride && t.workspace.modId === ws.modId && (t.workspace.modName || '') === (ws.modName || ''),
+        (t) =>
+          !t.titleOverride &&
+          t.workspace.modId === ws.modId &&
+          (t.workspace.modName || '') === (ws.modName || '') &&
+          (t.workspace.version || '') === (ws.version || '') &&
+          (!ws.targetVersion || (t.targetVersion || t.workspace.targetVersion || '') === ws.targetVersion),
       );
       if (same) {
         if (same.id !== host.activeSessionId) switchSessionTabOnHost(host, same.id);
@@ -468,6 +499,62 @@ export function replaceWorkspaceOnHost(
   host.hasActiveSession = true;
   replaceWorkspaceNowOnHost(host, ws, handle);
   emitSessionListeners(host);
+}
+
+function collectWorkspaceVersionSignals(ws: StudioWorkspace): ReturnType<typeof detectTargetVersionFromWorkspace> {
+  const extra = ws.extraFiles ?? ws.rawFiles;
+  const filePaths: string[] = extra instanceof Map ? Array.from(extra.keys()) : extra ? Object.keys(extra) : [];
+  let shipsJson: Record<string, unknown> | null = null;
+  const shipsBytes =
+    extra instanceof Map ? extra.get('ships.json') : extra ? (extra as Record<string, Uint8Array>)['ships.json'] : undefined;
+  if (shipsBytes && shipsBytes.byteLength > 0) {
+    try {
+      const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        shipsJson = parsed as Record<string, unknown>;
+      }
+    } catch {}
+  }
+  const itemsIter =
+    ws.items instanceof Map
+      ? (Array.from(ws.items.values()) as unknown as Record<string, unknown>[])
+      : Array.isArray(ws.items)
+      ? (ws.items as unknown as Record<string, unknown>[])
+      : [];
+  const mobsIter =
+    ws.mobs instanceof Map
+      ? (Array.from(ws.mobs.values()) as unknown as Record<string, unknown>[])
+      : ws.mobs
+      ? (Object.values(ws.mobs) as unknown as Record<string, unknown>[])
+      : [];
+  const projIter =
+    ws.projectiles instanceof Map
+      ? (Array.from(ws.projectiles.values()) as unknown as Record<string, unknown>[])
+      : ws.projectiles
+      ? (Object.values(ws.projectiles) as unknown as Record<string, unknown>[])
+      : [];
+  return detectTargetVersionFromWorkspace({
+    config: ws.config ?? { ModId: ws.modId, Version: ws.version, Extends: ws.extendsMod },
+    filePaths,
+    blocks: ws.projects.map((p) =>
+      p.meta.rawBlockJson && typeof p.meta.rawBlockJson === 'object'
+        ? p.meta.rawBlockJson
+        : { ID: p.meta.blockId, Type: p.meta.rawType ?? p.meta.type, ...(p.meta.door ? { Door: p.meta.door } : {}) },
+    ),
+    items: itemsIter,
+    mobs: mobsIter,
+    projectiles: projIter,
+    shipsJson,
+    disassemblyJson:
+      ws.disassemblyConfig && typeof ws.disassemblyConfig === 'object'
+        ? (ws.disassemblyConfig as unknown as Record<string, unknown>)
+        : null,
+    generatorJson:
+      ws.generatorSettings && typeof ws.generatorSettings === 'object'
+        ? (ws.generatorSettings as unknown as Record<string, unknown>)
+        : null,
+    fieldHelpKeys: ws.fieldHelp ? Object.keys(ws.fieldHelp) : undefined,
+  });
 }
 
 export function replaceWorkspaceNowOnHost(
@@ -491,11 +578,9 @@ export function replaceWorkspaceNowOnHost(
   clearIconCacheOnHost(host);
   if (ws.targetVersion) {
     host.targetVersion = ws.targetVersion;
-    host.versionNotice = null;
+    host.versionNotice = ws.versionNotice ?? null;
   } else {
-    const detected = detectTargetVersionFromConfig(
-      ws.config ?? { ModId: ws.modId, Version: ws.version, Extends: ws.extendsMod },
-    );
+    const detected = collectWorkspaceVersionSignals(ws);
     host.targetVersion = detected.versionId;
     ws.targetVersion = detected.versionId;
     host.versionNotice = detected.detected ? null : detected.reason;

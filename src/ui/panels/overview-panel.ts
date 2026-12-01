@@ -293,7 +293,7 @@ export class OverviewPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Target Spacebox</span>
               <div class="dcc-prop-val" style="display:flex;align-items:center;gap:6px;">
-                <select id="ov-target-version">
+                <select id="ov-target-version" value="${this.store.targetVersion}">
                   ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === this.store.targetVersion ? 'selected' : ''}>${p.label}</option>`).join('')}
                 </select>
                 ${
@@ -411,8 +411,14 @@ export class OverviewPanel {
     const targetVerSel = this.container.querySelector('#ov-target-version') as HTMLSelectElement | null;
     targetVerSel?.addEventListener('change', () => {
       if (isSupportedVersionId(targetVerSel.value)) {
-        this.store.setTargetVersion(targetVerSel.value);
+        const prevDirty = this.store.dirty;
+        const prevRemoteVer = this.store.workspace.remoteDefaultVersion;
+        const nextVer = targetVerSel.value;
+        this.store.setTargetVersion(nextVer);
         this.render();
+        if (!prevDirty && prevRemoteVer && prevRemoteVer !== nextVer && this.store.onSwitchRemoteDefaultVersion) {
+          this.store.onSwitchRemoteDefaultVersion(nextVer);
+        }
       }
     });
 

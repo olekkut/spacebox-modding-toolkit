@@ -4,6 +4,8 @@
 
 const DB_NAME = 'sbx.installResources.v1';
 const STORE_NAME = 'files';
+const VERSIONED_FIELD_HELP_PREFIX = '__versioned_field_help__:';
+const UNVERSIONED_FIELD_HELP_META_KEY = '__meta_field_help_version__';
 
 const REJECTED_PATH_RE =
   /(?:^|\/)(?:shaders|dashboard|fonts)(?:\/|$)|(?:^|\/)(?:settings\.json|default_input\.json|theme\.json)$/i;
@@ -96,26 +98,46 @@ export function normalizeInstallResourcePath(rawPath: string): string | null {
   return null;
 }
 
-export async function loadCachedInstallResources(): Promise<Map<string, Uint8Array>> {
+function toBytes(val: unknown): Uint8Array | null {
+  if (val instanceof Uint8Array && val.byteLength > 0) return val;
+  if (val instanceof ArrayBuffer && val.byteLength > 0) return new Uint8Array(val);
+  return null;
+}
+
+export async function loadCachedInstallResources(preferredVersion?: string): Promise<Map<string, Uint8Array>> {
   const out = new Map<string, Uint8Array>();
   const db = await openDb();
   if (!db) return out;
+  const wantVer = preferredVersion?.trim() || '';
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.openCursor();
+      let versionedHelp: Uint8Array | null = null;
+      let metaVer = '';
       req.onsuccess = () => {
         const cur = req.result;
         if (cur) {
-          const val = cur.value;
-          if (typeof cur.key === 'string' && val instanceof Uint8Array && val.byteLength > 0) {
-            out.set(cur.key, val);
-          } else if (typeof cur.key === 'string' && val instanceof ArrayBuffer && val.byteLength > 0) {
-            out.set(cur.key, new Uint8Array(val));
+          if (typeof cur.key === 'string') {
+            const bytes = toBytes(cur.value);
+            if (cur.key === UNVERSIONED_FIELD_HELP_META_KEY && bytes) {
+              metaVer = new TextDecoder().decode(bytes).trim();
+            } else if (wantVer && cur.key === `${VERSIONED_FIELD_HELP_PREFIX}${wantVer}` && bytes) {
+              versionedHelp = bytes;
+            } else if (!cur.key.startsWith('__') && bytes) {
+              out.set(cur.key, bytes);
+            }
           }
           cur.continue();
         } else {
+          if (wantVer) {
+            if (versionedHelp) {
+              out.set('Resources/Editor/field-help.json', versionedHelp);
+            } else if (metaVer && metaVer !== wantVer) {
+              out.delete('Resources/Editor/field-help.json');
+            }
+          }
           resolve(out);
         }
       };
@@ -126,13 +148,22 @@ export async function loadCachedInstallResources(): Promise<Map<string, Uint8Arr
   });
 }
 
+export async function loadCachedFieldHelpForVersion(version: string): Promise<Uint8Array | null> {
+  const wantVer = version.trim();
+  if (!wantVer) return null;
+  const cached = await loadCachedInstallResources(wantVer);
+  return cached.get('Resources/Editor/field-help.json') ?? null;
+}
+
 export async function saveCachedInstallResources(
   entries: Map<string, Uint8Array> | Record<string, Uint8Array>,
+  opts?: { version?: string } | string,
 ): Promise<number> {
   const list = entries instanceof Map ? Array.from(entries.entries()) : Object.entries(entries);
   if (list.length === 0) return 0;
   const db = await openDb();
   if (!db) return 0;
+  const versionTag = typeof opts === 'string' ? opts.trim() : opts?.version?.trim() || '';
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -142,6 +173,14 @@ export async function saveCachedInstallResources(
         const canonical = normalizeInstallResourcePath(k);
         if (canonical && v && v.byteLength > 0) {
           store.put(v, canonical);
+          if (canonical === 'Resources/Editor/field-help.json') {
+            if (versionTag) {
+              store.put(v, `${VERSIONED_FIELD_HELP_PREFIX}${versionTag}`);
+              store.put(new TextEncoder().encode(versionTag), UNVERSIONED_FIELD_HELP_META_KEY);
+            } else {
+              store.delete(UNVERSIONED_FIELD_HELP_META_KEY);
+            }
+          }
           count++;
         }
       }
