@@ -7,11 +7,18 @@ import { ItemPickerModal } from '../components/item-picker-modal';
 import { MobPreview, type MobAnimationState } from '../preview/mob-preview';
 import { iconSvg } from '../components/icons';
 import { installFieldTooltips } from '../components/field-help-tooltip';
-import { handleDynamicImportFailure } from '../components/chunk-recovery';
+import { globalPluginRegistry } from '../../core/plugins';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  bindEntityPluginActions,
+  ensureBuiltinPluginsRegistered,
+  renderEntityPluginActionsHtml,
+  syncRegistryWithStore,
+} from '../plugins';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
-import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
+import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
 export class MobsPanel {
   private container: HTMLElement;
@@ -25,6 +32,7 @@ export class MobsPanel {
   private unsub: (() => void) | null = null;
   private unsubWiki: (() => void) | null = null;
   private mounted = false;
+  private isRendering = false;
   private leftSplitter: Splitter | null = null;
   private rightSplitter: Splitter | null = null;
 
@@ -52,7 +60,11 @@ export class MobsPanel {
           this.render();
         }
       });
-      this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
+      ensureBuiltinPluginsRegistered();
+      this.unsubWiki = globalPluginRegistry.subscribe(() => {
+        if (!this.mounted || this.isRendering) return;
+        this.render();
+      });
       this.mounted = true;
     }
 
@@ -127,6 +139,16 @@ export class MobsPanel {
   }
 
   render(): void {
+    if (this.isRendering) return;
+    this.isRendering = true;
+    try {
+      this.renderInner();
+    } finally {
+      this.isRendering = false;
+    }
+  }
+
+  private renderInner(): void {
     if (this.leftSplitter) {
       this.leftSplitter.destroy();
       this.leftSplitter = null;
@@ -140,8 +162,17 @@ export class MobsPanel {
     if (!this.selectedId || !this.store.entities.mobs.has(this.selectedId)) {
       this.selectedId = mobKeys[0] ?? null;
     }
+    syncRegistryWithStore(this.store);
     const currentMob = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
-    const wikiActive = isWikiAddonActiveForWorkspace(loadWikiAddonPrefs(), this.store.workspace.extendsMod);
+    const mobPluginActionsHtml =
+      currentMob && this.selectedId
+        ? renderEntityPluginActionsHtml(
+            this.store,
+            'mob',
+            { mobId: this.selectedId, mob: currentMob },
+            { buttonClass: 'dcc-icon-btn' },
+          )
+        : '';
     const hasRealModel = Boolean(currentMob?.Model && resolveMobAsset(this.store.entities.mobAssets, currentMob.Model));
     const hasRealTex = Boolean(currentMob?.Texture && resolveMobAsset(this.store.entities.mobAssets, currentMob.Texture));
     const missingAssets = currentMob && (!hasRealModel || !hasRealTex);
@@ -191,7 +222,7 @@ export class MobsPanel {
               <button type="button" id="mo-load-files-top-btn" class="dcc-icon-btn" title="Load .obj model &amp; .png texture files">${iconSvg('upload', 11)} Load .obj/.png</button>
               <button type="button" id="mo-reset-cam-btn" class="dcc-icon-btn">Reset</button>
               <button type="button" id="mo-raw-json-btn" class="dcc-icon-btn" title="Edit Raw Mob JSON">{ } JSON</button>
-              ${wikiActive ? '<button type="button" id="mo-wiki-btn" class="dcc-icon-btn" title="Generate MediaWiki MobInfobox source &amp; 3D PNG">Wiki</button>' : ''}
+              ${mobPluginActionsHtml}
             </div>
           </div>
           <div id="mo-preview-mount" style="flex:1;position:relative;overflow:hidden;background:var(--bg);"></div>
@@ -273,7 +304,10 @@ export class MobsPanel {
     }
 
     const wikiPrefs = loadWikiAddonPrefs();
-    const showWikiLinks = isWikiAddonActiveForWorkspace(wikiPrefs, this.store.workspace.extendsMod) && wikiPrefs.showListLinks;
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks =
+      globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID) &&
+      Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
 
     return keys
@@ -727,24 +761,26 @@ export class MobsPanel {
       void this.store.loadMobAssetFiles(assetFileIn.files, m).then((msg) => this.cb.onStatus(msg));
     });
 
-    // Raw JSON & Wiki Modals
-    const wikiBtn = this.container.querySelector('#mo-wiki-btn') as HTMLElement | null;
-    wikiBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const mobId = this.selectedId;
-      const m = this.store.entities.mobs.get(mobId);
-      if (!m) return;
-      const pngDataUrl = this.preview?.renderWikiPng(loadWikiAddonPrefs().imageSize) ?? null;
-      void import('../components/wiki-modal')
-        .then((mod) => {
-          mod.openMobWikiModal(this.store, mobId, m, pngDataUrl, (msg) => this.cb.onStatus(msg));
-        })
-        .catch((err) => {
-          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.cb.onError(`Stale module (${ctx}) — reload tab`))) {
-            this.cb.onError(err instanceof Error ? err.message : String(err));
-          }
-        });
-    });
+    // Raw JSON & Entity Plugin Context Actions (MediaWiki & custom mob plugins)
+    bindEntityPluginActions(
+      this.container,
+      this.store,
+      'mob',
+      () => {
+        const mobId = this.selectedId;
+        const mob = mobId ? this.store.entities.mobs.get(mobId) : undefined;
+        if (!mobId || !mob) return null;
+        return {
+          mobId,
+          mob,
+          renderWikiPng: (size: number) => this.preview?.renderWikiPng(size) ?? null,
+        };
+      },
+      {
+        onStatus: (msg) => this.cb.onStatus(msg),
+        onError: (msg) => this.cb.onError(msg),
+      },
+    );
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
     rawBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;

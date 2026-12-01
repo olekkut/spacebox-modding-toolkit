@@ -22,6 +22,12 @@ import { NavBar, type NavBarPrefs } from '../components/nav-bar';
 import { DockManager } from '../components/dock-manager';
 import { mountInlineProgress } from '../components/progress-bar';
 import { downloadBlob } from '../components/render-preserve';
+import { globalPluginRegistry } from '../../core/plugins';
+import {
+  bindEntityPluginActions,
+  ensureBuiltinPluginsRegistered,
+  renderEntityPluginActionsHtml,
+} from '../plugins';
 import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type Row, type ShipBuilderState } from './ship-builder-core';
 
 const ROLLS = [0, 90, 180, 270];
@@ -507,7 +513,81 @@ export function createShipBuilderController(opts: {
     ($('num-hollow') as HTMLInputElement).value = String(S.profile.hollow.thickness);
     ($('chk-flip') as HTMLInputElement).checked = S.profile.flipZ;
     renderShapes();
+    renderShipPluginActions();
   }
+
+  // ---------- ship entity plugin context actions ----------
+  let shipPluginHostEl: HTMLElement | null = null;
+  let renderingShipPlugins = false;
+
+  function ensureShipPluginHost(): HTMLElement | null {
+    if (shipPluginHostEl && shipPluginHostEl.parentElement) return shipPluginHostEl;
+    const existing = document.getElementById('ship-plugin-actions') as HTMLElement | null;
+    if (existing) {
+      shipPluginHostEl = existing;
+      return existing;
+    }
+    const bar =
+      document.querySelector<HTMLElement>('#ws-ships .ship-bar') ??
+      $('tools')?.parentElement ??
+      document.getElementById('ws-ships');
+    if (!bar) return null;
+    const host = document.createElement('span');
+    host.id = 'ship-plugin-actions';
+    host.className = 'ship-plugin-actions';
+    host.style.display = 'none';
+    host.style.alignItems = 'center';
+    host.style.gap = '4px';
+    const saveProfileBtn = bar.querySelector('#btn-save-profile');
+    if (saveProfileBtn && typeof bar.insertBefore === 'function') {
+      bar.insertBefore(host, saveProfileBtn);
+    } else {
+      bar.appendChild(host);
+    }
+    shipPluginHostEl = host;
+    return host;
+  }
+
+  function getShipEntityPayload(): Record<string, unknown> {
+    const grid = S.final ?? S.source ?? null;
+    let blockCount = 0;
+    if (S.final?.data) {
+      for (let i = 0; i < S.final.data.length; i++) {
+        if (S.final.data[i] !== 0) blockCount++;
+      }
+    }
+    return { grid, blockCount, state: S };
+  }
+
+  function renderShipPluginActions(): void {
+    if (renderingShipPlugins) return;
+    renderingShipPlugins = true;
+    try {
+      const host = ensureShipPluginHost();
+      if (!host) return;
+      const html = renderEntityPluginActionsHtml(opts.store, 'ship', getShipEntityPayload());
+      host.innerHTML = html;
+      host.style.display = html ? 'inline-flex' : 'none';
+      if (html) {
+        bindEntityPluginActions(host, opts.store, 'ship', getShipEntityPayload, {
+          onStatus: status,
+          onError: fail,
+        });
+      }
+    } finally {
+      renderingShipPlugins = false;
+    }
+  }
+
+  ensureBuiltinPluginsRegistered();
+  globalPluginRegistry.subscribe(() => {
+    renderShipPluginActions();
+  });
+  opts.store.subscribe((kind) => {
+    if (kind === 'workspace' || kind === 'meta') {
+      renderShipPluginActions();
+    }
+  });
 
   // ---------- file buttons, drag & drop, extension zips, and profile I/O ----------
   $('btn-gameset').addEventListener('click', () => $('in-gameset').click());

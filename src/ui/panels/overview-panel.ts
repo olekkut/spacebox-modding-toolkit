@@ -2,7 +2,13 @@ import { StudioStore } from '../studio-store';
 import { computeOverviewCounts } from '../../core/gameset-counts';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
-import { handleDynamicImportFailure } from '../components/chunk-recovery';
+import { globalPluginRegistry } from '../../core/plugins';
+import {
+  MEDIAWIKI_PLUGIN_ID,
+  createPluginRuntimeContext,
+  ensureBuiltinPluginsRegistered,
+  syncRegistryWithStore,
+} from '../plugins';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -12,7 +18,7 @@ import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions'
 import { canMigrate, previewMigration } from '../../schema/migrator';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl } from '../../core/wiki-export';
-import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
+import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
 export class OverviewPanel {
   private container: HTMLElement;
@@ -25,17 +31,23 @@ export class OverviewPanel {
   private iconObjectUrl: string | null = null;
   private lastIconBytes: Uint8Array | null = null;
   private lastIconSig = '';
+  private mounted = false;
+  private isRendering = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
     this.store = store;
     this.callbacks = callbacks;
+    ensureBuiltinPluginsRegistered();
     this.unsub = this.store.subscribe((kind) => {
       if (kind === 'workspace' || kind === 'meta' || kind === 'saved') {
         this.render();
       }
     });
-    this.unsubWiki = onWikiAddonPrefsChange(() => this.render());
+    this.unsubWiki = globalPluginRegistry.subscribe(() => {
+      if (!this.mounted || this.isRendering) return;
+      this.render();
+    });
   }
 
   private getConfigObject(): Record<string, unknown> {
@@ -66,10 +78,21 @@ export class OverviewPanel {
   }
 
   mount(): void {
+    this.mounted = true;
     this.render();
   }
 
   render(): void {
+    if (this.isRendering) return;
+    this.isRendering = true;
+    try {
+      this.renderInner();
+    } finally {
+      this.isRendering = false;
+    }
+  }
+
+  private renderInner(): void {
     if (this.dynamicParamsEditor) {
       this.dynamicParamsEditor.destroy();
       this.dynamicParamsEditor = null;
@@ -188,23 +211,29 @@ export class OverviewPanel {
           </div>
 
           ${(() => {
+            const evalCtx = syncRegistryWithStore(this.store);
             const wikiPrefs = loadWikiAddonPrefs();
-            const wikiActive = isWikiAddonActiveForWorkspace(wikiPrefs, String(cfg.Extends ?? ws.extendsMod ?? ''));
-            if (!wikiActive) return '';
-            const preset = getActiveWikiPreset(wikiPrefs);
-            const base = (preset.baseUrl || 'https://spacebox.miraheze.org/wiki').replace(/\/+$/, '');
-            const links: Array<[string, string]> = [
-              ['Main Page', `${base}/Main_Page`],
-              ['Blocks', `${base}/Blocks`],
-              ['Mobs', `${base}/Mobs`],
-              [`Cat:${preset.blockCategory || 'Blocks'}`, `${base}/Category:${encodeURIComponent(preset.blockCategory || 'Blocks')}`],
-              [`Cat:${preset.itemCategory || 'Items'}`, `${base}/Category:${encodeURIComponent(preset.itemCategory || 'Items')}`],
-              [`Cat:${preset.mobCategory || 'Mobs'}`, `${base}/Category:${encodeURIComponent(preset.mobCategory || 'Mobs')}`],
-              [`Tpl:${preset.blockTemplate || 'BlockInfobox'}`, `${base}/Template:${encodeURIComponent(preset.blockTemplate || 'BlockInfobox')}`],
-              [`Tpl:${preset.itemTemplate || 'ItemInfobox'}`, `${base}/Template:${encodeURIComponent(preset.itemTemplate || 'ItemInfobox')}`],
-              [`Tpl:${preset.mobTemplate || 'MobInfobox'}`, `${base}/Template:${encodeURIComponent(preset.mobTemplate || 'MobInfobox')}`],
-            ];
-            return `
+            const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+            const extraExporters = globalPluginRegistry
+              .getExporters(evalCtx)
+              .filter((e) => e.id !== 'mediawiki-pack');
+            let html = '';
+
+            if (wikiActive) {
+              const preset = getActiveWikiPreset(wikiPrefs);
+              const base = (preset.baseUrl || 'https://spacebox.miraheze.org/wiki').replace(/\/+$/, '');
+              const links: Array<[string, string]> = [
+                ['Main Page', `${base}/Main_Page`],
+                ['Blocks', `${base}/Blocks`],
+                ['Mobs', `${base}/Mobs`],
+                [`Cat:${preset.blockCategory || 'Blocks'}`, `${base}/Category:${encodeURIComponent(preset.blockCategory || 'Blocks')}`],
+                [`Cat:${preset.itemCategory || 'Items'}`, `${base}/Category:${encodeURIComponent(preset.itemCategory || 'Items')}`],
+                [`Cat:${preset.mobCategory || 'Mobs'}`, `${base}/Category:${encodeURIComponent(preset.mobCategory || 'Mobs')}`],
+                [`Tpl:${preset.blockTemplate || 'BlockInfobox'}`, `${base}/Template:${encodeURIComponent(preset.blockTemplate || 'BlockInfobox')}`],
+                [`Tpl:${preset.itemTemplate || 'ItemInfobox'}`, `${base}/Template:${encodeURIComponent(preset.itemTemplate || 'ItemInfobox')}`],
+                [`Tpl:${preset.mobTemplate || 'MobInfobox'}`, `${base}/Template:${encodeURIComponent(preset.mobTemplate || 'MobInfobox')}`],
+              ];
+              html += `
           <div class="dcc-sec-hdr">
             <span>MediaWiki Export</span>
             <span class="chev">▾</span>
@@ -223,6 +252,26 @@ export class OverviewPanel {
                 .join('')}
             </div>
           </div>`;
+            }
+
+            if (extraExporters.length > 0) {
+              html += `
+          <div class="dcc-sec-hdr">
+            <span>Plugin Exporters</span>
+            <span class="chev">▾</span>
+          </div>
+          <div id="ov-plugin-exporters" class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:6px;font-size:11px;">
+            ${extraExporters
+              .map(
+                (exp) => `
+              <button type="button" class="ov-plugin-exporter-btn dcc-icon-btn" data-exporter-id="${escapeHtml(exp.id)}" title="${escapeHtml(exp.description || exp.label)}" style="width:100%;justify-content:flex-start;padding:5px 8px;font-size:11px;">
+                ${iconSvg('download', 11)} ${escapeHtml(exp.label)}
+              </button>`,
+              )
+              .join('')}
+          </div>`;
+            }
+            return html;
           })()}
         </aside>
 
@@ -367,25 +416,29 @@ export class OverviewPanel {
       }
     });
 
+    const runExporterById = (exporterId: string) => {
+      const evalCtx = syncRegistryWithStore(this.store);
+      const exp = globalPluginRegistry.getExporters(evalCtx).find((e) => e.id === exporterId);
+      if (!exp?.exportWorkspace) return;
+      const runtimeCtx = createPluginRuntimeContext(this.store, exp.pluginId, {
+        onStatus: (msg) => this.callbacks?.onStatus(msg),
+        onError: (msg) => this.callbacks?.onError(msg),
+      });
+      void Promise.resolve(exp.exportWorkspace(runtimeCtx)).catch((err) => {
+        this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+      });
+    };
+
     const wikiPackBtn = this.container.querySelector('#ov-export-wiki-zip') as HTMLButtonElement | null;
     wikiPackBtn?.addEventListener('click', () => {
-      void import('../components/wiki-modal')
-        .then(async (mod) => {
-          try {
-            const asyncExport = (mod as { exportWikiPackZipAsync?: (s: StudioStore, opts?: { includeBlockRenders?: boolean }) => Promise<string> }).exportWikiPackZipAsync;
-            const msg = typeof asyncExport === 'function'
-              ? await asyncExport(this.store, { includeBlockRenders: true })
-              : mod.exportWikiPackZip(this.store, true);
-            this.callbacks?.onStatus(msg);
-          } catch (err) {
-            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
-          }
-        })
-        .catch((err) => {
-          if (!handleDynamicImportFailure(err, 'MediaWiki exporter', (ctx) => this.callbacks?.onError(`Stale module (${ctx}) — reload tab`))) {
-            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
-          }
-        });
+      runExporterById('mediawiki-pack');
+    });
+
+    this.container.querySelectorAll<HTMLElement>('.ov-plugin-exporter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const expId = btn.dataset.exporterId;
+        if (expId) runExporterById(expId);
+      });
     });
 
     // "..." menu per field: reset to the documented default, copy/paste JSON, remove optional fields.
@@ -506,6 +559,7 @@ export class OverviewPanel {
   }
 
   unmount(): void {
+    this.mounted = false;
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
