@@ -16,7 +16,9 @@ import { DockManager, type DockZone } from '../components/dock-manager';
 import { ribbonIconSvg } from '../components/icons';
 import type { Backstage } from '../components/backstage';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from '../components/chunk-recovery';
+import { listLayoutPresets, type WorkspaceLayoutPreset } from '../../core/window-layout';
 import { ToolkitPluginHost, globalPluginHost } from '../plugins';
+import { attachTilingKeybinds } from '../windowing';
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 
@@ -41,6 +43,9 @@ export interface WorkspaceShell {
   registerNavBar: (nb: NavBar) => void;
   registerDockManager: (dm: DockManager, ws?: WorkspaceTabId, zones?: Partial<Record<DockZone, HTMLElement>>) => void;
   getDockManagers: () => readonly DockManager[];
+  getActiveDockManager: () => DockManager | null;
+  applyLayoutPreset: (presetIdOrPreset: string | WorkspaceLayoutPreset) => boolean;
+  saveCurrentLayoutPreset: (name: string) => WorkspaceLayoutPreset | null;
   setRibbon: (r: Ribbon | null) => void;
   getRibbon: () => Ribbon | null;
   setBackstage: (b: Backstage | null) => void;
@@ -168,7 +173,7 @@ export function createWorkspaceShell(opts: {
     document.querySelectorAll('#ws-tabs button[data-ws]').forEach((b) => {
       const on = (b as HTMLButtonElement).dataset.ws === activeWs;
       b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute?.('aria-selected', on ? 'true' : 'false');
     });
   }
 
@@ -395,7 +400,7 @@ export function createWorkspaceShell(opts: {
     $('ws-ships').classList.toggle('on', tab === 'ships');
     updateWorkspaceHeader();
 
-    if (swOpts?.updateHash !== false) {
+    if (swOpts?.updateHash !== false && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
       const nextHash = `#${tab}`;
       if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash);
     }
@@ -590,6 +595,65 @@ export function createWorkspaceShell(opts: {
     onError: fail,
   });
 
+  function getActiveDockManager(): DockManager | null {
+    const entry = dockByWorkspace.get(activeWs);
+    if (entry) return entry.dm;
+    return dockManagers[dockManagers.length - 1] ?? null;
+  }
+
+  function applyLayoutPreset(presetIdOrPreset: string | WorkspaceLayoutPreset): boolean {
+    const dm = getActiveDockManager();
+    if (!dm) return false;
+    const ok = dm.applyLayoutPreset(presetIdOrPreset);
+    if (ok) viewer.requestRender();
+    return ok;
+  }
+
+  function saveCurrentLayoutPreset(name: string): WorkspaceLayoutPreset | null {
+    const dm = getActiveDockManager();
+    if (!dm) return null;
+    return dm.captureAsPreset(name);
+  }
+
+  const unbindTilingKeybinds = attachTilingKeybinds({
+    focusDirection: (dir) => {
+      const dm = getActiveDockManager();
+      return dm ? dm.focusDirection(dir) : false;
+    },
+    swapDirection: (dir) => {
+      const dm = getActiveDockManager();
+      return dm ? dm.swapDirection(dir) : false;
+    },
+    toggleFloatActive: () => {
+      const dm = getActiveDockManager();
+      if (!dm) return false;
+      const targetId = dm.activePanelId;
+      if (!targetId) return false;
+      dm.toggleFloat(targetId);
+      return true;
+    },
+    toggleMonocleActive: () => {
+      const dm = getActiveDockManager();
+      return dm ? dm.toggleMonocle() : false;
+    },
+    toggleSplitDirection: () => {
+      const dm = getActiveDockManager();
+      return dm ? dm.toggleSplitDirection() : false;
+    },
+    resizeActiveStep: (delta) => {
+      const dm = getActiveDockManager();
+      return dm ? dm.resizeActiveStep(delta) : false;
+    },
+    applyPresetByIndex: (index) => {
+      const presets = listLayoutPresets();
+      const hit = presets[index];
+      if (!hit) return false;
+      const ok = applyLayoutPreset(hit);
+      if (ok) status(`Applied window layout preset "${hit.name}"`);
+      return ok;
+    },
+  });
+
   return {
     getActiveWs: () => activeWs,
     getNavPrefs: () => navPrefs,
@@ -613,6 +677,9 @@ export function createWorkspaceShell(opts: {
       pluginHost.refreshPanels();
     },
     getDockManagers: () => dockManagers,
+    getActiveDockManager,
+    applyLayoutPreset,
+    saveCurrentLayoutPreset,
     setRibbon: (r) => {
       ribbon = r;
     },
@@ -629,7 +696,9 @@ export function createWorkspaceShell(opts: {
     refreshChrome,
     notifyStaleDeploy,
     destroy: () => {
+      unbindTilingKeybinds();
       unbindPluginHost();
+      for (const dm of dockManagers) dm.destroy();
     },
   };
 }

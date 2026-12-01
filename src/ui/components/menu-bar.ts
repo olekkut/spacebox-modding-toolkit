@@ -38,6 +38,14 @@ export type BuiltinMenuActionId =
   // Window
   | 'window:toggle-left'
   | 'window:toggle-right'
+  | 'window:toggle-float'
+  | 'window:toggle-monocle'
+  | 'window:toggle-split'
+  | 'window:preset-default-studio'
+  | 'window:preset-wide-3d'
+  | 'window:preset-dual-inspector'
+  | 'window:preset-tiling-focus'
+  | 'window:save-preset'
   | 'window:reset-splitters'
   | 'window:reset-layout'
   | 'app:preferences'
@@ -123,6 +131,16 @@ export const STUDIO_MENUS: MenuGroupDef[] = [
     items: [
       { id: 'window:toggle-left', label: 'Toggle Left Outliner / Tree' },
       { id: 'window:toggle-right', label: 'Toggle Right Inspector' },
+      { separator: true },
+      { id: 'window:toggle-float', label: 'Toggle Active Window Float / Tile', shortcut: 'Alt+F' },
+      { id: 'window:toggle-monocle', label: 'Toggle Active Window Monocle', shortcut: 'Alt+M' },
+      { id: 'window:toggle-split', label: 'Toggle Split Direction', shortcut: 'Alt+V' },
+      { separator: true },
+      { id: 'window:preset-default-studio', label: 'Layout Preset: Default Studio' },
+      { id: 'window:preset-wide-3d', label: 'Layout Preset: Wide 3D' },
+      { id: 'window:preset-dual-inspector', label: 'Layout Preset: Dual Inspector' },
+      { id: 'window:preset-tiling-focus', label: 'Layout Preset: Tiling Focus' },
+      { id: 'window:save-preset', label: 'Save Current Window Layout as Preset...' },
       { separator: true },
       { id: 'window:reset-splitters', label: 'Reset All Panel Splitters to Default' },
       { id: 'window:reset-layout', label: 'Reset Window Layout (docked and floating panels)' },
