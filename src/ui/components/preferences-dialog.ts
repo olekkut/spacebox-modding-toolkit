@@ -528,6 +528,7 @@ export class PreferencesDialog {
         html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Outer stage gap (0–16 px)</span><input type="number" id="pf-wm-outer-gap" min="0" max="16" data-pf-num="wm.outerGap" value="${wm.outerGap}" style="width:76px;" /></div>`,
       });
       out.push(this.check('wm.magneticSnap', 'Magnetic snap to stage margins & sibling edges', wm.magneticSnap, 'hold Shift while dragging to bypass'));
+      out.push(this.check('wm.showSnapGuides', 'Show magnetic alignment guide lines', wm.showSnapGuides, 'opt-in visual ruler lines when edges align'));
       out.push({
         k: 'snap threshold distance pixels magnetic',
         html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Magnetic snap threshold (4–32 px)</span><input type="number" id="pf-wm-snap-threshold" min="4" max="32" data-pf-num="wm.snapThreshold" value="${wm.snapThreshold}" style="width:76px;" /></div>`,

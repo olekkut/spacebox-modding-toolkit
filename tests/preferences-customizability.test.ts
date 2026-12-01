@@ -125,6 +125,10 @@ describe('Milestone 4A: Pure Preferences, Customizability UI, Layout Presets & K
       animationsEnabled: false,
     });
 
+    expect(DEFAULT_WM_PREFS.showSnapGuides).toBe(false);
+    expect(DEFAULT_WM_PREFS.innerGap).toBe(6);
+    expect(DEFAULT_WM_PREFS.outerGap).toBe(6);
+
     saveWindowManagerPrefs({
       defaultMode: 'tiling',
       innerGap: 25,
@@ -139,10 +143,14 @@ describe('Milestone 4A: Pure Preferences, Customizability UI, Layout Presets & K
       innerGap: 16,
       outerGap: 0,
       magneticSnap: false,
+      showSnapGuides: false,
       snapThreshold: 4,
       snapAnimations: false,
       activePresetId: 'wide-3d',
     });
+
+    saveWindowManagerPrefs({ ...DEFAULT_WM_PREFS, showSnapGuides: true });
+    expect(loadWindowManagerPrefs().showSnapGuides).toBe(true);
 
     saveWorkspaceDefaultsPrefs({
       defaultTargetVersion: '0.1.5.1',
@@ -269,6 +277,12 @@ describe('Milestone 4A: Pure Preferences, Customizability UI, Layout Presets & K
     });
 
     dlg.open('layout');
+    const guidesCheckbox = root.querySelector<HTMLInputElement>('[data-pf-check="wm.showSnapGuides"]')!;
+    expect(guidesCheckbox).not.toBeNull();
+    expect(guidesCheckbox.checked).toBe(false);
+    guidesCheckbox.checked = true;
+    guidesCheckbox.dispatchEvent({ type: 'change', bubbles: true } as unknown as Event);
+
     const innerGapInput = root.querySelector<HTMLInputElement>('#pf-wm-inner-gap')!;
     innerGapInput.value = '10';
     innerGapInput.dispatchEvent({ type: 'input', bubbles: true } as unknown as Event);
@@ -309,6 +323,7 @@ describe('Milestone 4A: Pure Preferences, Customizability UI, Layout Presets & K
     expect(appliedPresets.length).toBe(1);
     expect(appliedValues[0]!.wm?.innerGap).toBe(10);
     expect(appliedValues[0]!.wm?.outerGap).toBe(12);
+    expect(appliedValues[0]!.wm?.showSnapGuides).toBe(true);
     expect(dlg.isOpen).toBe(false);
   });
 

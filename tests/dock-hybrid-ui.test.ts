@@ -173,7 +173,7 @@ describe('Milestone 3C: Hybrid Tiling + Floating DockManager, Magnetic Snap & Sh
     expect(right.querySelector('.dock-row')).toBeNull();
   });
 
-  it('3. Applies magnetic edge alignment with live guides during drag/resize, honors Shift bypass, and snaps to top-left quarter on corner drop', () => {
+  it('3. Applies calm magnetic edge alignment (no default ruler crosshairs, opt-in guides), honors Shift bypass, avoids top-viewport hijacking, and snaps on corner drop', () => {
     const { stage, dm } = setupStageAndDock();
     dm.setGapConfig({ outerGap: 4, snapThreshold: 14, magneticSnap: true });
 
@@ -193,7 +193,19 @@ describe('Milestone 3C: Hybrid Tiling + Floating DockManager, Magnetic Snap & Sh
       target: outlinerBar,
     } as unknown as Event);
 
-    // Move to clientX=556 -> raw x = 546, within 6px of 'blocks' right edge (540)! Should magnetically snap to x=540 and show guide!
+    // Move to clientX=556 -> raw x = 546, within 6px of 'blocks' right edge (540): gently snaps to x=540 WITHOUT drawing default ruler crosshairs!
+    outlinerBar.dispatchEvent({
+      type: 'pointermove',
+      pointerId: 1,
+      clientX: 556,
+      clientY: 130,
+      shiftKey: false,
+    } as unknown as Event);
+    expect(dm.state.outliner!.rect!.x).toBe(540);
+    expect(stage.querySelectorAll('.dock-snap-guide').length).toBe(0);
+
+    // Opting in to showSnapGuides renders subtle alignment guide lines
+    dm.setShowSnapGuides(true);
     outlinerBar.dispatchEvent({
       type: 'pointermove',
       pointerId: 1,
@@ -215,6 +227,18 @@ describe('Milestone 3C: Hybrid Tiling + Floating DockManager, Magnetic Snap & Sh
     expect(dm.state.outliner!.rect!.x).toBe(546);
     expect(stage.querySelectorAll('.dock-snap-guide').length).toBe(0);
 
+    // Drag near top of 3D viewport (clientX=500, clientY=12) without Alt -> NEVER hijacks top half of viewport!
+    const snapPreview = stage.querySelector('.dock-snap-preview') as HTMLElement;
+    outlinerBar.dispatchEvent({
+      type: 'pointermove',
+      pointerId: 1,
+      clientX: 500,
+      clientY: 12,
+      shiftKey: false,
+      altKey: false,
+    } as unknown as Event);
+    expect(snapPreview.hidden).toBe(true);
+
     // Drag into top-left corner (clientX=12, clientY=12) without Shift -> shows quarter-tl preview & snaps on drop!
     outlinerBar.dispatchEvent({
       type: 'pointermove',
@@ -223,7 +247,6 @@ describe('Milestone 3C: Hybrid Tiling + Floating DockManager, Magnetic Snap & Sh
       clientY: 12,
       shiftKey: false,
     } as unknown as Event);
-    const snapPreview = stage.querySelector('.dock-snap-preview') as HTMLElement;
     expect(snapPreview.hidden).toBe(false);
     expect(snapPreview.dataset.snapKind).toBe('quarter-tl');
 
@@ -265,6 +288,24 @@ describe('Milestone 3C: Hybrid Tiling + Floating DockManager, Magnetic Snap & Sh
     expect(dm.applyLayoutPreset(savedPreset.id)).toBe(true);
     expect(dm.isFloating('blocks')).toBe(true);
     expect(dm.state.blocks!.rect).toEqual({ x: 80, y: 90, w: 280, h: 260 });
+
+    // Detaching multiple panels without explicit rects staggers positions so titlebars do not overlap
+    dm.resetLayout();
+    dm.float('blocks');
+    dm.float('outliner');
+    dm.float('inspector');
+    const rBlocks = dm.state.blocks!.rect!;
+    const rOutliner = dm.state.outliner!.rect!;
+    const rInspector = dm.state.inspector!.rect!;
+    expect(Math.hypot(rBlocks.x - rOutliner.x, rBlocks.y - rOutliner.y)).toBeGreaterThanOrEqual(24);
+    expect(Math.hypot(rOutliner.x - rInspector.x, rOutliner.y - rInspector.y)).toBeGreaterThanOrEqual(24);
+
+    dm.dockHome('blocks');
+    dm.dockHome('outliner');
+    dm.dockHome('inspector');
+    expect(dm.isFloating('blocks')).toBe(false);
+    expect(dm.isFloating('outliner')).toBe(false);
+    expect(dm.isFloating('inspector')).toBe(false);
 
     dm.destroy();
   });

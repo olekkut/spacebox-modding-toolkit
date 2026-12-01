@@ -182,6 +182,8 @@ export function initThreeViewport(ctx: StudioContext): void {
   if (typeof ResizeObserver !== 'undefined') {
     ctx.resizeObs = new ResizeObserver(() => resizeViewport(ctx));
     ctx.resizeObs.observe(wrap);
+    const uvCanvasWrap = ctx.root.querySelector<HTMLElement>('#st-canvas-wrap');
+    if (uvCanvasWrap) ctx.resizeObs.observe(uvCanvasWrap);
   }
   requestStudioRender(ctx);
 }
