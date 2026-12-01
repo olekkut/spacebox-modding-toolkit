@@ -5,10 +5,11 @@ import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } fro
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
+import { fieldHelpBadgeHtml, installFieldTooltips } from '../components/field-help-tooltip';
 
 export class LootPanel {
   private container: HTMLElement;
@@ -221,6 +222,7 @@ export class LootPanel {
                                       <div style="display:flex;align-items:center;justify-content:space-between;">
                                         <div style="display:flex;align-items:center;gap:6px;flex:1;">
                                           <span style="font-size:10px;color:var(--dim);font-family:var(--mono);width:20px;">#${idx + 1}</span>
+                                          ${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'ID')}
                                           <input type="text" class="lt-entry-id-in" data-index="${idx}" value="${escapeHtml(entry.ID)}" style="width:150px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                           <button type="button" class="lt-entry-pick-btn" data-index="${idx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">Pick...</button>
                                         </div>
@@ -234,7 +236,7 @@ export class LootPanel {
                                       <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;align-items:center;">
                                         <div>
                                           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim);margin-bottom:2px;">
-                                            <span>Probability</span>
+                                            <span style="display:inline-flex;align-items:center;">Probability${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'Probability')}</span>
                                             <span style="color:var(--accent);font-weight:600;font-family:var(--mono);">${entry.Probability}%</span>
                                           </div>
                                           <div style="display:flex;align-items:center;gap:6px;">
@@ -244,12 +246,12 @@ export class LootPanel {
                                         </div>
 
                                         <div>
-                                          <label style="display:block;font-size:10px;color:var(--dim);margin-bottom:2px;">Min Count</label>
+                                          <label style="display:inline-flex;align-items:center;font-size:10px;color:var(--dim);margin-bottom:2px;">Min Count${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'MinCount')}</label>
                                           <input type="number" class="lt-entry-min-in" data-index="${idx}" min="0" value="${entry.MinCount}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                         </div>
 
                                         <div>
-                                          <label style="display:block;font-size:10px;color:var(--dim);margin-bottom:2px;">Max Count</label>
+                                          <label style="display:inline-flex;align-items:center;font-size:10px;color:var(--dim);margin-bottom:2px;">Max Count${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'MaxCount')}</label>
                                           <input type="number" class="lt-entry-max-in" data-index="${idx}" min="0" value="${entry.MaxCount}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                         </div>
                                       </div>
@@ -386,6 +388,7 @@ export class LootPanel {
     `;
 
     this.bindEvents(currentTable);
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'LootEntry');
   }
 
   private bindEvents(currentTable: LootTable | null): void {

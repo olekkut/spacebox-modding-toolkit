@@ -1,15 +1,16 @@
 import { resolveMobAsset, type MobJSON, type MobSoundsJSON, type MobDeathParticlesJSON, type MobSpawnJSON } from '../../core/mobs';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
 import { MobPreview, type MobAnimationState } from '../preview/mob-preview';
 import { iconSvg } from '../components/icons';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { handleDynamicImportFailure } from '../components/chunk-recovery';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { escapeHtml } from '../../core/syntax-highlight';
-import { openMobWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
-import { wikiPageUrl } from '../../core/wiki-export';
+import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class MobsPanel {
@@ -251,6 +252,7 @@ export class MobsPanel {
     this.bindEvents();
     this.mountPreview();
     this.mountDynamicParams();
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'MobJSON');
     attachCollapsibleBoxes(this.container);
     attachNumericScrubbing(this.container);
   }
@@ -729,10 +731,19 @@ export class MobsPanel {
     const wikiBtn = this.container.querySelector('#mo-wiki-btn') as HTMLElement | null;
     wikiBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;
-      const m = this.store.entities.mobs.get(this.selectedId);
+      const mobId = this.selectedId;
+      const m = this.store.entities.mobs.get(mobId);
       if (!m) return;
       const pngDataUrl = this.preview?.renderWikiPng(loadWikiAddonPrefs().imageSize) ?? null;
-      openMobWikiModal(this.store, this.selectedId, m, pngDataUrl, (msg) => this.cb.onStatus(msg));
+      void import('../components/wiki-modal')
+        .then((mod) => {
+          mod.openMobWikiModal(this.store, mobId, m, pngDataUrl, (msg) => this.cb.onStatus(msg));
+        })
+        .catch((err) => {
+          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.cb.onError(`Stale module (${ctx}) — reload tab`))) {
+            this.cb.onError(err instanceof Error ? err.message : String(err));
+          }
+        });
     });
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
     rawBtn?.addEventListener('click', () => {

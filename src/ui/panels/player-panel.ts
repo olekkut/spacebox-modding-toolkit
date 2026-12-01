@@ -9,10 +9,18 @@ import { createDefaultSurvivalRules, createDefaultCreativeRules } from '../../co
 import { escapeHtml } from '../../core/syntax-highlight';
 import { refChipHtml } from '../components/ref-chip';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
+import { fieldHelpBadgeHtml, installFieldTooltips } from '../components/field-help-tooltip';
+import { iconSvg } from '../components/icons';
+import {
+  PlayerPreview,
+  DEFAULT_ASTRONAUT_MODEL_PARTS,
+  type PlayerModelPart,
+  type PlayerSkinAsset,
+} from '../preview/player-preview';
 
 export type PlayerSubtab = 'spawn' | 'game_modes';
 
@@ -25,6 +33,10 @@ export class PlayerPanel {
   private selectedModeIndex = 0;
   private dynamicParams: DynamicParamsEditor | null = null;
   private modeDynamicParams: DynamicParamsEditor | null = null;
+  private playerPreview: PlayerPreview | null = null;
+  private selectedSkinPath: string | null = null;
+  private lastModelSignature = '';
+  private autoRotatePreview = true;
   private unsub: (() => void) | null = null;
   private mounted = false;
 
@@ -42,7 +54,7 @@ export class PlayerPanel {
 
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind) => {
-        if (kind === 'player' || kind === 'workspace') {
+        if (kind === 'player' || kind === 'workspace' || kind === 'resources') {
           this.render();
         }
       });
@@ -56,12 +68,63 @@ export class PlayerPanel {
       this.unsub();
       this.unsub = null;
     }
+    if (this.playerPreview) {
+      this.playerPreview.destroy();
+      this.playerPreview = null;
+    }
+    this.lastModelSignature = '';
     this.container.innerHTML = '';
     this.mounted = false;
   }
 
   destroy(): void {
     this.unmount();
+  }
+
+  public getPreview(): PlayerPreview | null {
+    return this.playerPreview;
+  }
+
+  private discoverPlayerModelPaths(): string[] {
+    const found = this.store
+      .listInstallResources('Resources/Models/Player/')
+      .filter((p) => /\.obj$/i.test(p));
+    if (found.length === 0) return [];
+    const byLower = new Map<string, string>();
+    for (const p of found) {
+      byLower.set(p.toLowerCase(), p);
+    }
+    const preferred: string[] = [];
+    for (const std of DEFAULT_ASTRONAUT_MODEL_PARTS) {
+      const match = byLower.get(std.toLowerCase());
+      if (match) preferred.push(match);
+    }
+    return preferred.length > 0 ? preferred : found;
+  }
+
+  private discoverPlayerSkinPaths(): string[] {
+    const skins = this.store
+      .listInstallResources('Resources/Textures/Skins/')
+      .filter((p) => /\.(jpg|jpeg|png)$/i.test(p));
+    skins.sort((a, b) => {
+      const aBase = a.split('/').pop() ?? a;
+      const bBase = b.split('/').pop() ?? b;
+      const aAstro = /^astronaut_/i.test(aBase) ? 0 : 1;
+      const bAstro = /^astronaut_/i.test(bBase) ? 0 : 1;
+      if (aAstro !== bAstro) return aAstro - bAstro;
+      return aBase.localeCompare(bBase);
+    });
+    return skins;
+  }
+
+  private resolveSelectedSkinPath(skins: readonly string[]): string | null {
+    if (skins.length === 0) return null;
+    if (this.selectedSkinPath && skins.includes(this.selectedSkinPath)) {
+      return this.selectedSkinPath;
+    }
+    const white = skins.find((p) => /astronaut_white\.(jpg|jpeg|png)$/i.test(p));
+    this.selectedSkinPath = white ?? skins[0]!;
+    return this.selectedSkinPath;
   }
 
   private ensureInitialData(): void {
@@ -130,10 +193,21 @@ export class PlayerPanel {
 
     this.bindEvents();
     if (this.currentSubtab === 'spawn') {
+      this.mountAstronautPreview();
       this.mountSpawnDynamicParams();
     } else {
+      if (this.playerPreview) {
+        this.playerPreview.destroy();
+        this.playerPreview = null;
+        this.lastModelSignature = '';
+      }
       this.mountModeDynamicParams();
     }
+    installFieldTooltips(
+      this.container,
+      () => this.store.fieldSchema,
+      (row) => row.dataset.helpType || (this.currentSubtab === 'game_modes' ? 'GameModeJSON' : 'PlayerSpawnJSON'),
+    );
   }
 
   private renderSpawnTabHtml(): string {
@@ -188,41 +262,103 @@ export class PlayerPanel {
       )
       .join('');
 
+    const modelPaths = this.discoverPlayerModelPaths();
+    const skinPaths = this.discoverPlayerSkinPaths();
+    const activeSkin = this.resolveSelectedSkinPath(skinPaths);
+
+    const astronautPreviewHtml =
+      modelPaths.length > 0
+        ? `
+          <div id="pl-astronaut-sec" class="dcc-sec" style="border-bottom:1px solid var(--line);">
+            <div class="dcc-sec-hdr" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="display:inline-flex;align-items:center;gap:4px;"><span class="chev">▾</span><span>3D Astronaut &amp; Suit Skin</span></span>
+              <span class="badge mono" style="font-size:9.5px;color:var(--dim);background:var(--bg);padding:1px 5px;border:1px solid var(--line2);">Read-Only Resources</span>
+            </div>
+            <div style="position:relative;height:200px;background:var(--bg);border-bottom:1px solid var(--line);">
+              <div id="pl-astronaut-preview-mount" style="width:100%;height:100%;"></div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;background:var(--panel2);font-size:11px;">
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">
+                <span style="color:var(--dim);flex:none;">Skin</span>
+                <select id="pl-skin-select" class="dcc-input mono" style="flex:1;min-width:0;" ${skinPaths.length === 0 ? 'disabled' : ''}>
+                  ${
+                    skinPaths.length > 0
+                      ? skinPaths
+                          .map((sp) => {
+                            const label = sp.split('/').pop() ?? sp;
+                            return `<option value="${escapeHtml(sp)}" ${sp === activeSkin ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+                          })
+                          .join('')
+                      : '<option value="">No skins found</option>'
+                  }
+                </select>
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--dim);flex:none;">
+                <input type="checkbox" id="pl-turntable-chk" ${this.autoRotatePreview ? 'checked' : ''} />
+                Turntable
+              </label>
+            </div>
+          </div>
+        `
+        : `
+          <div id="pl-astronaut-sec" class="dcc-sec" style="border-bottom:1px solid var(--line);">
+            <div class="dcc-sec-hdr"><span class="chev">▾</span><span>3D Astronaut &amp; Suit Skin</span></div>
+            <div id="pl-astronaut-empty" style="padding:12px 10px;background:var(--bg);display:flex;flex-direction:column;gap:8px;font-size:11px;color:var(--dim);">
+              <div style="display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;">
+                ${iconSvg('cube')}
+                <span>Astronaut 3D Model &amp; Suit Skins Not Linked</span>
+              </div>
+              <div style="line-height:1.4;">
+                Link your local Spacebox <code class="mono">Resources/</code> directory or fetch the online reference pack to preview <code class="mono">Resources/Models/Player/*.obj</code> with <code class="mono">Resources/Textures/Skins/</code>.
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                <button type="button" id="pl-link-resources-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--accent);border-radius:2px;color:var(--text);font-size:11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+                  ${iconSvg('folder')} Link Spacebox Resources...
+                </button>
+                <button type="button" id="pl-load-online-resources-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+                  ${iconSvg('refresh')} Load Online Resources
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
     return `
       <div style="display:grid;grid-template-columns:1fr 1fr;width:100%;height:100%;overflow:hidden;">
-        <!-- Left: Spawn Settings -->
+        <!-- Left: Astronaut Preview + Spawn Settings -->
         <div class="dcc-pane" style="border-right:1px solid var(--line);overflow-y:auto;">
+          ${astronautPreviewHtml}
           <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Spawn Settings</span></div>
           <div class="dcc-sec-body dcc-prop-grid">
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="HealthOnSpawn">
               <div class="dcc-prop-label">HealthOnSpawn (1-100)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-health-in" class="dcc-input" min="1" max="100" value="${s.HealthOnSpawn ?? 100}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="PowerOnSpawn">
               <div class="dcc-prop-label">PowerOnSpawn (0-100)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-power-in" class="dcc-input" min="0" max="100" value="${s.PowerOnSpawn ?? 100}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="OxygenOnSpawn">
               <div class="dcc-prop-label">OxygenOnSpawn (0-100)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-oxygen-in" class="dcc-input" min="0" max="100" value="${s.OxygenOnSpawn ?? 100}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MinAsteroidRadius">
               <div class="dcc-prop-label">MinAsteroidRadius</div>
               <div class="dcc-prop-val"><input type="number" id="pl-min-radius-in" class="dcc-input" min="0" value="${s.MinAsteroidRadius ?? 24}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MinDistanceFromCenter">
               <div class="dcc-prop-label">MinDistFromCenter</div>
               <div class="dcc-prop-val"><input type="number" id="pl-min-dist-in" class="dcc-input" min="0" value="${s.MinDistanceFromCenter ?? 0}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MaxDistanceFromCenter">
               <div class="dcc-prop-label">MaxDistFromCenter</div>
               <div class="dcc-prop-val"><input type="number" id="pl-max-dist-in" class="dcc-input" min="0" value="${s.MaxDistanceFromCenter ?? 0}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="PreferredSpawnBiome">
               <div class="dcc-prop-label">PreferredSpawnBiome</div>
               <div class="dcc-prop-val"><input type="text" id="pl-biome-in" class="dcc-input mono" value="${escapeHtml(s.PreferredSpawnBiome ?? '')}" placeholder="e.g. deep_core_asteroids" /></div>
             </div>
-            <div class="dcc-prop-row" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
+            <div class="dcc-prop-row" data-help-field="ExcludedAsteroids" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
               <div class="dcc-prop-label" style="padding-top:3px;">ExcludedAsteroids</div>
               <div class="dcc-prop-val" style="flex-direction:column;align-items:stretch;gap:4px;">
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">${excludedChipsHtml}</div>
@@ -296,7 +432,8 @@ export class PlayerPanel {
       return `
         <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text);cursor:pointer;">
           <input type="checkbox" class="pl-rule-chk" data-rule="${key}" ${checked ? 'checked' : ''} />
-          ${label}
+          <span>${label}</span>
+          ${fieldHelpBadgeHtml(this.store.fieldSchema, 'GameModeRulesJSON', String(key))}
         </label>
       `;
     };
@@ -322,19 +459,19 @@ export class PlayerPanel {
         <div class="dcc-pane" style="overflow-y:auto;">
           <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Game Mode: ${escapeHtml(currentMode.Name)}</span></div>
           <div class="dcc-sec-body dcc-prop-grid">
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="Id">
               <div class="dcc-prop-label">Id (0-31)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-mode-id" class="dcc-input" value="${currentMode.Id}" min="0" max="31" ${currentMode.Id <= 2 ? 'disabled' : ''} /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="Key">
               <div class="dcc-prop-label">Key</div>
               <div class="dcc-prop-val"><input type="text" id="pl-mode-key" class="dcc-input mono" value="${escapeHtml(currentMode.Key)}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="Name">
               <div class="dcc-prop-label">Name</div>
               <div class="dcc-prop-val"><input type="text" id="pl-mode-name" class="dcc-input" value="${escapeHtml(currentMode.Name)}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="Base">
               <div class="dcc-prop-label">Base Mode</div>
               <div class="dcc-prop-val">
                 <select id="pl-mode-base" class="dcc-input">
@@ -344,22 +481,22 @@ export class PlayerPanel {
                 </select>
               </div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="Tag">
               <div class="dcc-prop-label">Tag (up to 3 chars)</div>
               <div class="dcc-prop-val"><input type="text" id="pl-mode-tag" class="dcc-input mono" maxlength="3" value="${escapeHtml(currentMode.Tag || '')}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="TagColor">
               <div class="dcc-prop-label">Tag Color</div>
               <div class="dcc-prop-val">
                 <input type="color" id="pl-mode-color-picker" value="${typeof currentMode.TagColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(currentMode.TagColor) ? currentMode.TagColor : '#4E9A4A'}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
                 <input type="text" id="pl-mode-color-text" class="dcc-input mono" value="${escapeHtml(currentMode.TagColor || '#4E9A4A')}" style="flex:1;" />
               </div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-type="GameModeRulesJSON" data-help-field="HotbarSlots">
               <div class="dcc-prop-label">Hotbar Slots (1-20)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-hotbar-slots" class="dcc-input" min="1" max="20" value="${rules.HotbarSlots ?? 10}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-type="GameModeRulesJSON" data-help-field="HotbarRows">
               <div class="dcc-prop-label">Hotbar Rows (1-3)</div>
               <div class="dcc-prop-val"><input type="number" id="pl-hotbar-rows" class="dcc-input" min="1" max="3" value="${rules.HotbarRows ?? 1}" /></div>
             </div>
@@ -405,6 +542,94 @@ export class PlayerPanel {
         </div>
       </div>
     `;
+  }
+
+  private mountAstronautPreview(): void {
+    const modelPaths = this.discoverPlayerModelPaths();
+    const skinPaths = this.discoverPlayerSkinPaths();
+    const activeSkinPath = this.resolveSelectedSkinPath(skinPaths);
+
+    if (modelPaths.length === 0) {
+      if (this.playerPreview) {
+        this.playerPreview.destroy();
+        this.playerPreview = null;
+      }
+      this.lastModelSignature = '';
+
+      const linkBtn = this.container.querySelector('#pl-link-resources-btn') as HTMLElement | null;
+      linkBtn?.addEventListener('click', () => {
+        this.store
+          .linkInstallResourcesFolder()
+          .then((msg) => {
+            if (msg) this.cb.onStatus(msg);
+          })
+          .catch((err) => {
+            this.cb.onError(err instanceof Error ? err.message : String(err));
+          });
+      });
+
+      const onlineBtn = this.container.querySelector('#pl-load-online-resources-btn') as HTMLElement | null;
+      onlineBtn?.addEventListener('click', () => {
+        this.store
+          .loadOnlineResourcesPack('full')
+          .then((count) => {
+            this.cb.onStatus(`Loaded ${count} Spacebox reference resources.`);
+          })
+          .catch((err) => {
+            this.cb.onError(err instanceof Error ? err.message : String(err));
+          });
+      });
+      return;
+    }
+
+    const mountEl = this.container.querySelector('#pl-astronaut-preview-mount') as HTMLElement | null;
+    if (!mountEl) return;
+
+    if (this.playerPreview && !this.playerPreview.isDisposed) {
+      this.playerPreview.attachTo(mountEl);
+      this.playerPreview.setAutoRotate(this.autoRotatePreview);
+    } else {
+      this.playerPreview = new PlayerPreview(mountEl, { autoRotate: this.autoRotatePreview });
+      this.lastModelSignature = '';
+    }
+
+    const parts: PlayerModelPart[] = [];
+    const decoder = new TextDecoder('utf-8');
+    const sigParts: string[] = [];
+    for (const p of modelPaths) {
+      const bytes = this.store.getInstallResourceBytes(p);
+      if (!bytes || bytes.byteLength === 0) continue;
+      parts.push({ path: p, objText: decoder.decode(bytes) });
+      sigParts.push(`${p}:${bytes.byteLength}`);
+    }
+    const nextModelSig = sigParts.join('|');
+    const skinAsset = this.buildSkinAsset(activeSkinPath);
+
+    if (nextModelSig !== this.lastModelSignature) {
+      this.lastModelSignature = nextModelSig;
+      this.playerPreview.setAstronaut(parts, skinAsset);
+    } else if (this.playerPreview.activeSkinPath !== (skinAsset?.path ?? null)) {
+      this.playerPreview.setSkin(skinAsset);
+    }
+
+    const skinSelect = this.container.querySelector('#pl-skin-select') as HTMLSelectElement | null;
+    skinSelect?.addEventListener('change', () => {
+      this.selectedSkinPath = skinSelect.value || null;
+      this.playerPreview?.setSkin(this.buildSkinAsset(this.selectedSkinPath));
+    });
+
+    const turntableChk = this.container.querySelector('#pl-turntable-chk') as HTMLInputElement | null;
+    turntableChk?.addEventListener('change', () => {
+      this.autoRotatePreview = !!turntableChk.checked;
+      this.playerPreview?.setAutoRotate(this.autoRotatePreview);
+    });
+  }
+
+  private buildSkinAsset(path: string | null): PlayerSkinAsset | null {
+    if (!path) return null;
+    const bytes = this.store.getInstallResourceBytes(path);
+    if (!bytes || bytes.byteLength === 0) return null;
+    return { path, bytes };
   }
 
   private mountSpawnDynamicParams(): void {

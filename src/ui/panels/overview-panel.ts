@@ -1,7 +1,9 @@
 import { StudioStore } from '../studio-store';
 import { computeOverviewCounts } from '../../core/gameset-counts';
 import { attachFieldMenu } from '../components/field-menu';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { handleDynamicImportFailure } from '../components/chunk-recovery';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { iconSvg } from '../components/icons';
@@ -9,7 +11,7 @@ import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/sp
 import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
 import { canMigrate, previewMigration } from '../../schema/migrator';
 import { escapeHtml } from '../../core/syntax-highlight';
-import { exportWikiPackZip, sanitizeExternalHttpUrl } from '../components/wiki-modal';
+import { sanitizeExternalHttpUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class OverviewPanel {
@@ -21,6 +23,8 @@ export class OverviewPanel {
   private dynamicParamsEditor: DynamicParamsEditor | null = null;
   private rawJsonModal: RawJsonEditorComponent | null = null;
   private iconObjectUrl: string | null = null;
+  private lastIconBytes: Uint8Array | null = null;
+  private lastIconSig = '';
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -66,7 +70,6 @@ export class OverviewPanel {
   }
 
   render(): void {
-    this.cleanupIconUrl();
     if (this.dynamicParamsEditor) {
       this.dynamicParamsEditor.destroy();
       this.dynamicParamsEditor = null;
@@ -95,16 +98,7 @@ export class OverviewPanel {
       ? previewMigration(this.store.getValidationInput(), '0.1.5.1', '0.1.6')
       : null;
 
-    let iconSrc = '';
-    if (ws.iconPng && ws.iconPng.byteLength > 0 && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      try {
-        const blob = new Blob([ws.iconPng as unknown as BlobPart], { type: 'image/png' });
-        this.iconObjectUrl = URL.createObjectURL(blob);
-        iconSrc = this.iconObjectUrl;
-      } catch {
-        iconSrc = '';
-      }
-    }
+    const iconSrc = this.resolveIconObjectUrl(ws.iconPng ?? null);
 
     this.container.innerHTML = `
       <div class="overview-panel" style="display:grid;grid-template-columns:280px minmax(0, 1fr);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);">
@@ -317,6 +311,7 @@ export class OverviewPanel {
 
     this.mountDynamicParams(cfg);
     this.attachEvents(cfg);
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'ModConfig');
     attachCollapsibleBoxes(this.container);
     attachNumericScrubbing(this.container);
   }
@@ -374,12 +369,23 @@ export class OverviewPanel {
 
     const wikiPackBtn = this.container.querySelector('#ov-export-wiki-zip') as HTMLButtonElement | null;
     wikiPackBtn?.addEventListener('click', () => {
-      try {
-        const msg = exportWikiPackZip(this.store, true);
-        this.callbacks?.onStatus(msg);
-      } catch (err) {
-        this.callbacks?.onError(err instanceof Error ? err.message : String(err));
-      }
+      void import('../components/wiki-modal')
+        .then(async (mod) => {
+          try {
+            const asyncExport = (mod as { exportWikiPackZipAsync?: (s: StudioStore, opts?: { includeBlockRenders?: boolean }) => Promise<string> }).exportWikiPackZipAsync;
+            const msg = typeof asyncExport === 'function'
+              ? await asyncExport(this.store, { includeBlockRenders: true })
+              : mod.exportWikiPackZip(this.store, true);
+            this.callbacks?.onStatus(msg);
+          } catch (err) {
+            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+          }
+        })
+        .catch((err) => {
+          if (!handleDynamicImportFailure(err, 'MediaWiki exporter', (ctx) => this.callbacks?.onError(`Stale module (${ctx}) — reload tab`))) {
+            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+          }
+        });
     });
 
     // "..." menu per field: reset to the documented default, copy/paste JSON, remove optional fields.
@@ -450,15 +456,53 @@ export class OverviewPanel {
     }
   }
 
+  private computeIconSignature(bytes: Uint8Array | null): string {
+    if (!bytes || bytes.byteLength === 0) return '';
+    const len = bytes.byteLength;
+    let h = 2166136261;
+    const step = Math.max(1, Math.floor(len / 32));
+    for (let i = 0; i < len; i += step) {
+      h ^= bytes[i]!;
+      h = Math.imul(h, 16777619);
+    }
+    return `${len}:${h >>> 0}`;
+  }
+
+  private resolveIconObjectUrl(bytes: Uint8Array | null): string {
+    if (!bytes || bytes.byteLength === 0) {
+      this.cleanupIconUrl();
+      return '';
+    }
+    const sig = this.computeIconSignature(bytes);
+    if (this.iconObjectUrl && (this.lastIconBytes === bytes || this.lastIconSig === sig)) {
+      return this.iconObjectUrl;
+    }
+    this.cleanupIconUrl();
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      try {
+        const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
+        this.iconObjectUrl = URL.createObjectURL(blob);
+        this.lastIconBytes = bytes;
+        this.lastIconSig = sig;
+        return this.iconObjectUrl;
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+
   private cleanupIconUrl(): void {
     if (this.iconObjectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-      // Revoke later: the <img> of the previous render may still be loading from this URL.
-      const stale = this.iconObjectUrl;
-      setTimeout(() => {
-        try { URL.revokeObjectURL(stale); } catch { /* ignore */ }
-      }, 4000);
-      this.iconObjectUrl = null;
+      try {
+        URL.revokeObjectURL(this.iconObjectUrl);
+      } catch {
+        /* ignore */
+      }
     }
+    this.iconObjectUrl = null;
+    this.lastIconBytes = null;
+    this.lastIconSig = '';
   }
 
   unmount(): void {

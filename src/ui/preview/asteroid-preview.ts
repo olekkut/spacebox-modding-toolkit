@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { AsteroidConfig } from '../../core/generation';
 import { generateAsteroidBlocks, type AsteroidBlocksResult, type AsteroidVoxelJson } from '../../core/asteroid-voxels';
+import { globalProgress } from '../../core/async-progress';
 import { safeCreateRenderer, disposeThreeScene, createDefaultLights, disposeRenderer, trackPreview, untrackPreview } from './preview-utils';
 import { trackRenderer } from '../components/graphics-prefs';
 
@@ -169,66 +170,89 @@ export class AsteroidPreview {
       this.currentMeshGroup = null;
     }
 
-    if (!this.renderer) return;
-    let res = this.currentBlocks;
-    if (!res) {
-      if (!this.currentAsteroid) return;
-      const a = this.currentAsteroid as unknown as AsteroidVoxelJson;
-      res = generateAsteroidBlocks(a, Math.max(2, Math.round(Number(a.MinRadius) || 16)), this.seed);
-      this.currentBlocks = res;
-    }
-    const group = new THREE.Group();
-    const { min, size, palette, data } = res.volume;
-    const at = (x: number, y: number, z: number) =>
-      x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size ? 0 : data[x + y * size + z * size * size]!;
-    // Only cells that can be seen: a face open to air, or the z = 0 slice the cutaway plane exposes.
-    const cells = new Map<number, number[]>();
-    for (let z = 0; z < size; z++) {
-      const onCut = Math.abs(z + min) <= 1;
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const b = at(x, y, z);
-          if (!b) continue;
-          const open = onCut || !at(x + 1, y, z) || !at(x - 1, y, z) || !at(x, y + 1, z) || !at(x, y - 1, z) || !at(x, y, z + 1) || !at(x, y, z - 1);
-          if (!open) continue;
-          let list = cells.get(b);
-          if (!list) cells.set(b, (list = []));
-          list.push(x + min, y + min, z + min);
+    if (!this.currentBlocks && !this.currentAsteroid) return;
+    const reporter = globalProgress.beginTask({
+      id: 'asteroid-preview-mesh',
+      label: 'Meshing 3D asteroid',
+      progress: 0,
+      scope: 'viewport',
+      targetId: 'mh-sec-generation',
+    });
+    try {
+      if (!this.renderer) {
+        reporter.update(100, 'Viewport stub ready');
+        return;
+      }
+      let res = this.currentBlocks;
+      if (!res) {
+        if (!this.currentAsteroid) return;
+        const a = this.currentAsteroid as unknown as AsteroidVoxelJson;
+        const targetRadius = Math.max(2, Math.round(Number(a.MinRadius) || 16));
+        reporter.update(15, `Generating voxels (r=${targetRadius})`);
+        res = generateAsteroidBlocks(a, targetRadius, this.seed);
+        this.currentBlocks = res;
+      }
+      const group = new THREE.Group();
+      const { min, size, palette, data } = res.volume;
+      const at = (x: number, y: number, z: number) =>
+        x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size ? 0 : data[x + y * size + z * size * size]!;
+      // Only cells that can be seen: a face open to air, or the z = 0 slice the cutaway plane exposes.
+      const cells = new Map<number, number[]>();
+      const reportStride = Math.max(1, Math.floor(size / 4));
+      for (let z = 0; z < size; z++) {
+        const onCut = Math.abs(z + min) <= 1;
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const b = at(x, y, z);
+            if (!b) continue;
+            const open = onCut || !at(x + 1, y, z) || !at(x - 1, y, z) || !at(x, y + 1, z) || !at(x, y - 1, z) || !at(x, y, z + 1) || !at(x, y, z - 1);
+            if (!open) continue;
+            let list = cells.get(b);
+            if (!list) cells.set(b, (list = []));
+            list.push(x + min, y + min, z + min);
+          }
+        }
+        if ((z + 1) % reportStride === 0 || z + 1 === size) {
+          reporter.update(20 + Math.round(((z + 1) / Math.max(1, size)) * 60), `Culling exposed faces (${z + 1}/${size})`);
         }
       }
-    }
-    const boxGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
-    const dummy = new THREE.Object3D();
-    for (const [b, pos] of cells) {
-      const name = palette[b] ?? '';
-      const mat = new THREE.MeshStandardMaterial({
-        color: asteroidBlockColor(name),
-        roughness: /ore/.test(name) ? 0.35 : 0.85,
-        metalness: /ore/.test(name) ? 0.55 : 0.05,
-        wireframe: this.isWireframe,
-        clippingPlanes: this.isCutaway ? [this.clipPlane] : [],
-      });
-      const n = pos.length / 3;
-      const mesh = new THREE.InstancedMesh(boxGeo, mat, n);
-      for (let i = 0; i < n; i++) {
-        dummy.position.set(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(i, dummy.matrix);
+      reporter.update(85, 'Building instanced meshes');
+      const boxGeo = new THREE.BoxGeometry(0.98, 0.98, 0.98);
+      const dummy = new THREE.Object3D();
+      for (const [b, pos] of cells) {
+        const name = palette[b] ?? '';
+        const mat = new THREE.MeshStandardMaterial({
+          color: asteroidBlockColor(name),
+          roughness: /ore/.test(name) ? 0.35 : 0.85,
+          metalness: /ore/.test(name) ? 0.55 : 0.05,
+          wireframe: this.isWireframe,
+          clippingPlanes: this.isCutaway ? [this.clipPlane] : [],
+        });
+        const n = pos.length / 3;
+        const mesh = new THREE.InstancedMesh(boxGeo, mat, n);
+        for (let i = 0; i < n; i++) {
+          dummy.position.set(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        group.add(mesh);
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      group.add(mesh);
+
+      this.scene.add(group);
+      this.currentMeshGroup = group;
+
+      // Frame the camera on the generated asteroid.
+      const maxR = Math.max(4, res.radius);
+      this.camera.far = Math.max(100, maxR * 12);
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(maxR * 1.8, maxR * 1.4, maxR * 1.8);
+      this.controls?.target.set(0, 0, 0);
+      this.controls?.update();
+      reporter.update(100, 'Done');
+    } finally {
+      reporter.finish();
     }
-
-    this.scene.add(group);
-    this.currentMeshGroup = group;
-
-    // Frame the camera on the generated asteroid.
-    const maxR = Math.max(4, res.radius);
-    this.camera.far = Math.max(100, maxR * 12);
-    this.camera.updateProjectionMatrix();
-    this.camera.position.set(maxR * 1.8, maxR * 1.4, maxR * 1.8);
-    this.controls?.target.set(0, 0, 0);
-    this.controls?.update();
   }
 
   private resize(): void {

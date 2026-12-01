@@ -11,9 +11,10 @@ import type {
 import { substituteTutorialTokens } from '../../core/tutorials';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
+import { installFieldTooltips } from '../components/field-help-tooltip';
 
 export const ALL_26_TASK_TYPES: string[] = [
   'press',
@@ -281,6 +282,11 @@ export class TutorialsPanel {
     `;
 
     this.bindEvents(currentTutorial, currentChapter, currentStep);
+    installFieldTooltips(
+      this.container,
+      () => this.store.fieldSchema,
+      currentStep ? 'TutorialStepJSON' : currentChapter ? 'TutorialChapterJSON' : 'TutorialJSON',
+    );
   }
 
   private renderTree(tut: TutorialJSON | null): string {

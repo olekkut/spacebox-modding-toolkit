@@ -13,8 +13,10 @@ import type {
 } from '../../core/items';
 import { iconSvg } from '../components/icons';
 import { attachFieldMenu } from '../components/field-menu';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { handleDynamicImportFailure } from '../components/chunk-recovery';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
@@ -22,8 +24,7 @@ import { TexturePainterModal } from '../components/texture-painter-modal';
 import { decodeTileBytesToRgba } from './atlases-panel';
 import { ItemPreview } from '../preview/item-preview';
 import { escapeHtml } from '../../core/syntax-highlight';
-import { openItemWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
-import { wikiPageUrl } from '../../core/wiki-export';
+import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
 
 export class ItemsPanel {
@@ -194,6 +195,7 @@ export class ItemsPanel {
     this.bindEvents();
     this.mountPreview();
     this.mountDynamicParams();
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'ItemJSON');
   }
 
   private renderListItemsHtml(): string {
@@ -833,9 +835,18 @@ export class ItemsPanel {
     const wikiBtn = this.container.querySelector('#it-wiki-btn') as HTMLElement | null;
     wikiBtn?.addEventListener('click', () => {
       if (!this.selectedId) return;
-      const item = this.store.entities.items.get(this.selectedId);
+      const itemId = this.selectedId;
+      const item = this.store.entities.items.get(itemId);
       if (!item) return;
-      openItemWikiModal(this.store, this.selectedId, item, (msg) => this.cb.onStatus(msg));
+      void import('../components/wiki-modal')
+        .then((mod) => {
+          mod.openItemWikiModal(this.store, itemId, item, (msg) => this.cb.onStatus(msg));
+        })
+        .catch((err) => {
+          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.cb.onError(`Stale module (${ctx}) — reload tab`))) {
+            this.cb.onError(err instanceof Error ? err.message : String(err));
+          }
+        });
     });
 
     const paintSpriteBtn = this.container.querySelector('#it-paint-sprite-btn') as HTMLElement | null;

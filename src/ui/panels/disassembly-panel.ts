@@ -5,10 +5,11 @@ import type { DisassemblyConfig, DisassemblyItemJSON, DisassemblyProductJSON, Ca
 import { calculateDisassemblyReturn } from '../../core/disassembly';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
+import { installFieldTooltips } from '../components/field-help-tooltip';
 
 export type DisassemblySubtab = 'items' | 'defaults';
 
@@ -145,6 +146,11 @@ export class DisassemblyPanel {
     `;
 
     this.bindEvents(cfg);
+    installFieldTooltips(
+      this.container,
+      () => this.store.fieldSchema,
+      this.currentSubtab === 'defaults' ? 'DisassemblyJSON' : 'DisassemblyItemJSON',
+    );
   }
 
   private renderItemsTab(cfg: DisassemblyConfig): string {

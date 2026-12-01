@@ -1,12 +1,13 @@
 import type { ProjectileJSON } from '../../core/projectiles';
 import type { RGBColor } from '../../core/items';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ProjectilePreview } from '../preview/projectile-preview';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { attachFieldMenu } from '../components/field-menu';
+import { installFieldTooltips } from '../components/field-help-tooltip';
 
 export class ProjectilesPanel {
   private container: HTMLElement;
@@ -162,6 +163,7 @@ export class ProjectilesPanel {
     this.bindEvents();
     this.mountPreview();
     this.mountDynamicParams();
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'ProjectileJSON');
   }
 
   private renderListItemsHtml(): string {

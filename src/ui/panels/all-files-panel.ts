@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import {
   buildFileTree,
   classifyFileType,
@@ -40,6 +40,7 @@ export class AllFilesPanel {
     this.callbacks = callbacks;
     this.ensureDefaultFiles();
     this.unsub = this.store.subscribe((kind) => {
+      if (this.container.dataset?.hubHidden === '1') return;
       if (kind !== 'block' && this.container.children.length > 0) {
         this.render();
       }
@@ -175,6 +176,9 @@ export class AllFilesPanel {
   render(): void {
     this.cleanupObjectUrls();
     this.cleanupObjPreview();
+    if (this.container.dataset?.hubHidden === '1') {
+      return;
+    }
     if (this.leftSplitter) {
       this.leftSplitter.destroy();
       this.leftSplitter = null;
@@ -357,7 +361,8 @@ export class AllFilesPanel {
         let imgUrl = '';
         if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && bytes.byteLength > 0) {
           try {
-            const blob = new Blob([bytes as unknown as BlobPart], { type: `image/${fileType.extension}` });
+            const imgMime = fileType.extension === 'png' ? 'image/png' : 'image/jpeg';
+            const blob = new Blob([bytes as unknown as BlobPart], { type: imgMime });
             imgUrl = URL.createObjectURL(blob);
             this.objectUrls.push(imgUrl);
           } catch {
