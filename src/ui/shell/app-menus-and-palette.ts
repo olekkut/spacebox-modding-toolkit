@@ -6,6 +6,7 @@ import { AERO_FOLDER_NAME, buildAeroShapesFiles } from '../../core/aeroshapes';
 import { DOORS_FOLDER_NAME, buildDoorsFiles } from '../../core/doors';
 import { importWorkspaceFromFiles } from '../../core/studio-workspace';
 import { globalPluginRegistry, type PluginRegistry } from '../../core/plugins';
+import { listLayoutPresets } from '../../core/window-layout';
 import { mechworksIconPng } from '../../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
 import { escapeHtml } from '../../core/syntax-highlight';
@@ -173,6 +174,54 @@ export function mountAppMenusAndPalette(opts: {
         if (activeWs === 'ships') ships.toggleRightSplitter();
         else if (activeWs === 'studio') document.querySelector<HTMLElement>('.ui-splitter[data-splitter-id="studio-col4"]')?.dispatchEvent(new MouseEvent('dblclick'));
         break;
+      case 'window:toggle-float': {
+        const dm = shell.getActiveDockManager();
+        if (dm?.activePanelId) {
+          dm.toggleFloat(dm.activePanelId);
+          status(dm.isFloating(dm.activePanelId) ? 'Floated active window (Alt+F)' : 'Tiled active window back to dock (Alt+F)');
+        }
+        break;
+      }
+      case 'window:toggle-monocle': {
+        const dm = shell.getActiveDockManager();
+        if (dm?.toggleMonocle()) {
+          status(dm.isMonocle() ? 'Monocle focus enabled (Alt+M to restore)' : 'Exited monocle focus');
+        }
+        break;
+      }
+      case 'window:toggle-split': {
+        const dm = shell.getActiveDockManager();
+        if (dm?.toggleSplitDirection()) {
+          status('Toggled tile split orientation (Alt+V)');
+        }
+        break;
+      }
+      case 'window:preset-default-studio':
+        if (shell.applyLayoutPreset('default-studio')) status('Applied layout preset: Default Studio');
+        break;
+      case 'window:preset-wide-3d':
+        if (shell.applyLayoutPreset('wide-3d')) status('Applied layout preset: Wide 3D');
+        break;
+      case 'window:preset-dual-inspector':
+        if (shell.applyLayoutPreset('dual-inspector')) status('Applied layout preset: Dual Inspector');
+        break;
+      case 'window:preset-tiling-focus':
+        if (shell.applyLayoutPreset('tiling-focus')) status('Applied layout preset: Tiling Focus');
+        break;
+      case 'window:save-preset': {
+        const rawName =
+          typeof window !== 'undefined' && typeof window.prompt === 'function'
+            ? window.prompt('Save current window layout as preset:', 'Custom Studio Layout')
+            : 'Custom Studio Layout';
+        if (rawName && rawName.trim()) {
+          const saved = shell.saveCurrentLayoutPreset(rawName.trim());
+          if (saved) {
+            syncPluginChrome();
+            status(`Saved window layout preset "${saved.name}"`);
+          }
+        }
+        break;
+      }
       case 'window:reset-layout':
         for (const dm of shell.getDockManagers()) dm.resetLayout();
         Splitter.resetAll();
@@ -299,9 +348,19 @@ export function mountAppMenusAndPalette(opts: {
       case 'help:github':
         window.open('https://github.com/PasterLak/SpaceboxModding', '_blank', 'noopener,noreferrer');
         break;
-      default:
-        void pluginHost.runCommand(String(action));
+      default: {
+        const actStr = String(action);
+        if (actStr.startsWith('window:preset:')) {
+          const presetId = actStr.slice('window:preset:'.length);
+          const preset = listLayoutPresets().find((p) => p.id === presetId);
+          if (shell.applyLayoutPreset(presetId)) {
+            status(`Applied layout preset: ${preset?.name ?? presetId}`);
+          }
+          break;
+        }
+        void pluginHost.runCommand(actStr);
         break;
+      }
     }
   };
 
@@ -360,6 +419,17 @@ export function mountAppMenusAndPalette(opts: {
           shortcut: cmd.defaultShortcut,
         });
         byGroup.set(cmd.menuGroup, list);
+      }
+      const customPresets = listLayoutPresets().filter((p) => !p.builtIn);
+      if (customPresets.length > 0) {
+        const winList = byGroup.get('Window') ?? [];
+        for (const cp of customPresets) {
+          winList.push({
+            id: `window:preset:${cp.id}`,
+            label: `Layout Preset: ${cp.name} (Custom)`,
+          });
+        }
+        byGroup.set('Window', winList);
       }
       for (const grp of MENU_GROUP_LABELS) {
         menuBar.setDynamicItems(grp, byGroup.get(grp) ?? []);
@@ -590,6 +660,15 @@ export function mountAppMenusAndPalette(opts: {
             void pluginHost.runCommand(cmd.id);
           }
         },
+      });
+    }
+    for (const cp of listLayoutPresets().filter((p) => !p.builtIn)) {
+      out.push({
+        id: `preset:${cp.id}`,
+        label: `Layout Preset: ${cp.name}`,
+        hint: 'Window / Custom Preset',
+        keywords: `layout preset window ${cp.name}`,
+        run: () => triggerMenuAction(`window:preset:${cp.id}`),
       });
     }
     out.push({ id: 'bs:start', label: 'Start screen', hint: 'File', run: () => void shell.getBackstage()?.open('start') });
