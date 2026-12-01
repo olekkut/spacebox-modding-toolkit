@@ -114,7 +114,29 @@ export function buildMemoryFileSourceFromZip(zipBytes: Uint8Array): {
   const resourceFiles = new Map<string, Uint8Array>();
 
   const defaultPrefixRe = /^mods\/gamesets\/default\//i;
-  const resourceRe = /^resources\/((?:models\/mobs|textures\/mobs|editor)\/.+)$/i;
+  const rejectedResourceRe =
+    /^resources\/(?:shaders|dashboard|fonts)(?:\/|$)|^resources\/(?:settings\.json|default_input\.json|theme\.json)$/i;
+  const resourceRe =
+    /^resources\/((?:audio|models\/player|textures\/skins|textures\/ui|textures\/effects|textures\/items|models\/mobs|textures\/mobs|editor)\/.+)$/i;
+  const blockResourceRe = /^resources\/((?:models\/blocks|textures\/blocks|textures\/emissions)\/.+)$/i;
+
+  const canonicalizeResourceSub = (sub: string): string => {
+    let m: RegExpMatchArray | null;
+    if (/^editor\/field-help\.json$/i.test(sub)) return 'Resources/Editor/field-help.json';
+    if ((m = sub.match(/^editor\/(.+)$/i))) return `Resources/Editor/${m[1]}`;
+    if ((m = sub.match(/^audio\/(.+)$/i))) return `Resources/Audio/${m[1]}`;
+    if ((m = sub.match(/^models\/player\/(.+)$/i))) return `Resources/Models/Player/${m[1]}`;
+    if ((m = sub.match(/^textures\/skins\/(.+)$/i))) return `Resources/Textures/Skins/${m[1]}`;
+    if ((m = sub.match(/^textures\/ui\/(.+)$/i))) return `Resources/Textures/UI/${m[1]}`;
+    if ((m = sub.match(/^textures\/effects\/(.+)$/i))) return `Resources/Textures/Effects/${m[1]}`;
+    if ((m = sub.match(/^textures\/items\/(.+)$/i))) return `Resources/Textures/Items/${m[1]}`;
+    if ((m = sub.match(/^models\/mobs\/(.+)$/i))) return `Resources/Models/Mobs/${m[1]}`;
+    if ((m = sub.match(/^textures\/mobs\/(.+)$/i))) return `Resources/Textures/Mobs/${m[1]}`;
+    if ((m = sub.match(/^models\/blocks\/(.+)$/i))) return `Resources/Models/Blocks/${m[1]}`;
+    if ((m = sub.match(/^textures\/blocks\/(.+)$/i))) return `Resources/Textures/Blocks/${m[1]}`;
+    if ((m = sub.match(/^textures\/emissions\/(.+)$/i))) return `Resources/Textures/Emissions/${m[1]}`;
+    return `Resources/${sub}`;
+  };
 
   for (const [origKey, bytes] of Object.entries(raw)) {
     if (!bytes || bytes.byteLength === 0) continue;
@@ -129,11 +151,26 @@ export function buildMemoryFileSourceFromZip(zipBytes: Uint8Array): {
       continue;
     }
 
+    if (rejectedResourceRe.test(norm)) {
+      continue;
+    }
+
     const resMatch = norm.match(resourceRe);
     if (resMatch && resMatch[1]) {
-      const canonical = `Resources/${resMatch[1]}`;
+      const canonical = canonicalizeResourceSub(resMatch[1]);
       files[canonical] = bytes;
       resourceFiles.set(canonical, bytes);
+      continue;
+    }
+
+    const blockResMatch = norm.match(blockResourceRe);
+    if (blockResMatch && blockResMatch[1]) {
+      const canonical = canonicalizeResourceSub(blockResMatch[1]);
+      files[canonical] = bytes;
+      continue;
+    }
+
+    if (/^resources\//i.test(norm)) {
       continue;
     }
 
