@@ -182,7 +182,7 @@ export class OverviewPanel {
             `,
               )
               .join('')}
-            <div class="dcc-prop-row"><span class="dcc-prop-label" style="grid-column:1 / -1;color:var(--dim);">Counts show the last loaded state.</span></div>
+            <div class="dcc-prop-row"><span class="dcc-prop-label" style="grid-column:1 / -1;color:var(--dim);">Exact counts in opened GameSet / Mod.</span></div>
           </div>
 
           <div class="dcc-sec-hdr">

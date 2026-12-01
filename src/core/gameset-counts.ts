@@ -1,6 +1,7 @@
-// Entity counts shown on the Overview page. They describe the loaded game state, i.e. the opened GameSet
-// plus what the base GameSet it extends already provides (Default extends Empty), not just the opened folder.
+// Exact workspace entity counts shared across Overview, Mod IDE sidebar badges, header, and status bar.
 // Pure logic: no DOM, no Three.js.
+
+import type { StudioWorkspace } from './workspace/workspace-types';
 
 export interface CountInputs {
   extendsMod: string;
@@ -14,7 +15,7 @@ export interface CountInputs {
   sounds: number;
   blockTextures: number;
   itemSprites: number;
-  /** Item sprites that belong to the Pictures item group are already inside `itemSprites`. */
+  /** Additional picture sprites when not already included inside `itemSprites`. */
   pictureSprites?: number;
 }
 
@@ -30,7 +31,7 @@ export interface OverviewCounts {
   itemSprites: number;
 }
 
-/** What the base GameSet chain contributes on top of the opened folder (measured on Spacebox 0.1.5.1). */
+/** Engine-internal built-in primitives/tools outside GameSet folders (kept as reference metadata only). */
 export const BASE_GAMESET_CONTRIBUTION = {
   blocks: 2,
   /** Editor tool items (camera point, copy, eraser, fill). */
@@ -40,22 +41,50 @@ export const BASE_GAMESET_CONTRIBUTION = {
   toolSprites: 4,
 } as const;
 
-const NO_BASE = { blocks: 0, toolItems: 0, sounds: 0, blockTextures: 0, toolSprites: 0 };
+function nonNegInt(n: number): number {
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+}
 
-/** Only a GameSet that extends the Empty base gets its contribution added; other chains are counted as opened. */
+/**
+ * Computes exact entity counts for the opened GameSet or Extension Mod so Overview,
+ * sidebar badges, header pills, and status bar always report identical numbers.
+ */
 export function computeOverviewCounts(i: CountInputs): OverviewCounts {
-  const b = i.extendsMod.toLowerCase() === 'empty' ? BASE_GAMESET_CONTRIBUTION : NO_BASE;
-  const blocks = i.blocks + b.blocks;
   return {
-    blocks,
-    // Every block is also an inventory item; editor tools are items too.
-    items: i.items + blocks + b.toolItems,
-    projectiles: i.projectiles,
-    blueprints: i.blueprints,
-    recipeTypes: i.recipeTypes,
-    mobs: i.mobs,
-    sounds: i.sounds + b.sounds,
-    blockTextures: i.blockTextures + b.blockTextures,
-    itemSprites: i.itemSprites + blocks + (i.pictureSprites ?? 0) + b.toolSprites,
+    blocks: nonNegInt(i.blocks),
+    items: nonNegInt(i.items),
+    projectiles: nonNegInt(i.projectiles),
+    blueprints: nonNegInt(i.blueprints),
+    recipeTypes: nonNegInt(i.recipeTypes),
+    mobs: nonNegInt(i.mobs),
+    sounds: nonNegInt(i.sounds),
+    blockTextures: nonNegInt(i.blockTextures),
+    itemSprites: nonNegInt(i.itemSprites) + nonNegInt(i.pictureSprites ?? 0),
   };
 }
+
+function sizeOfCollection(col: unknown): number {
+  if (!col) return 0;
+  if (col instanceof Map) return col.size;
+  if (Array.isArray(col)) return col.length;
+  if (typeof col === 'object') return Object.keys(col as Record<string, unknown>).length;
+  return 0;
+}
+
+/** Computes exact `OverviewCounts` directly from a `StudioWorkspace` snapshot. */
+export function computeWorkspaceCounts(ws: StudioWorkspace): OverviewCounts {
+  return computeOverviewCounts({
+    extendsMod: ws.extendsMod ?? '',
+    modId: ws.modId ?? '',
+    blocks: Array.isArray(ws.projects) ? ws.projects.length : 0,
+    items: sizeOfCollection(ws.items),
+    projectiles: sizeOfCollection(ws.projectiles),
+    blueprints: sizeOfCollection(ws.blueprints),
+    recipeTypes: sizeOfCollection(ws.machineRecipes),
+    mobs: sizeOfCollection(ws.mobs),
+    sounds: sizeOfCollection(ws.soundFiles),
+    blockTextures: sizeOfCollection(ws.blockTextures),
+    itemSprites: sizeOfCollection(ws.itemSprites),
+  });
+}
+

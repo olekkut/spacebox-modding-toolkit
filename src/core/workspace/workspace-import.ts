@@ -31,25 +31,32 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   };
 
   const projects: StudioProject[] = [];
+  const byRelLower = new Set(Object.keys(byRel).map((k) => k.toLowerCase()));
   const blockPaths = Object.keys(byRel).filter((p) => p.startsWith('Blocks/') && p.endsWith('.json')).sort();
   for (const p of blockPaths) {
     const parts = p.split('/');
+    if (parts.some((seg) => seg.startsWith('_'))) continue;
     const file = parts[parts.length - 1]!;
+    const fileLower = file.toLowerCase();
     const folder = parts[parts.length - 2]!;
-    if (NOT_BLOCK_JSON.has(file.toLowerCase())) continue;
-    // Support Blocks/<Cat>/<id>/<id>.json, Blocks/<Cat>/<id>/block.json, Blocks/<Cat>/<id>.json, Blocks/<id>.json
-    const isStandardSubfolderBlock = file === `${folder}.json` || file.toLowerCase() === 'block.json';
-    const isDirectCategoryBlock = parts.length <= 3;
-    if (!isStandardSubfolderBlock && !isDirectCategoryBlock) continue;
+    if (NOT_BLOCK_JSON.has(fileLower)) continue;
+    // Support Blocks/<Cat>/.../<id>/<id>.json, .../block.json, and direct category JSONs Blocks/<Cat>/.../<id>.json
+    const isStandardSubfolderBlock = fileLower === `${folder.toLowerCase()}.json` || fileLower === 'block.json';
+    const parentDirLower = parts.slice(0, -1).join('/').toLowerCase();
+    const parentHasOwnBlockJson =
+      parts.length >= 3 &&
+      (byRelLower.has(`${parentDirLower}/${folder.toLowerCase()}.json`) || byRelLower.has(`${parentDirLower}/block.json`));
+    if (!isStandardSubfolderBlock && parentHasOwnBlockJson) continue;
 
     let j: Record<string, unknown>;
     try { j = parseLooseJson(dec.decode(byRel[p]!)) as Record<string, unknown>; } catch { continue; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) continue;
-    if (j.Product !== undefined && j.Ingredients !== undefined && j.ID === undefined) continue;
+    if ((j.Product !== undefined || j.Ingredients !== undefined) && j.ID === undefined && j.Id === undefined) continue;
 
     const fileStem = file.replace(/\.json$/i, '');
     const defaultId = fileStem.toLowerCase() === 'block' ? folder : fileStem;
-    const blockId = String(j.ID ?? defaultId);
+    const rawIdVal = j.ID ?? j.Id;
+    const blockId = String(typeof rawIdVal === 'string' && rawIdVal.trim() ? rawIdVal.trim() : defaultId);
     const rawModelStr = typeof j.Model === 'string' ? j.Model.replace(/\\/g, '/').replace(/\.obj$/i, '') : '';
     const modelRaw = rawModelStr.includes('/') ? rawModelStr.slice(rawModelStr.lastIndexOf('/') + 1) : rawModelStr;
     const isPatch = p.startsWith('Blocks/Patches/');
@@ -316,15 +323,42 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   }
 
   const items: ItemJSON[] = [];
+  const seenItemIds = new Set<string>();
   const itemSprites = new Map<string, Uint8Array>();
   const itemSpriteByItem: Record<string, string> = {};
   const pngStemsByFolder = new Map<string, string[]>();
-  for (const [path, bytes] of Object.entries(byRel)) {
-    if (path.startsWith('Items/') && path.endsWith('.json') && !path.endsWith('order.json')) {
+  for (const path of Object.keys(byRel).sort()) {
+    const bytes = byRel[path]!;
+    if (path.startsWith('Items/') && path.endsWith('.json')) {
+      const parts = path.split('/');
+      if (parts.some((seg) => seg.startsWith('_'))) continue;
+      const file = parts[parts.length - 1]!;
+      const fileLower = file.toLowerCase();
+      if (NOT_BLOCK_JSON.has(fileLower)) continue;
+      const folder = parts[parts.length - 2]!;
+      const isStandardSubfolderItem = fileLower === `${folder.toLowerCase()}.json` || fileLower === 'item.json';
+      const parentDirLower = parts.slice(0, -1).join('/').toLowerCase();
+      const parentHasOwnItemJson =
+        parts.length >= 3 &&
+        (byRelLower.has(`${parentDirLower}/${folder.toLowerCase()}.json`) || byRelLower.has(`${parentDirLower}/item.json`));
+      if (!isStandardSubfolderItem && parentHasOwnItemJson) continue;
       try {
         const it = parseLooseJson(dec.decode(bytes));
-        if (isPlainRecord(it) && typeof it.ID === 'string' && it.ID.trim()) {
-          items.push(it as unknown as ItemJSON);
+        if (!isPlainRecord(it)) continue;
+        if ((it.Product !== undefined || it.Ingredients !== undefined) && it.ID === undefined && it.Id === undefined) continue;
+        const fileStem = file.replace(/\.json$/i, '');
+        const fallbackId = fileStem.toLowerCase() === 'item' ? folder : fileStem;
+        const rawId =
+          typeof it.ID === 'string' && it.ID.trim()
+            ? it.ID.trim()
+            : typeof it.Id === 'string' && it.Id.trim()
+            ? it.Id.trim()
+            : isStandardSubfolderItem && (typeof it.Name === 'string' || typeof it.Type === 'string' || typeof it.Sprite === 'string')
+            ? fallbackId
+            : '';
+        if (rawId && !seenItemIds.has(rawId)) {
+          seenItemIds.add(rawId);
+          items.push({ ...it, ID: rawId } as unknown as ItemJSON);
         }
       } catch {}
     } else if (!isExternalResourcePath(path) && path.startsWith('Items/') && /\.png$/i.test(path)) {

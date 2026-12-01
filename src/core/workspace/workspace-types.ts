@@ -22,8 +22,10 @@ export interface StudioWorkspace {
   author: string;
   version: string;
   extendsMod: string;
-  /** Target Spacebox schema version profile (auto-detected from config.json or chosen by user). */
+  /** Target Spacebox schema version profile (auto-detected from config.json / workspace content or chosen by user). */
   targetVersion?: SpaceboxVersionId;
+  /** Set when this workspace was loaded directly from the online Spacebox Default GameSet mirror. */
+  remoteDefaultVersion?: SpaceboxVersionId;
   iconPng: Uint8Array;
   projects: StudioProject[];
   config?: Record<string, unknown> | null;
@@ -273,6 +275,7 @@ export const NOT_BLOCK_JSON = new Set(['blueprint.json', 'recipes.json', 'order.
 export const SPACEBOX_TOP_DIRS = new Set([
   'Blocks', 'Items', 'Models', 'Resources', 'Player', 'Projectiles',
   'Mobs', 'Generation', 'Recipes', 'Crafting', 'Tutorials', 'Sounds', 'GameModes',
+  'Structures', 'Presets', 'Languages', 'Pictures', 'With',
 ]);
 
 export function isPlainRecord(v: unknown): v is Record<string, unknown> {
