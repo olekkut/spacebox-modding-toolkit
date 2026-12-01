@@ -9,6 +9,34 @@ import { DEFAULT_NAV_PREFS, NAV_SLOTS, NAV_SLOT_MAX, type NavBarPrefs, type NavS
 import { DEFAULT_GRAPHICS_PREFS, presetFor, withPreset, type GraphicsPrefs, type GraphicsPreset } from './graphics-prefs';
 import type { StudioKeymapPreset } from '../../studio/keymap';
 import type { StartupScreenMode } from './welcome-modal';
+import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
+import {
+  BUILTIN_SHORTCUT_CATALOG,
+  DEFAULT_APPEARANCE_PREFS,
+  DEFAULT_WM_PREFS,
+  DEFAULT_WORKSPACE_DEFAULTS,
+  buildCatalogScopeMap,
+  cloneAppearancePrefs,
+  cloneKeybindingOverrides,
+  cloneWindowManagerPrefs,
+  cloneWorkspaceDefaultsPrefs,
+  detectKeybindingConflicts,
+  normalizeShortcutCombo,
+  resolveEffectiveKeybindings,
+  type AppearancePrefs,
+  type KeybindingOverrideMap,
+  type WindowManagerPrefs,
+  type WorkspaceDefaultsPrefs,
+} from '../../core/preferences';
+import {
+  deleteCustomLayoutPreset,
+  exportLayoutPresetJson,
+  importLayoutPresetJson,
+  listLayoutPresets,
+  renameCustomLayoutPreset,
+  saveCustomLayoutPreset,
+  type WorkspaceLayoutPreset,
+} from '../../core/window-layout';
 import {
   DEFAULT_WIKI_ADDON_PREFS,
   cloneWikiAddonPrefs,
@@ -53,6 +81,10 @@ export interface PrefsValues {
   studioKeymap?: StudioKeymapPreset;
   wikiAddon?: WikiAddonPrefs;
   pluginDrafts?: Record<string, PluginDraftEntry>;
+  wm?: WindowManagerPrefs;
+  appearance?: AppearancePrefs;
+  keybinds?: KeybindingOverrideMap;
+  workspaceDefaults?: WorkspaceDefaultsPrefs;
 }
 
 export interface PrefsCallbacks {
@@ -61,6 +93,24 @@ export interface PrefsCallbacks {
   shortcuts: () => Array<[string, string]>;
   onResetLayout: () => void;
   registry?: PluginRegistry;
+  onSaveCurrentLayoutPreset?: (name: string) => WorkspaceLayoutPreset | null;
+  onApplyLayoutPreset?: (presetId: string) => void;
+}
+
+export function applyAppearanceToDocument(
+  prefs: AppearancePrefs,
+  doc?: Document | null,
+): void {
+  const d = doc === undefined ? (typeof document !== 'undefined' ? document : null) : doc;
+  const rootEl = d?.documentElement as HTMLElement | undefined;
+  if (!rootEl) return;
+  rootEl.classList?.toggle('ui-density-compact', prefs.density === 'compact');
+  rootEl.classList?.toggle('ui-density-comfortable', prefs.density === 'comfortable');
+  rootEl.classList?.toggle('ui-no-animations', !prefs.animationsEnabled);
+  if (rootEl.dataset) {
+    rootEl.dataset.focusBorder = prefs.activeBorderStyle;
+  }
+  rootEl.style?.setProperty?.('--accent-intensity', `${prefs.accentIntensity}%`);
 }
 
 const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string }> = [
@@ -73,15 +123,31 @@ const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string
 ];
 
 const PAGE_DEFAULTS: Record<PrefsPage, (v: PrefsValues) => void> = {
-  general: (v) => { v.showStart = true; v.startupScreen = 'hub'; v.autosave = true; v.sync = true; v.studioKeymap = 'default'; },
-  appearance: (v) => { v.ribbon.highlightActive = true; v.ribbon.size = DEFAULT_RIBBON_PREFS.size; v.ribbon.buttons = DEFAULT_RIBBON_PREFS.buttons; },
+  general: (v) => {
+    v.showStart = true;
+    v.startupScreen = 'hub';
+    v.autosave = true;
+    v.sync = true;
+    v.studioKeymap = 'default';
+    v.workspaceDefaults = cloneWorkspaceDefaultsPrefs(DEFAULT_WORKSPACE_DEFAULTS);
+  },
+  appearance: (v) => {
+    v.ribbon.highlightActive = true;
+    v.ribbon.size = DEFAULT_RIBBON_PREFS.size;
+    v.ribbon.buttons = DEFAULT_RIBBON_PREFS.buttons;
+    v.appearance = cloneAppearancePrefs(DEFAULT_APPEARANCE_PREFS);
+  },
   layout: (v) => {
     v.ribbon = { ...DEFAULT_RIBBON_PREFS, hiddenGroups: [], hiddenButtons: [], hiddenTabs: [] };
     v.nav = { ...DEFAULT_NAV_PREFS, slots: DEFAULT_NAV_PREFS.slots.slice() };
+    v.wm = cloneWindowManagerPrefs(DEFAULT_WM_PREFS);
   },
   graphics: (v) => { v.uiScale = 1; v.graphics = { ...DEFAULT_GRAPHICS_PREFS }; },
   addons: (v) => { v.wikiAddon = cloneWikiAddonPrefs(DEFAULT_WIKI_ADDON_PREFS); },
-  shortcuts: () => { /* read-only */ },
+  shortcuts: (v) => {
+    v.studioKeymap = 'default';
+    v.keybinds = {};
+  },
 };
 
 const clonePluginDrafts = (
@@ -108,6 +174,10 @@ const clone = (v: PrefsValues): PrefsValues => ({
   studioKeymap: v.studioKeymap ?? 'default',
   wikiAddon: cloneWikiAddonPrefs(v.wikiAddon ?? DEFAULT_WIKI_ADDON_PREFS),
   pluginDrafts: clonePluginDrafts(v.pluginDrafts),
+  wm: cloneWindowManagerPrefs(v.wm ?? DEFAULT_WM_PREFS),
+  appearance: cloneAppearancePrefs(v.appearance ?? DEFAULT_APPEARANCE_PREFS),
+  keybinds: cloneKeybindingOverrides(v.keybinds),
+  workspaceDefaults: cloneWorkspaceDefaultsPrefs(v.workspaceDefaults ?? DEFAULT_WORKSPACE_DEFAULTS),
 });
 
 /** Regular polygon outline: how round a cylinder with `n` segments looks. */
@@ -139,10 +209,44 @@ export class PreferencesDialog {
   private query = '';
   private registry: PluginRegistry;
   private pluginsTouched = false;
+  private capturingActionId: string | null = null;
+  private presetNameInput = 'Custom Studio Layout';
+  private presetJsonBuffer = '';
+  private presetFeedback = '';
+  private pendingApplyPresetId: string | null = null;
+
   private keyHandler = (e: KeyboardEvent) => {
     if (!this.isOpen) return;
-    if (e.key === 'Escape') { e.preventDefault(); this.close(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); (this.root.querySelector('#prefs-search') as HTMLInputElement | null)?.focus(); }
+    if (this.capturingActionId) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        this.capturingActionId = null;
+        this.renderBody();
+        return;
+      }
+      const combo = normalizeShortcutCombo({
+        key: e.key,
+        code: e.code,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+      });
+      if (!combo) return;
+      if (!this.draft.keybinds) this.draft.keybinds = {};
+      const defEntry = BUILTIN_SHORTCUT_CATALOG.find((c) => c.id === this.capturingActionId);
+      if (defEntry && normalizeShortcutCombo(defEntry.defaultShortcut) === combo) {
+        delete this.draft.keybinds[this.capturingActionId];
+      } else {
+        this.draft.keybinds[this.capturingActionId] = combo;
+      }
+      this.capturingActionId = null;
+      this.renderBody();
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault?.(); this.close(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault?.(); (this.root.querySelector('#prefs-search') as HTMLInputElement | null)?.focus(); }
   };
 
   constructor(private root: HTMLElement, private cb: PrefsCallbacks) {
@@ -159,18 +263,35 @@ export class PreferencesDialog {
         this.renderBody();
         return;
       }
-      const field = t.dataset?.pfWpField;
-      if (field) {
+      const ds = t.dataset ?? {};
+      if (ds.pfWpField) {
         this.pluginsTouched = true;
-        this.updateCustomWikiPresetField(field, t.value);
+        this.updateCustomWikiPresetField(ds.pfWpField, t.value);
         return;
       }
-      const pluginId = t.dataset?.pfPluginSetting;
-      const settingKey = t.dataset?.pfSettingKey;
-      const settingType = t.dataset?.pfSettingType;
-      if (pluginId && settingKey && (settingType === 'string' || settingType === 'number')) {
+      if (ds.pfWs) {
+        this.updateWorkspaceDefaultField(ds.pfWs, t.value);
+        return;
+      }
+      if (ds.pfNum) {
+        this.updateNumericPref(ds.pfNum, t.value);
+        if (ds.pfNum === 'appearance.accentIntensity') {
+          const lbl = this.root.querySelector('#pf-accent-intensity-lbl');
+          if (lbl) lbl.textContent = `Accent intensity (${this.draft.appearance?.accentIntensity ?? 100}%)`;
+        }
+        return;
+      }
+      if (ds.pfWmName) {
+        this.presetNameInput = t.value;
+        return;
+      }
+      if (ds.pfWmJson) {
+        this.presetJsonBuffer = t.value;
+        return;
+      }
+      if (ds.pfPluginSetting && ds.pfSettingKey && (ds.pfSettingType === 'string' || ds.pfSettingType === 'number')) {
         this.pluginsTouched = true;
-        this.updatePluginSettingValue(pluginId, settingKey, settingType, t.value);
+        this.updatePluginSettingValue(ds.pfPluginSetting, ds.pfSettingKey, ds.pfSettingType, t.value);
       }
     });
   }
@@ -206,6 +327,9 @@ export class PreferencesDialog {
   open(page: PrefsPage = 'general'): void {
     this.page = page;
     this.pluginsTouched = false;
+    this.capturingActionId = null;
+    this.presetFeedback = '';
+    this.pendingApplyPresetId = null;
     this.draft = this.hydrateDraft(this.cb.get());
     this.query = '';
     this.root.hidden = false;
@@ -218,6 +342,8 @@ export class PreferencesDialog {
 
   close(): void {
     this.pluginsTouched = false;
+    this.capturingActionId = null;
+    this.pendingApplyPresetId = null;
     this.root.hidden = true;
     if (typeof window !== 'undefined') window.removeEventListener('keydown', this.keyHandler);
   }
@@ -241,6 +367,10 @@ export class PreferencesDialog {
         });
       }
       this.pluginsTouched = false;
+    }
+    if (this.pendingApplyPresetId) {
+      this.cb.onApplyLayoutPreset?.(this.pendingApplyPresetId);
+      this.pendingApplyPresetId = null;
     }
     this.cb.apply(clone(this.draft));
   }
@@ -287,6 +417,8 @@ export class PreferencesDialog {
       for (const r of rows) parts.push(r.html);
     }
     body.innerHTML = parts.join('') || '<div class="pf-empty">No preference matches.</div>';
+    const jsonArea = body.querySelector<HTMLTextAreaElement>('#pf-wm-preset-json');
+    if (jsonArea) jsonArea.value = this.presetJsonBuffer;
     this.root.querySelectorAll<HTMLButtonElement>('.pf-nav-btn').forEach((b) => b.classList.toggle('on', !this.query && b.dataset.pfPage === this.page));
   }
 
@@ -315,7 +447,39 @@ export class PreferencesDialog {
       out.push({ k: '3d studio keymap blender navigation shortcuts', html: '<div class="pf-sec">3D Design Studio</div>' });
       out.push(this.seg('studioKeymap', '3D Studio Keymap', d.studioKeymap ?? 'default', [['default', 'Default'], ['blender', 'Blender']]));
       out.push({ k: 'keymap blender orbit modal grab rotate scale numpad', html: '<div class="pf-row pf-hint">Default: LMB orbit, 1-5 tools. Blender: MMB orbit, Shift+MMB pan, G/R/S modal transforms with X/Y/Z axis locks, Numpad 1/3/7 views.</div>' });
+
+      const wd = d.workspaceDefaults ?? cloneWorkspaceDefaultsPrefs(DEFAULT_WORKSPACE_DEFAULTS);
+      const versionOptions = SUPPORTED_VERSIONS
+        .map(
+          (vp) =>
+            `<option value="${escapeHtml(vp.id)}"${vp.id === wd.defaultTargetVersion ? ' selected' : ''}>${escapeHtml(vp.label)}</option>`,
+        )
+        .join('');
+      out.push({ k: 'workspace defaults author version extends template new mod', html: '<div class="pf-sec">Workspace &amp; Mod Template Defaults</div>' });
+      out.push({
+        k: 'default author creator new mod workspace',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Default author</span><input type="text" id="pf-ws-author" data-pf-ws="defaultAuthor" value="${escapeHtml(wd.defaultAuthor)}" /></div>`,
+      });
+      out.push({
+        k: 'default target version spacebox schema',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Default target version</span><select id="pf-ws-version" data-pf-ws="defaultTargetVersion">${versionOptions}</select></div>`,
+      });
+      out.push({
+        k: 'default extends base gameset extension mod',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Default Extends</span><input type="text" id="pf-ws-extends" data-pf-ws="defaultExtends" value="${escapeHtml(wd.defaultExtends)}" placeholder="default or empty" /></div>`,
+      });
+      out.push(this.check('workspaceDefaults.autoSyncModToShips', 'Auto-sync new mod blocks to Ship Builder', wd.autoSyncModToShips));
     } else if (pg === 'appearance') {
+      const ap = d.appearance ?? cloneAppearancePrefs(DEFAULT_APPEARANCE_PREFS);
+      out.push({ k: 'density compact comfortable focus border accent animations', html: '<div class="pf-sec">UI Density &amp; Window Focus</div>' });
+      out.push(this.seg('appearance.density', 'UI density', ap.density, [['compact', 'Compact'], ['comfortable', 'Comfortable']]));
+      out.push(this.seg('appearance.activeBorderStyle', 'Active window focus border', ap.activeBorderStyle, [['accent', 'Accent'], ['subtle', 'Subtle'], ['none', 'Off']]));
+      out.push({
+        k: 'accent intensity brightness color',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl" id="pf-accent-intensity-lbl">Accent intensity (${ap.accentIntensity}%)</span><input type="range" id="pf-accent-intensity" min="50" max="100" step="5" data-pf-num="appearance.accentIntensity" value="${ap.accentIntensity}" /></div>`,
+      });
+      out.push(this.check('appearance.animationsEnabled', 'Enable smooth UI & window transitions', ap.animationsEnabled, 'automatically disabled when OS prefers reduced motion'));
+
       out.push({ k: 'ribbon look', html: '<div class="pf-sec">Ribbon</div>' });
       out.push(this.check('ribbon.highlightActive', 'Highlight active commands', d.ribbon.highlightActive));
       out.push(this.seg('ribbon.size', 'Size', d.ribbon.size, [['compact', 'Compact'], ['regular', 'Regular']]));
@@ -351,7 +515,66 @@ export class PreferencesDialog {
       out.push(this.seg('nav.size', 'Size', d.nav.size, [['compact', 'Compact'], ['regular', 'Regular']]));
       out.push(this.seg('nav.buttons', 'Buttons', d.nav.buttons, [['icons', 'Icons'], ['labels', 'Icons + labels']]));
       out.push({ k: 'navigation bar reset default', html: '<div class="pf-row"><span class="pf-lbl"></span><button type="button" data-pf="nav-reset">Reset navigation bar to default</button></div>' });
-      out.push({ k: 'window layout reset docking panels', html: '<div class="pf-sec">Windows</div><div class="pf-row"><span class="pf-lbl">Panel layout</span><button type="button" data-pf="reset-layout">Reset Window Layout</button></div>' });
+
+      const wm = d.wm ?? cloneWindowManagerPrefs(DEFAULT_WM_PREFS);
+      out.push({ k: 'window manager hybrid tiling floating gaps magnetic snap threshold', html: '<div class="pf-sec">Window Manager &amp; Hybrid Tiling</div>' });
+      out.push(this.seg('wm.defaultMode', 'Default window mode', wm.defaultMode, [['hybrid', 'Hybrid'], ['tiling', 'Tiling'], ['floating', 'Floating']]));
+      out.push({
+        k: 'inner gap tile spacing px',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Inner tile gap (0–16 px)</span><input type="number" id="pf-wm-inner-gap" min="0" max="16" data-pf-num="wm.innerGap" value="${wm.innerGap}" style="width:76px;" /></div>`,
+      });
+      out.push({
+        k: 'outer gap stage margin px',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Outer stage gap (0–16 px)</span><input type="number" id="pf-wm-outer-gap" min="0" max="16" data-pf-num="wm.outerGap" value="${wm.outerGap}" style="width:76px;" /></div>`,
+      });
+      out.push(this.check('wm.magneticSnap', 'Magnetic snap to stage margins & sibling edges', wm.magneticSnap, 'hold Shift while dragging to bypass'));
+      out.push({
+        k: 'snap threshold distance pixels magnetic',
+        html: `<div class="pf-row pf-seg-row"><span class="pf-lbl">Magnetic snap threshold (4–32 px)</span><input type="number" id="pf-wm-snap-threshold" min="4" max="32" data-pf-num="wm.snapThreshold" value="${wm.snapThreshold}" style="width:76px;" /></div>`,
+      });
+      out.push(this.check('wm.snapAnimations', 'Animate drop-snap preview overlay', wm.snapAnimations));
+
+      const presets = listLayoutPresets();
+      const selectedPreset = presets.find((p) => p.id === wm.activePresetId) ?? presets[0]!;
+      const isCustomPreset = Boolean(selectedPreset && !selectedPreset.builtIn);
+      const presetOptions = presets
+        .map(
+          (p) =>
+            `<option value="${escapeHtml(p.id)}"${p.id === selectedPreset?.id ? ' selected' : ''}>${escapeHtml(p.name)}${p.builtIn ? ' (Built-in)' : ' (Custom)'}</option>`,
+        )
+        .join('');
+      out.push({
+        k: `window layout presets default studio wide 3d dual inspector tiling focus export import json reset ${presets.map((p) => p.name).join(' ')}`,
+        html: `
+          <div class="pf-sec">Workspace Layout Presets</div>
+          <div class="pf-row pf-seg-row">
+            <span class="pf-lbl">Layout preset</span>
+            <div style="display:flex;gap:6px;align-items:center;flex:1;flex-wrap:wrap;">
+              <select id="pf-wm-preset-select" data-pf-wm-preset="1" style="min-width:190px;flex:1;">${presetOptions}</select>
+              <button type="button" data-pf="wm-preset-apply">Queue Apply</button>
+              <button type="button" data-pf="wm-preset-export">Export JSON</button>
+              ${isCustomPreset ? '<button type="button" data-pf="wm-preset-delete">Delete</button>' : ''}
+            </div>
+          </div>
+          <div class="pf-row pf-seg-row">
+            <span class="pf-lbl">Save / Rename</span>
+            <div style="display:flex;gap:6px;align-items:center;flex:1;flex-wrap:wrap;">
+              <input type="text" id="pf-wm-preset-name" data-pf-wm-name="1" value="${escapeHtml(this.presetNameInput)}" placeholder="Custom preset name..." style="flex:1;min-width:160px;" />
+              <button type="button" data-pf="wm-preset-save">Save Current as Custom</button>
+              ${isCustomPreset ? '<button type="button" data-pf="wm-preset-rename">Rename Selected</button>' : ''}
+            </div>
+          </div>
+          <div class="pf-row" style="display:flex;flex-direction:column;align-items:stretch;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span class="pf-lbl">Preset JSON (Import / Export)</span>
+              <button type="button" data-pf="wm-preset-import">Import JSON</button>
+            </div>
+            <textarea id="pf-wm-preset-json" data-pf-wm-json="1" rows="3" style="width:100%;font-family:var(--mono);font-size:11px;box-sizing:border-box;" placeholder="Exported preset JSON appears here, or paste JSON and click Import JSON..."></textarea>
+            ${this.presetFeedback ? `<div class="pf-hint" id="pf-wm-preset-feedback">${escapeHtml(this.presetFeedback)}</div>` : ''}
+          </div>
+          <div class="pf-row"><span class="pf-lbl">Panel layout</span><button type="button" data-pf="reset-layout">Reset Window Layout</button></div>
+        `,
+      });
     } else if (pg === 'graphics') {
       const g = d.graphics;
       out.push({ k: 'preset performance quality custom', html: '<div class="pf-sec">Preset</div>' });
@@ -397,10 +620,60 @@ export class PreferencesDialog {
         }
       }
     } else {
+      out.push({ k: '3d studio keymap preset default blender', html: '<div class="pf-sec">Keymap Preset &amp; Custom Overrides</div>' });
+      out.push(this.seg('studioKeymap', '3D Studio Keymap', d.studioKeymap ?? 'default', [['default', 'Default'], ['blender', 'Blender']]));
+
+      const overrides = d.keybinds ?? {};
+      const effective = resolveEffectiveKeybindings(BUILTIN_SHORTCUT_CATALOG, overrides);
+      const conflicts = detectKeybindingConflicts(effective, buildCatalogScopeMap(BUILTIN_SHORTCUT_CATALOG));
+      const conflictActions = new Set<string>();
+      for (const c of conflicts) {
+        for (const aid of c.actionIds) conflictActions.add(aid);
+      }
+
+      const conflictBannerHtml =
+        conflicts.length > 0
+          ? `<div class="pf-row pf-key-conflict-banner" id="pf-key-conflict-banner" style="padding:6px 10px;background:rgba(217,130,43,0.14);border:1px solid var(--accent);border-radius:4px;font-size:11.5px;">
+               <b>Shortcut conflict detected (${conflicts.length}):</b> ${conflicts
+                 .map((c) => `<kbd>${escapeHtml(c.shortcut)}</kbd> (${c.actionIds.map(escapeHtml).join(', ')})`)
+                 .join('; ')}
+             </div>`
+          : '';
+
       out.push({
-        k: `shortcuts keyboard ${this.cb.shortcuts().map((s) => s.join(' ')).join(' ')}`,
-        html: `<table class="bs-table pf-table"><tbody>${this.cb.shortcuts().map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join('')}</tbody></table>`,
+        k: 'shortcuts reset all defaults conflict warning',
+        html: `<div class="pf-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="pf-hint" style="margin:0;">Click <b>Rebind</b> on any action and press your desired key combination (Esc cancels capture).</span>
+          <button type="button" id="pf-key-reset-all" data-pf="keybind-reset-all">Reset All Shortcuts</button>
+        </div>${conflictBannerHtml}`,
       });
+
+      for (const item of BUILTIN_SHORTCUT_CATALOG) {
+        const curCombo = effective[item.id] ?? '';
+        const normDef = normalizeShortcutCombo(item.defaultShortcut);
+        const isModified = Object.prototype.hasOwnProperty.call(overrides, item.id) && curCombo !== normDef;
+        const isConflict = conflictActions.has(item.id);
+        const isCapturing = this.capturingActionId === item.id;
+        out.push({
+          k: `shortcut keybind ${item.category} ${item.id} ${item.label} ${curCombo} ${item.defaultShortcut}`,
+          html: `<div class="pf-row pf-keybind-row" data-keybind-row="${escapeHtml(item.id)}" style="display:flex;align-items:center;gap:8px;padding:4px 8px;">
+            <span class="pf-addon-pill" style="min-width:96px;text-align:center;">${escapeHtml(item.category)}</span>
+            <span style="flex:1;min-width:140px;font-size:12px;">${escapeHtml(item.label)}</span>
+            ${isConflict ? `<span class="pf-key-conflict" data-keybind-conflict="${escapeHtml(item.id)}" style="padding:1px 6px;background:rgba(217,83,79,0.2);border:1px solid var(--bad);color:#ffb4b0;border-radius:3px;font-size:10.5px;font-weight:600;">Conflict</span>` : ''}
+            <kbd class="pf-kbd${isModified ? ' custom' : ''}" data-keybind-kbd="${escapeHtml(item.id)}" style="min-width:90px;text-align:center;">${escapeHtml(curCombo || 'Unbound')}</kbd>
+            <button type="button" class="pf-rebind-btn${isCapturing ? ' primary' : ''}" data-pf-rebind="${escapeHtml(item.id)}">${isCapturing ? 'Press keys... (Esc)' : 'Rebind'}</button>
+            <button type="button" data-pf-key-reset="${escapeHtml(item.id)}"${isModified ? '' : ' disabled'}>Reset</button>
+          </div>`,
+        });
+      }
+
+      const refShortcuts = this.cb.shortcuts();
+      if (refShortcuts.length > 0) {
+        out.push({
+          k: `shortcuts keyboard reference ${refShortcuts.map((s) => s.join(' ')).join(' ')}`,
+          html: `<div class="pf-sec">Reference Shortcuts</div><table class="bs-table pf-table"><tbody>${refShortcuts.map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`).join('')}</tbody></table>`,
+        });
+      }
     }
     return out;
   }
@@ -494,7 +767,7 @@ export class PreferencesDialog {
           wa.enabled
             ? `<div class="pf-addon-body">
                 <div class="pf-addon-subsec">Integration &amp; Scope</div>
-                ${this.check('wikiAddon.showListLinks', 'Show Spacebox Wiki links (↗) next to entries in Blocks, Items & Mobs lists', wa.showListLinks).html}
+                ${this.check('wikiAddon.showListLinks', 'Show Spacebox Wiki links next to entries in Blocks, Items & Mobs lists', wa.showListLinks).html}
                 ${scopeSeg}
                 <div class="pf-row pf-hint">GameSets Only: active for base GameSets (Extends = empty). Mods Only: active only for extension mods.</div>
                 ${sizeSeg}
@@ -691,6 +964,36 @@ export class PreferencesDialog {
     }
   }
 
+  private updateWorkspaceDefaultField(field: string, value: string): void {
+    if (!this.draft.workspaceDefaults) {
+      this.draft.workspaceDefaults = cloneWorkspaceDefaultsPrefs(DEFAULT_WORKSPACE_DEFAULTS);
+    }
+    if (field === 'defaultAuthor') {
+      this.draft.workspaceDefaults.defaultAuthor = value.slice(0, 64);
+    } else if (field === 'defaultExtends') {
+      this.draft.workspaceDefaults.defaultExtends = value.trim().slice(0, 64);
+    } else if (field === 'defaultTargetVersion' && isSupportedVersionId(value)) {
+      this.draft.workspaceDefaults.defaultTargetVersion = value;
+    }
+  }
+
+  private updateNumericPref(path: string, rawVal: string): void {
+    const n = Number(rawVal);
+    if (!Number.isFinite(n)) return;
+    if (path === 'wm.innerGap') {
+      this.draft.wm = cloneWindowManagerPrefs({ ...(this.draft.wm ?? DEFAULT_WM_PREFS), innerGap: n });
+    } else if (path === 'wm.outerGap') {
+      this.draft.wm = cloneWindowManagerPrefs({ ...(this.draft.wm ?? DEFAULT_WM_PREFS), outerGap: n });
+    } else if (path === 'wm.snapThreshold') {
+      this.draft.wm = cloneWindowManagerPrefs({ ...(this.draft.wm ?? DEFAULT_WM_PREFS), snapThreshold: n });
+    } else if (path === 'appearance.accentIntensity') {
+      this.draft.appearance = cloneAppearancePrefs({
+        ...(this.draft.appearance ?? DEFAULT_APPEARANCE_PREFS),
+        accentIntensity: n,
+      });
+    }
+  }
+
   private set(path: string, value: unknown): void {
     const [a, b] = path.split('.') as [string, string | undefined];
     const d = this.draft as unknown as Record<string, Record<string, unknown> | unknown>;
@@ -707,7 +1010,20 @@ export class PreferencesDialog {
     const el = (e.target as HTMLElement).closest?.('button') as HTMLButtonElement | null;
     if (!el) return;
     const ds = el.dataset;
-    if (ds.pfPage) { this.page = ds.pfPage as PrefsPage; this.query = ''; this.render(); return; }
+    if (ds.pfPage) { this.page = ds.pfPage as PrefsPage; this.query = ''; this.capturingActionId = null; this.render(); return; }
+    if (ds.pfRebind) {
+      this.capturingActionId = this.capturingActionId === ds.pfRebind ? null : ds.pfRebind;
+      this.renderBody();
+      return;
+    }
+    if (ds.pfKeyReset) {
+      if (this.draft.keybinds) {
+        delete this.draft.keybinds[ds.pfKeyReset];
+      }
+      if (this.capturingActionId === ds.pfKeyReset) this.capturingActionId = null;
+      this.renderBody();
+      return;
+    }
     if (ds.pfPluginScope) {
       const rec = this.registry.getState(ds.pfPluginScope);
       if (rec && (ds.v === 'all' || ds.v === 'gamesets' || ds.v === 'mods')) {
@@ -776,6 +1092,91 @@ export class PreferencesDialog {
         return;
       case 'nav-reset': this.draft.nav = { ...DEFAULT_NAV_PREFS, slots: DEFAULT_NAV_PREFS.slots.slice() }; this.renderBody(); return;
       case 'reset-layout': this.cb.onResetLayout(); return;
+      case 'keybind-reset-all':
+        this.draft.keybinds = {};
+        this.capturingActionId = null;
+        this.renderBody();
+        return;
+      case 'wm-preset-apply': {
+        const activeId = this.draft.wm?.activePresetId ?? DEFAULT_WM_PREFS.activePresetId;
+        this.pendingApplyPresetId = activeId;
+        const found = listLayoutPresets().find((p) => p.id === activeId);
+        if (found?.gaps) {
+          this.draft.wm = cloneWindowManagerPrefs({ ...(this.draft.wm ?? DEFAULT_WM_PREFS), ...found.gaps, activePresetId: activeId });
+        }
+        this.presetFeedback = `Preset "${found?.name ?? activeId}" queued (click Apply or OK to activate).`;
+        this.renderBody();
+        return;
+      }
+      case 'wm-preset-save': {
+        const nameEl = this.root.querySelector<HTMLInputElement>('#pf-wm-preset-name');
+        const name = (nameEl?.value ?? this.presetNameInput).trim() || 'Custom Studio Layout';
+        const saved =
+          this.cb.onSaveCurrentLayoutPreset?.(name) ??
+          saveCustomLayoutPreset({
+            name,
+            description: 'Custom layout preset saved in Preferences.',
+            gaps: this.draft.wm ?? DEFAULT_WM_PREFS,
+          });
+        this.draft.wm = cloneWindowManagerPrefs({
+          ...(this.draft.wm ?? DEFAULT_WM_PREFS),
+          activePresetId: saved.id,
+        });
+        this.presetFeedback = `Saved custom preset "${saved.name}".`;
+        this.renderBody();
+        return;
+      }
+      case 'wm-preset-rename': {
+        const activeId = this.draft.wm?.activePresetId ?? '';
+        const nameEl = this.root.querySelector<HTMLInputElement>('#pf-wm-preset-name');
+        const newName = (nameEl?.value ?? this.presetNameInput).trim();
+        if (activeId && newName && renameCustomLayoutPreset(activeId, newName)) {
+          this.presetNameInput = newName;
+          this.presetFeedback = `Renamed preset to "${newName}".`;
+          this.renderBody();
+        }
+        return;
+      }
+      case 'wm-preset-delete': {
+        const activeId = this.draft.wm?.activePresetId ?? '';
+        if (activeId && deleteCustomLayoutPreset(activeId)) {
+          this.draft.wm = cloneWindowManagerPrefs({
+            ...(this.draft.wm ?? DEFAULT_WM_PREFS),
+            activePresetId: DEFAULT_WM_PREFS.activePresetId,
+          });
+          this.presetFeedback = 'Deleted custom preset.';
+          this.renderBody();
+        }
+        return;
+      }
+      case 'wm-preset-export': {
+        const activeId = this.draft.wm?.activePresetId ?? DEFAULT_WM_PREFS.activePresetId;
+        const json = exportLayoutPresetJson(activeId);
+        if (json) {
+          this.presetJsonBuffer = json;
+          this.presetFeedback = `Exported "${activeId}" JSON below.`;
+          this.renderBody();
+        }
+        return;
+      }
+      case 'wm-preset-import': {
+        const jsonEl = this.root.querySelector<HTMLTextAreaElement>('#pf-wm-preset-json');
+        const rawJson = jsonEl?.value ?? this.presetJsonBuffer;
+        const imported = importLayoutPresetJson(rawJson);
+        if (imported) {
+          this.presetJsonBuffer = rawJson;
+          this.draft.wm = cloneWindowManagerPrefs({
+            ...(this.draft.wm ?? DEFAULT_WM_PREFS),
+            activePresetId: imported.id,
+          });
+          this.presetNameInput = imported.name;
+          this.presetFeedback = `Imported preset "${imported.name}".`;
+        } else {
+          this.presetFeedback = 'Invalid layout preset JSON.';
+        }
+        this.renderBody();
+        return;
+      }
       case 'wiki-preset-new': {
         this.pluginsTouched = true;
         const wa = this.ensureWikiAddon();
@@ -831,6 +1232,20 @@ export class PreferencesDialog {
       this.draft.ribbon.hiddenGroups = hidden;
     } else if (ds.pfScale) {
       this.draft.uiScale = Number(t.value) / 100;
+    } else if (ds.pfWs) {
+      this.updateWorkspaceDefaultField(ds.pfWs, t.value);
+    } else if (ds.pfNum) {
+      this.updateNumericPref(ds.pfNum, t.value);
+    } else if (ds.pfWmPreset) {
+      const selId = t.value;
+      this.draft.wm = cloneWindowManagerPrefs({
+        ...(this.draft.wm ?? DEFAULT_WM_PREFS),
+        activePresetId: selId,
+      });
+      const hit = listLayoutPresets().find((p) => p.id === selId);
+      if (hit && !hit.builtIn) this.presetNameInput = hit.name;
+      this.presetFeedback = '';
+      this.renderBody();
     } else if (ds.pfWikiPreset) {
       this.pluginsTouched = true;
       const wa = this.ensureWikiAddon();

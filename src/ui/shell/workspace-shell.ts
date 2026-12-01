@@ -16,6 +16,11 @@ import { DockManager, type DockZone } from '../components/dock-manager';
 import { ribbonIconSvg } from '../components/icons';
 import type { Backstage } from '../components/backstage';
 import { handleDynamicImportFailure, installChunkRecovery, scheduleChunkWarmup } from '../components/chunk-recovery';
+import {
+  loadKeybindingOverrides,
+  loadWindowManagerPrefs,
+  type WindowManagerPrefs,
+} from '../../core/preferences';
 import { listLayoutPresets, type WorkspaceLayoutPreset } from '../../core/window-layout';
 import { ToolkitPluginHost, globalPluginHost } from '../plugins';
 import { attachTilingKeybinds } from '../windowing';
@@ -44,6 +49,7 @@ export interface WorkspaceShell {
   registerDockManager: (dm: DockManager, ws?: WorkspaceTabId, zones?: Partial<Record<DockZone, HTMLElement>>) => void;
   getDockManagers: () => readonly DockManager[];
   getActiveDockManager: () => DockManager | null;
+  applyWindowManagerPrefs: (wm: WindowManagerPrefs) => void;
   applyLayoutPreset: (presetIdOrPreset: string | WorkspaceLayoutPreset) => boolean;
   saveCurrentLayoutPreset: (name: string) => WorkspaceLayoutPreset | null;
   setRibbon: (r: Ribbon | null) => void;
@@ -56,6 +62,7 @@ export interface WorkspaceShell {
   updateWorkspaceHeader: () => void;
   switchWorkspace: (tab: WorkspaceTabId, opts?: SwitchWorkspaceOptions) => Promise<void>;
   refreshChrome: () => void;
+  refreshModHub?: () => void;
   notifyStaleDeploy?: (context: string) => void;
   destroy?: () => void;
 }
@@ -88,6 +95,35 @@ export function createWorkspaceShell(opts: {
     WorkspaceTabId,
     { dm: DockManager; zones: Partial<Record<DockZone, HTMLElement>> }
   >();
+  let currentWmPrefs: WindowManagerPrefs = loadWindowManagerPrefs();
+
+  function applyWmPrefsToDock(dm: DockManager, wm: WindowManagerPrefs): void {
+    dm.setGapConfig({
+      innerGap: wm.innerGap,
+      outerGap: wm.outerGap,
+      magneticSnap: wm.magneticSnap,
+      snapThreshold: wm.snapThreshold,
+    });
+    dm.setSnapAnimationsEnabled(wm.snapAnimations);
+  }
+
+  function applyWindowManagerPrefs(wm: WindowManagerPrefs): void {
+    currentWmPrefs = { ...wm };
+    if (typeof document !== 'undefined') {
+      document.documentElement?.style?.setProperty?.('--dock-inner-gap', `${wm.innerGap}px`);
+      document.documentElement?.style?.setProperty?.('--dock-outer-gap', `${wm.outerGap}px`);
+      const stageEl = typeof document.getElementById === 'function'
+        ? document.getElementById('ws-stage')
+        : document.querySelector<HTMLElement>('#ws-stage');
+      stageEl?.style?.setProperty?.('--dock-inner-gap', `${wm.innerGap}px`);
+      stageEl?.style?.setProperty?.('--dock-outer-gap', `${wm.outerGap}px`);
+    }
+    for (const dm of dockManagers) {
+      applyWmPrefsToDock(dm, currentWmPrefs);
+    }
+  }
+
+  applyWindowManagerPrefs(currentWmPrefs);
 
   function ensureModDockEntry(): { dm: DockManager; zones: Partial<Record<DockZone, HTMLElement>> } | null {
     const existing = dockByWorkspace.get('mod');
@@ -106,6 +142,7 @@ export function createWorkspaceShell(opts: {
       bottom,
     };
     const dm = new DockManager(wsMod, 'mod', zones);
+    applyWmPrefsToDock(dm, currentWmPrefs);
     dockManagers.push(dm);
     const entry = { dm, zones };
     dockByWorkspace.set('mod', entry);
@@ -374,6 +411,7 @@ export function createWorkspaceShell(opts: {
     dm.setDefaultTab('st-blockdef', 'st-transform');
     root.addEventListener('st:focus-panel', (e) => dm.focus((e as CustomEvent<string>).detail));
     dm.restore();
+    applyWmPrefsToDock(dm, currentWmPrefs);
     dockManagers.push(dm);
     dockByWorkspace.set('studio', {
       dm,
@@ -652,6 +690,8 @@ export function createWorkspaceShell(opts: {
       if (ok) status(`Applied window layout preset "${hit.name}"`);
       return ok;
     },
+  }, {
+    getCustomBindings: () => loadKeybindingOverrides(),
   });
 
   return {
@@ -664,6 +704,7 @@ export function createWorkspaceShell(opts: {
     registerNavBar: (nb) => navBars.push(nb),
     registerDockManager: (dm, ws, zones) => {
       if (!dockManagers.includes(dm)) dockManagers.push(dm);
+      applyWmPrefsToDock(dm, currentWmPrefs);
       const inferredWs: WorkspaceTabId = ws ?? 'ships';
       if (!dockByWorkspace.has(inferredWs)) {
         const shipsRoot = inferredWs === 'ships' ? document.getElementById('ws-ships') : null;
@@ -678,6 +719,7 @@ export function createWorkspaceShell(opts: {
     },
     getDockManagers: () => dockManagers,
     getActiveDockManager,
+    applyWindowManagerPrefs,
     applyLayoutPreset,
     saveCurrentLayoutPreset,
     setRibbon: (r) => {
@@ -694,6 +736,12 @@ export function createWorkspaceShell(opts: {
     updateWorkspaceHeader,
     switchWorkspace,
     refreshChrome,
+    refreshModHub: () => {
+      if (modHubPanel && activeWs === 'mod') {
+        modHubPanel.mount();
+        refreshChrome();
+      }
+    },
     notifyStaleDeploy,
     destroy: () => {
       unbindTilingKeybinds();
