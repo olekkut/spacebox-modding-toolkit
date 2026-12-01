@@ -5,10 +5,11 @@ import { escapeHtml } from '../../core/syntax-highlight';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
+import { installFieldTooltips } from '../components/field-help-tooltip';
 
 export type RecipesSubtab = 'crafting' | 'processing' | 'categories';
 
@@ -172,6 +173,13 @@ export class RecipesPanel {
     `;
 
     this.bindEvents();
+    const schemaType =
+      this.currentSubtab === 'crafting'
+        ? 'BlueprintJSON'
+        : this.currentSubtab === 'categories'
+          ? 'CraftingCategory'
+          : 'RecipeJSON';
+    installFieldTooltips(this.container, () => this.store.fieldSchema, schemaType);
   }
 
   private renderSubtabHtml(): string {

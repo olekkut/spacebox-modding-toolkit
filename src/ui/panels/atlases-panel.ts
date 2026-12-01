@@ -1,10 +1,12 @@
 import { decode as decodePng } from 'fast-png';
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import { packAtlas, hitTestAtlasTile, type AtlasTarget, type PackedAtlas, type AtlasTile } from '../../core/atlases';
+import { chunkedLoop, globalProgress } from '../../core/async-progress';
 import { decodePngToRgba } from '../../core/model-studio';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { iconSvg } from '../components/icons';
+import { mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { Splitter } from '../components/splitter';
 
 export interface DecodedTilePixels {
@@ -12,6 +14,65 @@ export interface DecodedTilePixels {
   height: number;
   rgba: Uint8Array;
   thumbUrl?: string;
+}
+
+export function fastTileChecksum(bytes: Uint8Array): number {
+  let h = 2166136261;
+  const len = bytes.byteLength;
+  if (len <= 4096) {
+    for (let i = 0; i < len; i++) {
+      h ^= bytes[i]!;
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  const head = Math.min(32, len);
+  for (let i = 0; i < head; i++) {
+    h ^= bytes[i]!;
+    h = Math.imul(h, 16777619);
+  }
+  const step = Math.max(1, Math.floor(len / 512));
+  for (let i = head; i < len - 32; i += step) {
+    h ^= bytes[i]!;
+    h = Math.imul(h, 16777619);
+  }
+  for (let i = Math.max(head, len - 32); i < len; i++) {
+    h ^= bytes[i]!;
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const MAX_DECODED_CACHE = 2048;
+const decodedTileCache = new Map<string, { sig: string; decoded: DecodedTilePixels }>();
+
+/**
+ * Decodes PNG or raw RGBA bytes once per `(key, byteLength, fastChecksum)` and reuses
+ * both the RGBA pixel buffer and any rendered data-URL thumbnail across filter/search/re-renders.
+ */
+export function getCachedDecodedTile(
+  key: string,
+  bytes: Uint8Array,
+  defaultW = 32,
+  defaultH = 32,
+): DecodedTilePixels {
+  const safeBytes = bytes ?? new Uint8Array(0);
+  const sig = `${safeBytes.byteLength}:${fastTileChecksum(safeBytes)}:${defaultW}x${defaultH}`;
+  const existing = decodedTileCache.get(key);
+  if (existing && existing.sig === sig) {
+    return existing.decoded;
+  }
+  const decoded = decodeTileBytesToRgba(safeBytes, defaultW, defaultH);
+  if (decodedTileCache.size >= MAX_DECODED_CACHE) {
+    const oldestKey = decodedTileCache.keys().next().value;
+    if (oldestKey !== undefined) decodedTileCache.delete(oldestKey);
+  }
+  decodedTileCache.set(key, { sig, decoded });
+  return decoded;
+}
+
+export function clearDecodedTileCache(): void {
+  decodedTileCache.clear();
 }
 
 export function decodeTileBytesToRgba(bytes: Uint8Array, defaultW = 32, defaultH = 32): DecodedTilePixels {
@@ -93,11 +154,22 @@ export function blitTilePixelsToCanvas(
   ctx.fillRect(dx, dy, dw, dh);
 }
 
+const ASYNC_TILE_THRESHOLD = 32;
+
+interface RawAtlasInput {
+  cacheKey: string;
+  name: string;
+  bytes: Uint8Array;
+  defaultW: number;
+  defaultH: number;
+}
+
 export class AtlasesPanel {
   private container: HTMLElement;
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
   private activeTarget: AtlasTarget = 'Blocks';
   private zoomPercent = 100;
   private searchQuery = '';
@@ -108,6 +180,7 @@ export class AtlasesPanel {
   private tilePixels: Map<string, DecodedTilePixels> = new Map();
   private leftSplitter: Splitter | null = null;
   private needsRecompile = false;
+  private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -120,21 +193,27 @@ export class AtlasesPanel {
           this.needsRecompile = true;
           return;
         }
-        this.recompileAll();
-        this.render();
+        if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD) {
+          void this.recompileAllAsync();
+        } else {
+          this.recompileAll();
+          this.render();
+        }
       }
     });
   }
 
-  private recompileAll(): void {
-    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
-    for (const target of targets) {
-      this.packedAtlases.set(target, this.compileTarget(target));
-    }
+  private estimateTotalTiles(): number {
+    return (
+      this.store.workspace.projects.length * 2 +
+      this.store.entities.blockTextures.size +
+      this.store.entities.emissionTextures.size +
+      this.store.entities.itemSprites.size
+    );
   }
 
-  private compileTarget(target: AtlasTarget): PackedAtlas {
-    const inputTextures: Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }> = [];
+  private collectRawTargetInputs(target: AtlasTarget): RawAtlasInput[] {
+    const rawInputs: RawAtlasInput[] = [];
     const seen = new Set<string>();
 
     if (target === 'Blocks' || target === 'Blocks emission') {
@@ -148,8 +227,7 @@ export class AtlasesPanel {
         if (!seen.has(name)) {
           seen.add(name);
           const bytes = rawRgba || new Uint8Array(w * h * 4);
-          this.tilePixels.set(`${target}:${name}`, decodeTileBytesToRgba(bytes, w, h));
-          inputTextures.push({ id: name, name, width: w, height: h, bytes });
+          rawInputs.push({ cacheKey: `atl:${target}:${name}`, name, bytes, defaultW: w, defaultH: h });
         }
       }
 
@@ -157,15 +235,7 @@ export class AtlasesPanel {
       for (const [texName, bytes] of bank.entries()) {
         if (seen.has(texName)) continue;
         seen.add(texName);
-        const decoded = decodeTileBytesToRgba(bytes, 32, 32);
-        this.tilePixels.set(`${target}:${texName}`, decoded);
-        inputTextures.push({
-          id: texName,
-          name: texName,
-          width: decoded.width,
-          height: decoded.height,
-          bytes: decoded.rgba,
-        });
+        rawInputs.push({ cacheKey: `atl:${target}:${texName}`, name: texName, bytes, defaultW: 32, defaultH: 32 });
       }
     } else {
       const isEmission = target === 'Items emission';
@@ -173,18 +243,10 @@ export class AtlasesPanel {
         const name = isEmission ? `${id}_emission` : id;
         if (seen.has(name)) continue;
         seen.add(name);
-        const decoded = decodeTileBytesToRgba(spriteBytes, 32, 32);
-        this.tilePixels.set(`${target}:${name}`, decoded);
-        inputTextures.push({
-          id: name,
-          name,
-          width: decoded.width,
-          height: decoded.height,
-          bytes: decoded.rgba,
-        });
+        rawInputs.push({ cacheKey: `atl:${target}:${name}`, name, bytes: spriteBytes, defaultW: 32, defaultH: 32 });
       }
 
-      if (inputTextures.length === 0) {
+      if (rawInputs.length === 0) {
         for (const [itemId] of this.store.entities.items) {
           const name = isEmission ? `${itemId}_emission` : itemId;
           if (seen.has(name)) continue;
@@ -200,13 +262,12 @@ export class AtlasesPanel {
               bytes[i + 3] = 255;
             }
           }
-          this.tilePixels.set(`${target}:${name}`, { width: 32, height: 32, rgba: bytes });
-          inputTextures.push({ id: name, name, width: 32, height: 32, bytes });
+          rawInputs.push({ cacheKey: `atl:fallback:${target}:${name}`, name, bytes, defaultW: 32, defaultH: 32 });
         }
       }
     }
 
-    if (inputTextures.length === 0) {
+    if (rawInputs.length === 0) {
       const bytes = new Uint8Array(32 * 32 * 4);
       for (let i = 0; i < bytes.length; i += 4) {
         bytes[i] = 65;
@@ -214,14 +275,87 @@ export class AtlasesPanel {
         bytes[i + 2] = 75;
         bytes[i + 3] = 255;
       }
-      this.tilePixels.set(`${target}:default_tile`, { width: 32, height: 32, rgba: bytes });
-      inputTextures.push({ id: 'default_tile', name: 'default_tile', width: 32, height: 32, bytes });
+      rawInputs.push({ cacheKey: `atl:default:${target}`, name: 'default_tile', bytes, defaultW: 32, defaultH: 32 });
     }
 
+    return rawInputs;
+  }
+
+  private recompileAll(): void {
+    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
+    for (const target of targets) {
+      this.packedAtlases.set(target, this.compileTarget(target));
+    }
+  }
+
+  public async recompileAllAsync(): Promise<void> {
+    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
+    const allWork: Array<{ target: AtlasTarget; item: RawAtlasInput }> = [];
+    const grouped = new Map<AtlasTarget, Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }>>();
+    for (const t of targets) {
+      grouped.set(t, []);
+      for (const raw of this.collectRawTargetInputs(t)) {
+        allWork.push({ target: t, item: raw });
+      }
+    }
+
+    await globalProgress.runTask(
+      {
+        id: 'atlases-panel-compile',
+        label: 'Compiling texture atlases',
+        scope: 'panel',
+        targetId: 'mh-sec-atlases',
+        progress: 0,
+        cancellable: true,
+      },
+      async (reporter) => {
+        await chunkedLoop(
+          allWork,
+          16,
+          ({ target, item }) => {
+            const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
+            this.tilePixels.set(`${target}:${item.name}`, decoded);
+            grouped.get(target)!.push({
+              id: item.name,
+              name: item.name,
+              width: decoded.width,
+              height: decoded.height,
+              bytes: decoded.rgba,
+            });
+          },
+          { reporter, labelPrefix: 'Decoding tiles', scheduler: uiFrameScheduler },
+        );
+        if (reporter.isCancelled() || this.destroyed) return;
+        for (const t of targets) {
+          this.packedAtlases.set(t, packAtlas(grouped.get(t)!, t));
+        }
+      },
+    );
+
+    if (!this.destroyed && this.container.dataset?.hubHidden !== '1') {
+      this.render();
+    }
+  }
+
+  private compileTarget(target: AtlasTarget): PackedAtlas {
+    const rawInputs = this.collectRawTargetInputs(target);
+    const inputTextures: Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }> = [];
+    for (const item of rawInputs) {
+      const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
+      this.tilePixels.set(`${target}:${item.name}`, decoded);
+      inputTextures.push({
+        id: item.name,
+        name: item.name,
+        width: decoded.width,
+        height: decoded.height,
+        bytes: decoded.rgba,
+      });
+    }
     return packAtlas(inputTextures, target);
   }
 
   mount(): void {
+    this.destroyed = false;
     this.render();
   }
 
@@ -336,6 +470,9 @@ export class AtlasesPanel {
       });
     }
 
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-atlases');
+
     this.mountCanvas(currentAtlas);
     this.attachEvents(currentAtlas);
   }
@@ -356,7 +493,7 @@ export class AtlasesPanel {
     ctx.fillStyle = '#1c1c20';
     for (let y = 0; y < atlas.height; y += cell) {
       for (let x = 0; x < atlas.width; x += cell) {
-        if (((x / cell) + (y / cell)) % 2 === 1) {
+        if ((x / cell + y / cell) % 2 === 1) {
           ctx.fillRect(x, y, Math.min(cell, atlas.width - x), Math.min(cell, atlas.height - y));
         }
       }
@@ -436,7 +573,7 @@ export class AtlasesPanel {
       this.mountCanvas(atlas);
     });
 
-    // Search input
+    // Search input (uses already-cached tilePixels, zero fast-png re-decode!)
     const searchInput = this.container.querySelector('#atl-search-input') as HTMLInputElement | null;
     searchInput?.addEventListener('input', () => {
       this.searchQuery = searchInput.value;
@@ -446,9 +583,15 @@ export class AtlasesPanel {
     // Recompile button
     const recompileBtn = this.container.querySelector('#atl-recompile-btn') as HTMLButtonElement | null;
     recompileBtn?.addEventListener('click', () => {
-      this.recompileAll();
-      this.render();
-      this.callbacks?.onStatus(`Recompiled ${this.activeTarget} atlas`);
+      if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD) {
+        void this.recompileAllAsync().then(() => {
+          this.callbacks?.onStatus(`Recompiled ${this.activeTarget} atlas`);
+        });
+      } else {
+        this.recompileAll();
+        this.render();
+        this.callbacks?.onStatus(`Recompiled ${this.activeTarget} atlas`);
+      }
     });
 
     // Canvas hover & click inspection
@@ -462,7 +605,7 @@ export class AtlasesPanel {
         const hoverInfo = this.container.querySelector('#atl-hover-info');
         if (hoverInfo) {
           hoverInfo.textContent = tile
-            ? `Tile: ${tile.name} | (${tile.x}, ${tile.y}) | ${tile.width}×${tile.height}px`
+            ? `Tile: ${tile.name} | (${tile.x}, ${this.hoveredTile?.y ?? tile.y}) | ${tile.width}×${tile.height}px`
             : 'Hover or click any tile on the atlas canvas to inspect coordinates';
         }
         this.mountCanvas(atlas);
@@ -490,8 +633,12 @@ export class AtlasesPanel {
     });
   }
 
-
   unmount(): void {
+    this.destroyed = true;
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;

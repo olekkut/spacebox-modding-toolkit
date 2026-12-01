@@ -1,25 +1,60 @@
 import { StudioStore, cloneStudioProject } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import type { BlockJSON, CubeFace } from '../../core/blocks';
 import { BlockPreview } from '../preview/block-preview';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
-import { createPresetProject, detectCubeMapping, isUnitCubicBox } from '../../core/model-studio';
+import { createPresetProject, detectCubeMapping, isUnitCubicBox, type StudioProject } from '../../core/model-studio';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { iconSvg } from '../components/icons';
 import { refChipHtml } from '../components/ref-chip';
-import { attachIdAutocomplete, type Autocomplete } from '../components/autocomplete';
+import { Autocomplete, attachIdAutocomplete } from '../components/autocomplete';
 import { attachFieldMenu } from '../components/field-menu';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { mountInlineProgress } from '../components/progress-bar';
+import { handleDynamicImportFailure } from '../components/chunk-recovery';
 import { blockCellSize } from '../../core/block-shapes';
 import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtras } from './blocks-extra-sections';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
 import { validateBlockForVersion } from '../../schema/validator';
 import { escapeHtml } from '../../core/syntax-highlight';
-import { openBlockWikiModal, sanitizeExternalHttpUrl } from '../components/wiki-modal';
-import { wikiPageUrl } from '../../core/wiki-export';
+import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, isWikiAddonActiveForWorkspace, loadWikiAddonPrefs, onWikiAddonPrefsChange } from '../../core/wiki-prefs';
+
+export function toBlockJSON(project: StudioProject): BlockJSON {
+  const meta = (project.meta || {}) as StudioProject['meta'] & {
+    textures?: BlockJSON['Textures'];
+    cannon?: BlockJSON['Cannon'];
+    explosive?: BlockJSON['Explosive'];
+    generator?: BlockJSON['Generator'];
+    storageSize?: BlockJSON['StorageSize'];
+    customParams?: Record<string, unknown>;
+  };
+  const json: BlockJSON = {
+    ID: meta.blockId || 'custom_block',
+    Name: meta.name || meta.blockId || 'Custom Block',
+    Category: meta.category || 'Hull',
+    Type: meta.rawType || meta.type || 'block',
+    Mass: meta.mass ?? 1,
+    Durability: meta.durability ?? 1,
+    PowerToDrill: meta.powerToDrill ?? 1,
+    Drop: meta.drop || meta.blockId || 'custom_block',
+    DropQuantity: meta.dropQuantity ?? 1,
+    Size: (meta.size || { x: 1, y: 1, z: 1 }) as unknown as BlockJSON['Size'],
+    Textures: meta.textures || {
+      Active: { All: meta.blockId || 'custom_block' },
+      Inactive: { All: `${meta.blockId || 'custom_block'}_off` },
+    },
+    ...(meta.cannon ? { Cannon: meta.cannon } : {}),
+    ...(meta.explosive ? { Explosive: meta.explosive } : {}),
+    ...(meta.generator ? { Generator: meta.generator } : {}),
+    ...(meta.storageSize ? { StorageSize: meta.storageSize } : {}),
+    ...(meta.customParams || {}),
+  };
+  return json;
+}
 
 export class BlocksPanel {
   private container: HTMLElement;
@@ -40,6 +75,10 @@ export class BlocksPanel {
   private rawJsonModal: RawJsonEditorComponent | null = null;
   private leftSplitter: Splitter | null = null;
   private rightSplitter: Splitter | null = null;
+  private unsubProgress: (() => void) | null = null;
+  private pendingHeavyKeys = new Set<string>();
+  private createdBlobUrls: string[] = [];
+  private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -70,30 +109,8 @@ export class BlocksPanel {
     return projects[this.selectedIndex]!;
   }
 
-  private toBlockJSON(project: any): BlockJSON {
-    const meta = project.meta || {};
-    const json: BlockJSON = {
-      ID: meta.blockId || 'custom_block',
-      Name: meta.name || meta.blockId || 'Custom Block',
-      Category: meta.category || 'Hull',
-      Type: meta.type || 'solid',
-      Mass: meta.mass ?? 1,
-      Durability: meta.durability ?? 1,
-      PowerToDrill: meta.powerToDrill ?? 1,
-      Drop: meta.drop || meta.blockId || 'custom_block',
-      DropQuantity: meta.dropQuantity ?? 1,
-      Size: (meta.size || { x: 1, y: 1, z: 1 }) as unknown as BlockJSON['Size'],
-      Textures: meta.textures || {
-        Active: { All: meta.blockId || 'custom_block' },
-        Inactive: { All: `${meta.blockId || 'custom_block'}_off` },
-      },
-      ...(meta.cannon ? { Cannon: meta.cannon } : {}),
-      ...(meta.explosive ? { Explosive: meta.explosive } : {}),
-      ...(meta.generator ? { Generator: meta.generator } : {}),
-      ...(meta.storageSize ? { StorageSize: meta.storageSize } : {}),
-      ...(meta.customParams || {}),
-    };
-    return json;
+  private toBlockJSON(project: StudioProject): BlockJSON {
+    return toBlockJSON(project);
   }
 
   /** Marks the block dirty without re-rendering the inspector (keeps cursor focus while typing). */
@@ -106,13 +123,20 @@ export class BlocksPanel {
     }
     this.refreshOutlinerRow(project);
     // Thumbnail and Mod -> Ships sync are heavy: do them once after 400ms without typing, never per keystroke.
-    this.store.scheduleBackground(`blk-heavy:${project.meta.blockId}`, 400, () => {
+    const heavyKey = `blk-heavy:${project.meta.blockId}`;
+    this.pendingHeavyKeys.add(heavyKey);
+    this.store.scheduleBackground(heavyKey, 400, () => {
+      this.pendingHeavyKeys.delete(heavyKey);
+      if (this.destroyed) return;
       blockThumbCache.invalidate(project.meta.blockId);
       const idx = this.store.workspace.projects.indexOf(project);
       const img = this.container.querySelector<HTMLImageElement>(`.blk-row-item[data-idx="${idx}"] img`);
       if (img) {
         const url = blockThumbCache.renderProjectThumb(project);
-        if (url) img.src = url;
+        if (url) {
+          if (url.startsWith('blob:')) this.createdBlobUrls.push(url);
+          img.src = url;
+        }
       }
       this.selfEditing = true;
       try { this.store.notify('meta'); } finally { this.selfEditing = false; }
@@ -157,6 +181,30 @@ export class BlocksPanel {
         }),
       );
     }
+    this.container.querySelectorAll<HTMLInputElement>('input[data-ref="sound"]').forEach((el) => {
+      el.dataset.acBound = '1';
+      this.autocompletes.push(
+        new Autocomplete(el, {
+          getOptions: () => {
+            const seen = new Set<string>();
+            const opts: Array<{ value: string; label?: string }> = [];
+            for (const s of this.store.getAvailableSounds()) {
+              if (!seen.has(s)) {
+                seen.add(s);
+                opts.push({ value: s });
+              }
+            }
+            for (const rs of this.store.getAvailableResourceSounds()) {
+              if (!seen.has(rs)) {
+                seen.add(rs);
+                opts.push({ value: rs, label: 'Install Audio' });
+              }
+            }
+            return opts;
+          },
+        }),
+      );
+    });
   }
 
   private refreshOutlinerRow(project: any): void {
@@ -171,6 +219,7 @@ export class BlocksPanel {
   }
 
   mount(): void {
+    this.destroyed = false;
     this.render();
   }
 
@@ -524,6 +573,9 @@ export class BlocksPanel {
     });
     const list = this.container.querySelector('#blk-outliner-list') as HTMLElement | null;
     if (list) list.scrollTop = prevScroll;
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'BlockJSON');
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-blocks');
     attachCollapsibleBoxes(this.container);
     attachNumericScrubbing(this.container);
   }
@@ -1032,7 +1084,15 @@ export class BlocksPanel {
     const rawJsonBtn = this.container.querySelector('#blk-raw-json-btn') as HTMLButtonElement | null;
     const wikiBtn = this.container.querySelector('#blk-wiki-btn') as HTMLButtonElement | null;
     wikiBtn?.addEventListener('click', () => {
-      openBlockWikiModal(this.store, project, (msg) => this.callbacks?.onStatus(msg));
+      void import('../components/wiki-modal')
+        .then((mod) => {
+          mod.openBlockWikiModal(this.store, project, (msg) => this.callbacks?.onStatus(msg));
+        })
+        .catch((err) => {
+          if (!handleDynamicImportFailure(err, 'MediaWiki modal', (ctx) => this.callbacks?.onError(`Stale module (${ctx}) — reload tab`))) {
+            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+          }
+        });
     });
     rawJsonBtn?.addEventListener('click', () => {
       if (this.rawJsonModal) {
@@ -1046,10 +1106,18 @@ export class BlocksPanel {
         onApply: (parsed) => {
           if (parsed && typeof parsed === 'object') {
             const p = parsed as BlockJSON;
-            if (p.ID) project.meta.blockId = p.ID;
+            if (p.ID && p.ID !== project.meta.blockId) {
+              const oldId = String(project.meta.blockId || '');
+              this.store.renameProjectBlockId(project, p.ID);
+              if (oldId) blockThumbCache.invalidate(oldId);
+              blockThumbCache.invalidate(p.ID);
+            }
             if (p.Name) project.meta.name = p.Name;
             if (p.Category) project.meta.category = p.Category;
-            if (p.Type) project.meta.type = p.Type;
+            if (p.Type) {
+              project.meta.type = p.Type;
+              project.meta.rawType = p.Type;
+            }
             if (p.Mass !== undefined) project.meta.mass = p.Mass;
             if (p.Durability !== undefined) project.meta.durability = p.Durability;
             if (p.PowerToDrill !== undefined) project.meta.powerToDrill = p.PowerToDrill;
@@ -1069,7 +1137,32 @@ export class BlocksPanel {
     });
   }
 
+  private cancelPendingHeavyTasks(): void {
+    this.store.cancelBackground('blk-heavy:');
+    this.pendingHeavyKeys.clear();
+  }
+
+  private revokeBlobUrls(): void {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      for (const u of this.createdBlobUrls) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    this.createdBlobUrls = [];
+  }
+
   unmount(): void {
+    this.destroyed = true;
+    this.cancelPendingHeavyTasks();
+    this.revokeBlobUrls();
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     for (const ac of this.autocompletes) ac.destroy();
     this.autocompletes = [];
     if (this.unsub) {

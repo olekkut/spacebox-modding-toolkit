@@ -1,5 +1,5 @@
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import type { AsteroidConfig, BiomeConfig, GeneratorSettings } from '../../core/generation';
 import {
   calculateAsteroidComposition,
@@ -10,9 +10,12 @@ import {
 import { AsteroidPreview } from '../preview/asteroid-preview';
 import { generateAsteroidBlocks, type AsteroidBlocksResult, type AsteroidVoxelJson } from '../../core/asteroid-voxels';
 import { rollAsteroidShape, type AsteroidShapeSettings } from '../../core/asteroid-shape';
+import { globalProgress } from '../../core/async-progress';
 import { refChipHtml } from '../components/ref-chip';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { preserveRender } from '../components/render-preserve';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { mountInlineProgress } from '../components/progress-bar';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 
@@ -23,6 +26,7 @@ export class GenerationPanel {
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
   private activeSubTab: GenerationSubTab = 'asteroids';
   private selectedAsteroidId: string | null = null;
   private selectedBiomeId: string | null = null;
@@ -164,6 +168,11 @@ export class GenerationPanel {
       this.selectedBiomeId = Array.from(ent.biomes.keys())[0] ?? null;
     }
 
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
+
     this.container.innerHTML = `
       <div class="generation-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);overflow:hidden;">
         <!-- Top Toolbar & Subtabs -->
@@ -190,6 +199,7 @@ export class GenerationPanel {
       </div>
     `;
 
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-generation');
     this.attachSubTabListeners();
     if (this.activeSubTab === 'asteroids') {
       this.mountAsteroidTab();
@@ -200,6 +210,17 @@ export class GenerationPanel {
     } else if (this.activeSubTab === 'generator_settings') {
       this.mountGeneratorSettingsTab();
     }
+    installFieldTooltips(
+      this.container,
+      () => this.store.fieldSchema,
+      (row) =>
+        row.dataset.helpType ||
+        (this.activeSubTab === 'biomes'
+          ? 'BiomeJSON'
+          : this.activeSubTab === 'generator_settings'
+            ? 'GeneratorJSON'
+            : 'AsteroidJSON'),
+    );
   }
 
   private renderSubTabContent(): string {
@@ -287,47 +308,47 @@ export class GenerationPanel {
           <div class="dcc-sec">
             <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Asteroid Parameters</span></div>
             <div class="dcc-sec-body">
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="Id">
                 <label class="dcc-prop-label">Asteroid ID</label>
                 <div class="dcc-prop-val"><input type="text" id="gen-ast-id" value="${escapeHtml(ast.Id)}" style="font-family:var(--mono);" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="Name">
                 <label class="dcc-prop-label">Display Name</label>
                 <div class="dcc-prop-val"><input type="text" id="gen-ast-name" value="${escapeHtml(ast.Name)}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="MinRadius">
                 <label class="dcc-prop-label">Min Radius (2-256)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-ast-min-radius" min="2" max="256" value="${ast.MinRadius}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="MaxRadius">
                 <label class="dcc-prop-label">Max Radius (2-256)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-ast-max-radius" min="2" max="256" value="${ast.MaxRadius}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="DensityThreshold">
                 <label class="dcc-prop-label">Density Threshold</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-ast-density" min="0" max="255" value="${ast.DensityThreshold ?? 128}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="HollowCorePercent">
                 <label class="dcc-prop-label">Hollow Core %</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-ast-hollow" min="0" max="90" value="${ast.HollowCorePercent ?? 0}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="NoiseOctaves">
                 <label class="dcc-prop-label">Noise Octaves (1-5)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-ast-octaves" min="1" max="5" value="${ast.NoiseOctaves ?? 3}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="NoiseScale">
                 <label class="dcc-prop-label">Noise Scale</label>
                 <div class="dcc-prop-val"><input type="number" step="0.01" id="gen-ast-scale" value="${ast.NoiseScale ?? 0.08}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="HasCavities">
                 <label class="dcc-prop-label">Internal Cavities</label>
                 <div class="dcc-prop-val"><input type="checkbox" id="gen-ast-cavities" ${ast.HasCavities ? 'checked' : ''} /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="HasOreDeposits">
                 <label class="dcc-prop-label">Has Ore Deposits</label>
                 <div class="dcc-prop-val"><input type="checkbox" id="gen-ast-ores" ${ast.HasOreDeposits !== false ? 'checked' : ''} /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="UsePerlinWorms">
                 <label class="dcc-prop-label">3D Perlin Worms</label>
                 <div class="dcc-prop-val"><input type="checkbox" id="gen-ast-worms" ${ast.UsePerlinWorms ? 'checked' : ''} /></div>
               </div>
@@ -378,15 +399,15 @@ export class GenerationPanel {
                   <span style="font-size:11px;font-weight:700;color:var(--accent);">Vein #${vIdx + 1}</span>
                   <button type="button" class="gen-del-vein-btn btn-danger" data-vidx="${vIdx}" style="padding:1px 5px;font-size:10px;">✕</button>
                 </div>
-                <div class="dcc-prop-row" style="padding:2px 0;">
+                <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="BlockId" style="padding:2px 0;">
                   <label class="dcc-prop-label">Block ID</label>
                   <div class="dcc-prop-val"><input type="text" class="gen-vein-block" data-vidx="${vIdx}" value="${escapeHtml(v.BlockId)}" style="font-family:var(--mono);" /></div>
                 </div>
-                <div class="dcc-prop-row" style="padding:2px 0;">
+                <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="SpawnChance" style="padding:2px 0;">
                   <label class="dcc-prop-label">Spawn Chance</label>
                   <div class="dcc-prop-val"><input type="number" class="gen-vein-chance" data-vidx="${vIdx}" value="${v.SpawnChance}" /></div>
                 </div>
-                <div class="dcc-prop-row" style="padding:2px 0;">
+                <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="MinVeinSize" style="padding:2px 0;">
                   <label class="dcc-prop-label">Size (Min-Max)</label>
                   <div class="dcc-prop-val" style="display:flex;gap:4px;">
                     <input type="number" class="gen-vein-minsize" data-vidx="${vIdx}" value="${v.MinVeinSize}" style="flex:1;" />
@@ -478,35 +499,35 @@ export class GenerationPanel {
           <div class="dcc-sec">
             <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Biome Properties</span></div>
             <div class="dcc-sec-body">
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="Id">
                 <label class="dcc-prop-label">Biome ID</label>
                 <div class="dcc-prop-val"><input type="text" id="gen-b-id" value="${escapeHtml(b.Id)}" style="font-family:var(--mono);" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="Name">
                 <label class="dcc-prop-label">Name</label>
                 <div class="dcc-prop-val"><input type="text" id="gen-b-name" value="${escapeHtml(b.Name)}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="SpawnChance">
                 <label class="dcc-prop-label">Spawn Chance (0-255)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-b-chance" min="0" max="255" value="${b.SpawnChance}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="DebugColor">
                 <label class="dcc-prop-label">Debug Color</label>
                 <div class="dcc-prop-val"><input type="color" id="gen-b-color" value="${typeof b.DebugColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.DebugColor) ? b.DebugColor : '#d9822b'}" style="width:100%;height:22px;padding:1px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;cursor:pointer;" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="MinDistanceFromCenter">
                 <label class="dcc-prop-label">Min Distance (m)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-b-mindist" value="${b.MinDistanceFromCenter ?? 0}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="MaxDistanceFromCenter">
                 <label class="dcc-prop-label">Max Distance (m)</label>
                 <div class="dcc-prop-val"><input type="number" id="gen-b-maxdist" value="${b.MaxDistanceFromCenter ?? 5000}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="Density">
                 <label class="dcc-prop-label">Asteroid Density</label>
                 <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-density" value="${b.Density ?? 1.0}" /></div>
               </div>
-              <div class="dcc-prop-row">
+              <div class="dcc-prop-row" data-help-field="OreMultiplier">
                 <label class="dcc-prop-label">Ore Multiplier</label>
                 <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-oremult" value="${b.OreMultiplier ?? 1.0}" /></div>
               </div>
@@ -529,27 +550,27 @@ export class GenerationPanel {
         <div class="dcc-sec">
           <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Sector & Noise Parameters</span></div>
           <div class="dcc-sec-body">
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MinAsteroidsInSector">
               <label class="dcc-prop-label">Min Asteroids / Sector</label>
               <div class="dcc-prop-val"><input type="number" id="gen-set-min" value="${gen.MinAsteroidsInSector}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MaxAsteroidsInSector">
               <label class="dcc-prop-label">Max Asteroids / Sector</label>
               <div class="dcc-prop-val"><input type="number" id="gen-set-max" value="${gen.MaxAsteroidsInSector}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="RejectionSamples">
               <label class="dcc-prop-label">Rejection Samples</label>
               <div class="dcc-prop-val"><input type="number" id="gen-set-rejection" value="${gen.RejectionSamples}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="MinDistanceBetweenAsteroids">
               <label class="dcc-prop-label">Min Distance Between</label>
               <div class="dcc-prop-val"><input type="number" id="gen-set-mindist" value="${gen.MinDistanceBetweenAsteroids}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="BiomesMapNoiseFrequency">
               <label class="dcc-prop-label">Biomes Noise Freq</label>
               <div class="dcc-prop-val"><input type="number" step="0.0005" id="gen-set-noisefreq" value="${gen.BiomesMapNoiseFrequency}" /></div>
             </div>
-            <div class="dcc-prop-row">
+            <div class="dcc-prop-row" data-help-field="FallbackBiome">
               <label class="dcc-prop-label">Fallback Biome</label>
               <div class="dcc-prop-val"><input type="text" id="gen-set-fallback" value="${escapeHtml(gen.FallbackBiome)}" style="font-family:var(--mono);" /></div>
             </div>
@@ -658,20 +679,35 @@ export class GenerationPanel {
     this.store.scheduleBackground('asteroid-regen', delayMs, () => {
       const ast = this.selectedAsteroidId ? this.store.entities.asteroids.get(this.selectedAsteroidId) : undefined;
       if (!ast || this.activeSubTab !== 'asteroids') return;
-      const key = this.generationKey(ast);
-      if (!this.generated || this.generated.key !== key) {
-        const a = ast as unknown as AsteroidVoxelJson;
-        this.generated = { key, result: generateAsteroidBlocks(a, this.previewRadiusFor(ast), this.currentSeed) };
+      const radius = this.previewRadiusFor(ast);
+      const reporter = globalProgress.beginTask({
+        id: 'generation-asteroid-voxels',
+        label: `Generating ${ast.Id} (r=${radius})`,
+        progress: 10,
+        scope: 'panel',
+        targetId: 'mh-sec-generation',
+      });
+      try {
+        const key = this.generationKey(ast);
+        if (!this.generated || this.generated.key !== key) {
+          const a = ast as unknown as AsteroidVoxelJson;
+          reporter.update(35, 'Sampling voxel layers');
+          this.generated = { key, result: generateAsteroidBlocks(a, radius, this.currentSeed) };
+        }
+        const res = this.generated.result;
+        reporter.update(80, 'Updating 3D viewport');
+        this.asteroidPreview?.setBlocks(res);
+        const q = (sel: string) => this.container.querySelector(sel) as HTMLElement | null;
+        const shapeEl = q('#gen-ast-shape');
+        if (shapeEl) shapeEl.textContent = res.shapeDescription;
+        const list = q('#gen-ast-composition-list');
+        if (list) list.innerHTML = this.compositionRowsHtml({});
+        const note = q('#gen-ast-composition-note');
+        if (note) note.textContent = this.compositionNote();
+        reporter.update(100, 'Done');
+      } finally {
+        reporter.finish();
       }
-      const res = this.generated.result;
-      this.asteroidPreview?.setBlocks(res);
-      const q = (sel: string) => this.container.querySelector(sel) as HTMLElement | null;
-      const shapeEl = q('#gen-ast-shape');
-      if (shapeEl) shapeEl.textContent = res.shapeDescription;
-      const list = q('#gen-ast-composition-list');
-      if (list) list.innerHTML = this.compositionRowsHtml({});
-      const note = q('#gen-ast-composition-note');
-      if (note) note.textContent = this.compositionNote();
     });
   }
 
@@ -1154,19 +1190,30 @@ export class GenerationPanel {
       if (btn) btn.disabled = true;
       const hover = q('#gen-biome-hover-coords');
       if (hover) hover.textContent = 'Building biome map...';
+      const reporter = globalProgress.beginTask({
+        id: 'generation-biome-map',
+        label: `Building sector [${st.sector[0]}, ${st.sector[1]}, ${st.sector[2]}] biome map`,
+        progress: 15,
+        scope: 'panel',
+        targetId: 'mh-sec-generation',
+      });
       const run = () => {
         try {
+          reporter.update(45, 'Planning sector asteroids');
           this.mapPlan = planSector(this.planGenerator(), st.seed, [st.sector[0]!, st.sector[1]!, st.sector[2]!], st.legacy ? 1 : 2);
           const cnt = q('#gen-map-count');
           if (cnt) cnt.textContent = `${this.mapPlan.asteroids.length} asteroids in sector`;
           if (hover) hover.textContent = 'Hover the map for the biome';
+          reporter.update(85, 'Rendering height slice');
           this.drawBiomeMap();
+          reporter.update(100, 'Done');
           this.callbacks?.onStatus?.(`Biome map built: ${this.mapPlan.asteroids.length} asteroids in sector`);
         } finally {
+          reporter.finish();
           if (btn) btn.disabled = false;
         }
       };
-      // Let the disabled button paint before the synchronous build.
+      // Let the disabled button and progress bar paint before the synchronous build.
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(run, 0)); else run();
     });
     const tooltip = (e: { clientX?: number; clientY?: number; offsetX?: number; offsetY?: number }) => {
@@ -1410,6 +1457,11 @@ export class GenerationPanel {
   }
 
   unmount(): void {
+    this.store.cancelBackground('asteroid-regen');
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;

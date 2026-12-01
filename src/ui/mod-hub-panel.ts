@@ -17,12 +17,13 @@ import {
 } from '../core/studio-workspace';
 import { escapeHtml } from '../core/syntax-highlight';
 import { StudioStore } from './studio-store';
-import { blockThumbCache } from './block-thumb-renderer';
 import { iconSvg } from './components/icons';
 import { preserveRender } from './components/render-preserve';
 import { releaseHiddenPreviews } from './preview/preview-utils';
 import { installRefDecorations } from './components/autocomplete';
 import { installFieldMenus } from './components/field-menu';
+import { installFieldTooltips } from './components/field-help-tooltip';
+import type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
 import { PlayerPanel } from './panels/player-panel';
 import { ItemsPanel } from './panels/items-panel';
 import { ProjectilesPanel } from './panels/projectiles-panel';
@@ -40,28 +41,15 @@ import { AllFilesPanel } from './panels/all-files-panel';
 import { TexturePackPanel } from './panels/texture-pack-panel';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 
-export type ModHubSection =
-  | 'overview'
-  | 'player'
-  | 'blocks'
-  | 'items'
-  | 'projectiles'
-  | 'recipes'
-  | 'disassembly'
-  | 'loot'
-  | 'mobs'
-  | 'generation'
-  | 'tutorials'
-  | 'sounds'
-  | 'atlases'
-  | 'files'
-  | 'pack';
+export type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
 
-export interface ModHubCallbacks {
-  onOpenInStudio: (blockIndex: number, layer?: TextureLayer, paintMode?: boolean) => void;
-  onOpenInShips: () => void;
-  onStatus: (msg: string) => void;
-  onError: (msg: string) => void;
+function computeIconSig(bytes: Uint8Array): number {
+  let h = 2166136261;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i]!;
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 export class ModPackHubPanel {
@@ -90,6 +78,8 @@ export class ModPackHubPanel {
 
   private cachedEntries: WorkspaceFileEntry[] | null = null;
   private iconUrl = '';
+  private lastIconBytes: Uint8Array | null = null;
+  private lastIconSig = 0;
   private active = true;
   private mounted = false;
   private stopDecorations: (() => void) | null = null;
@@ -389,8 +379,31 @@ export class ModPackHubPanel {
   private renderHeader(): void {
     const ws = this.store.workspace;
     const summary = summarizeWorkspace(ws);
-    if (this.iconUrl) { const old = this.iconUrl; setTimeout(() => URL.revokeObjectURL(old), 4000); }
-    this.iconUrl = URL.createObjectURL(new Blob([ws.iconPng as BlobPart], { type: 'image/png' }));
+    const nextIcon = ws.iconPng ?? null;
+    const nextSig = nextIcon ? computeIconSig(nextIcon) : 0;
+    const iconChanged =
+      nextIcon !== this.lastIconBytes ||
+      nextSig !== this.lastIconSig ||
+      (nextIcon !== null && nextIcon.byteLength > 0 && !this.iconUrl);
+    if (iconChanged) {
+      if (this.iconUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(this.iconUrl);
+        } catch {
+          /* ignore */
+        }
+        this.iconUrl = '';
+      }
+      this.lastIconBytes = nextIcon;
+      this.lastIconSig = nextSig;
+      if (nextIcon && nextIcon.byteLength > 0 && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          this.iconUrl = URL.createObjectURL(new Blob([nextIcon as BlobPart], { type: 'image/png' }));
+        } catch {
+          this.iconUrl = '';
+        }
+      }
+    }
     const issuesTxt = summary.issueCount > 0 ? `${summary.issueCount} issues` : this.store.dirty ? 'unsaved edits' : 'ready';
     this.q('#mh-head-sub').textContent = `${summary.blockCount} blocks, ${issuesTxt}`;
 
@@ -575,9 +588,17 @@ export class ModPackHubPanel {
       this.texturePackPanel.render();
     }
 
+    this.postProcessSection();
     this.attachSplitters();
     attachNumericScrubbing(this.root);
     attachCollapsibleBoxes(this.root);
+  }
+
+  private postProcessSection(): void {
+    const stageEl = this.root.querySelector<HTMLElement>(`#mh-sec-${this.section}`);
+    if (stageEl) {
+      installFieldTooltips(stageEl, () => this.store.fieldSchema, '');
+    }
   }
 
   private attachSplitters(): void {
@@ -680,9 +701,17 @@ export class ModPackHubPanel {
       this.unsub = null;
     }
     if (this.iconUrl) {
-      URL.revokeObjectURL(this.iconUrl);
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(this.iconUrl);
+        } catch {
+          /* ignore */
+        }
+      }
       this.iconUrl = '';
     }
+    this.lastIconBytes = null;
+    this.lastIconSig = 0;
     this.playerPanel?.destroy();
     this.itemsPanel?.destroy();
     this.projectilesPanel?.destroy();

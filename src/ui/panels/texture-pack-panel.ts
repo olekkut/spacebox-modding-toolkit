@@ -1,16 +1,19 @@
 import { StudioStore } from '../studio-store';
-import type { ModHubCallbacks } from '../mod-hub-panel';
+import type { ModHubCallbacks } from '../mod-hub-types';
 import type { PackConfig as PackConfigJSON } from '../../core/texture-pack';
 import { packAtlas, hitTestAtlasTile, type AtlasTarget, type PackedAtlas, type AtlasTile } from '../../core/atlases';
+import { chunkedLoop, globalProgress } from '../../core/async-progress';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import {
-  decodeTileBytesToRgba,
   blitTilePixelsToCanvas,
+  getCachedDecodedTile,
   renderRgbaThumbDataUrl,
   type DecodedTilePixels,
 } from './atlases-panel';
 import { iconSvg } from '../components/icons';
+import { installFieldTooltips } from '../components/field-help-tooltip';
+import { mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { TexturePainterModal } from '../components/texture-painter-modal';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { escapeHtml } from '../../core/syntax-highlight';
@@ -33,6 +36,15 @@ export interface TextureDiffEntry {
   packBytes?: Uint8Array;
   packWidth?: number;
   packHeight?: number;
+  isOverridden: boolean;
+}
+
+export interface InstallReferenceTextureEntry {
+  id: string;
+  group: 'UI' | 'Effects' | 'Items';
+  resourcePath: string;
+  overrideRelPath: string;
+  bytes: Uint8Array;
   isOverridden: boolean;
 }
 
@@ -61,15 +73,28 @@ function buildTextureDiffList(
 }
 
 export type TexturePackSubtab = 'textures' | 'pack' | 'atlases';
+type TextureCategoryFilter = 'All' | 'Blocks' | 'Items' | 'Emissions' | 'InstallRef';
+
+const ASYNC_TILE_THRESHOLD = 32;
+const INSTALL_TEX_RE = /^Resources\/Textures\/(UI|Effects|Items)\/(.+\.png)$/i;
+
+interface RawCompositeInput {
+  cacheKey: string;
+  name: string;
+  bytes: Uint8Array;
+  defaultW: number;
+  defaultH: number;
+}
 
 export class TexturePackPanel {
   private container: HTMLElement;
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
   private activeSubtab: TexturePackSubtab = 'textures';
   private searchQuery = '';
-  private categoryFilter: 'All' | 'Blocks' | 'Items' | 'Emissions' = 'All';
+  private categoryFilter: TextureCategoryFilter = 'All';
 
   // Sub-view 3: Composite Atlas Viewer state
   private atlasTarget: AtlasTarget = 'Blocks';
@@ -84,6 +109,7 @@ export class TexturePackPanel {
   private rawJsonModal: RawJsonEditorComponent | null = null;
 
   private needsRecompile = false;
+  private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -100,16 +126,28 @@ export class TexturePackPanel {
           return;
         }
       }
-      if (kind === 'paint' || kind === 'pack' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
+      if (kind === 'paint' || kind === 'pack' || kind === 'block' || kind === 'workspace' || kind === 'saved' || kind === 'resources') {
         if (this.container.dataset?.hubHidden === '1') {
           this.needsRecompile = true;
           return;
         }
         this.ensurePackConfig();
-        this.recompileCompositeAtlases();
-        this.render();
+        if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD) {
+          void this.recompileCompositeAtlasesAsync();
+        } else {
+          this.recompileCompositeAtlases();
+          this.render();
+        }
       }
     });
+  }
+
+  private estimateTotalTiles(): number {
+    return (
+      this.store.workspace.projects.length * 2 +
+      this.store.entities.items.size * 2 +
+      this.store.entities.packOverrides.size
+    );
   }
 
   private ensurePackConfig(): void {
@@ -149,7 +187,7 @@ export class TexturePackPanel {
     for (const [emId, emBytes] of this.store.entities.emissionTextures.entries()) {
       if (seenIds.has(`Emissions:${emId}`)) continue;
       seenIds.add(`Emissions:${emId}`);
-      const decoded = decodeTileBytesToRgba(emBytes, 32, 32);
+      const decoded = getCachedDecodedTile(`tp:base:em:${emId}`, emBytes, 32, 32);
       entries.push({
         id: emId,
         category: 'Emissions',
@@ -162,7 +200,7 @@ export class TexturePackPanel {
     for (const [id, spriteBytes] of this.store.entities.itemSprites.entries()) {
       if (seenIds.has(`Items:${id}`)) continue;
       seenIds.add(`Items:${id}`);
-      const decoded = decodeTileBytesToRgba(spriteBytes, 16, 16);
+      const decoded = getCachedDecodedTile(`tp:base:item:${id}`, spriteBytes, 16, 16);
       entries.push({
         id,
         category: 'Items',
@@ -187,20 +225,45 @@ export class TexturePackPanel {
     return entries;
   }
 
+  private collectInstallRefTextures(): InstallReferenceTextureEntry[] {
+    const paths = this.store.listInstallResources('Resources/Textures/');
+    const out: InstallReferenceTextureEntry[] = [];
+    const overrides = this.store.entities.packOverrides;
+
+    for (const resourcePath of paths) {
+      const m = INSTALL_TEX_RE.exec(resourcePath);
+      if (!m) continue;
+      const rawGroup = m[1]!;
+      const rest = m[2]!;
+      const group: 'UI' | 'Effects' | 'Items' =
+        rawGroup.toLowerCase() === 'ui'
+          ? 'UI'
+          : rawGroup.toLowerCase() === 'effects'
+            ? 'Effects'
+            : 'Items';
+      const bytes = this.store.getInstallResourceBytes(resourcePath);
+      if (!bytes || bytes.byteLength === 0) continue;
+      const overrideRelPath = `${group}/${rest}`;
+      const id = overrideRelPath.replace(/\.png$/i, '');
+      out.push({
+        id,
+        group,
+        resourcePath,
+        overrideRelPath,
+        bytes,
+        isOverridden: overrides.has(overrideRelPath),
+      });
+    }
+    return out;
+  }
+
   private getDiffEntries(): TextureDiffEntry[] {
     const baseEntries = this.collectBaseTextures();
     return buildTextureDiffList(baseEntries, this.store.entities.packOverrides);
   }
 
-  private recompileCompositeAtlases(): void {
-    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
-    for (const target of targets) {
-      this.packedAtlases.set(target, this.compileCompositeTarget(target));
-    }
-  }
-
-  private compileCompositeTarget(target: AtlasTarget): PackedAtlas {
-    const inputTextures: Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }> = [];
+  private collectRawCompositeInputs(target: AtlasTarget): RawCompositeInput[] {
+    const rawInputs: RawCompositeInput[] = [];
     const overrides = this.store.entities.packOverrides;
 
     if (target === 'Blocks' || target === 'Blocks emission') {
@@ -210,24 +273,10 @@ export class TexturePackPanel {
         const name = isEmission ? `${id}_emission` : id;
         const relPath = isEmission ? `Emissions/${name}.png` : `Blocks/${name}.png`;
         const overrideBytes = overrides.get(relPath);
-
-        if (overrideBytes) {
-          const decoded = decodeTileBytesToRgba(overrideBytes, proj.texture.width || 32, proj.texture.height || 32);
-          this.tilePixels.set(`${target}:${name}`, decoded);
-          inputTextures.push({
-            id: name,
-            name,
-            width: decoded.width,
-            height: decoded.height,
-            bytes: decoded.rgba,
-          });
-        } else {
-          const w = proj.texture.width || 32;
-          const h = proj.texture.height || 32;
-          const bytes = (isEmission ? proj.texture.em : proj.texture.on) || new Uint8Array(w * h * 4);
-          this.tilePixels.set(`${target}:${name}`, decodeTileBytesToRgba(bytes, w, h));
-          inputTextures.push({ id: name, name, width: w, height: h, bytes });
-        }
+        const w = proj.texture.width || 32;
+        const h = proj.texture.height || 32;
+        const bytes = overrideBytes ?? (isEmission ? proj.texture.em : proj.texture.on) ?? new Uint8Array(w * h * 4);
+        rawInputs.push({ cacheKey: `tp:atl:${target}:${name}`, name, bytes, defaultW: w, defaultH: h });
       }
     } else {
       const isEmission = target === 'Items emission';
@@ -237,24 +286,88 @@ export class TexturePackPanel {
         const overrideBytes = overrides.get(relPath);
         const baseBytes = this.store.entities.itemSprites.get(id) || new Uint8Array(16 * 16 * 4);
         const bytes = overrideBytes || baseBytes;
-        const decoded = decodeTileBytesToRgba(bytes, 16, 16);
-        this.tilePixels.set(`${target}:${name}`, decoded);
-        inputTextures.push({
-          id: name,
-          name,
-          width: decoded.width,
-          height: decoded.height,
-          bytes: decoded.rgba,
-        });
+        rawInputs.push({ cacheKey: `tp:atl:${target}:${name}`, name, bytes, defaultW: 16, defaultH: 16 });
       }
     }
 
-    if (inputTextures.length === 0) {
+    if (rawInputs.length === 0) {
       const bytes = new Uint8Array(32 * 32 * 4);
-      this.tilePixels.set(`${target}:default_tile`, { width: 32, height: 32, rgba: bytes });
-      inputTextures.push({ id: 'default_tile', name: 'default_tile', width: 32, height: 32, bytes });
+      rawInputs.push({ cacheKey: `tp:atl:default:${target}`, name: 'default_tile', bytes, defaultW: 32, defaultH: 32 });
     }
 
+    return rawInputs;
+  }
+
+  private recompileCompositeAtlases(): void {
+    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
+    for (const target of targets) {
+      this.packedAtlases.set(target, this.compileCompositeTarget(target));
+    }
+  }
+
+  public async recompileCompositeAtlasesAsync(): Promise<void> {
+    const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
+    const allWork: Array<{ target: AtlasTarget; item: RawCompositeInput }> = [];
+    const grouped = new Map<AtlasTarget, Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }>>();
+    for (const t of targets) {
+      grouped.set(t, []);
+      for (const raw of this.collectRawCompositeInputs(t)) {
+        allWork.push({ target: t, item: raw });
+      }
+    }
+
+    await globalProgress.runTask(
+      {
+        id: 'texture-pack-atlas-compile',
+        label: 'Compiling composite texture atlases',
+        scope: 'panel',
+        targetId: 'mh-sec-pack',
+        progress: 0,
+        cancellable: true,
+      },
+      async (reporter) => {
+        await chunkedLoop(
+          allWork,
+          16,
+          ({ target, item }) => {
+            const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
+            this.tilePixels.set(`${target}:${item.name}`, decoded);
+            grouped.get(target)!.push({
+              id: item.name,
+              name: item.name,
+              width: decoded.width,
+              height: decoded.height,
+              bytes: decoded.rgba,
+            });
+          },
+          { reporter, labelPrefix: 'Decoding pack tiles', scheduler: uiFrameScheduler },
+        );
+        if (reporter.isCancelled() || this.destroyed) return;
+        for (const t of targets) {
+          this.packedAtlases.set(t, packAtlas(grouped.get(t)!, t));
+        }
+      },
+    );
+
+    if (!this.destroyed && this.container.dataset?.hubHidden !== '1') {
+      this.render();
+    }
+  }
+
+  private compileCompositeTarget(target: AtlasTarget): PackedAtlas {
+    const rawInputs = this.collectRawCompositeInputs(target);
+    const inputTextures: Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }> = [];
+    for (const item of rawInputs) {
+      const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
+      this.tilePixels.set(`${target}:${item.name}`, decoded);
+      inputTextures.push({
+        id: item.name,
+        name: item.name,
+        width: decoded.width,
+        height: decoded.height,
+        bytes: decoded.rgba,
+      });
+    }
     return packAtlas(inputTextures, target);
   }
 
@@ -268,6 +381,7 @@ export class TexturePackPanel {
   }
 
   mount(): void {
+    this.destroyed = false;
     this.render();
   }
 
@@ -284,6 +398,7 @@ export class TexturePackPanel {
 
     const packConfig = this.store.entities.packConfig!;
     const diffEntries = this.getDiffEntries();
+    const installRefs = this.collectInstallRefTextures();
     const overriddenCount = diffEntries.filter((d) => d.isOverridden).length;
 
     this.container.innerHTML = `
@@ -318,7 +433,7 @@ export class TexturePackPanel {
         <div id="tp-subview-stage" style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;">
           ${
             this.activeSubtab === 'textures'
-              ? this.renderTexturesSubview(diffEntries)
+              ? this.renderTexturesSubview(diffEntries, installRefs)
               : this.activeSubtab === 'pack'
               ? this.renderPackMetadataSubview(packConfig)
               : this.renderAtlasesSubview()
@@ -328,28 +443,105 @@ export class TexturePackPanel {
     `;
 
     this.mountSubComponents(packConfig);
-    this.attachEvents(packConfig, diffEntries);
+    this.attachEvents(packConfig, diffEntries, installRefs);
+    installFieldTooltips(this.container, () => this.store.fieldSchema, 'TexturePackInfo');
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-pack');
     attachCollapsibleBoxes(this.container);
     attachNumericScrubbing(this.container);
   }
 
-  private renderTexturesSubview(diffEntries: TextureDiffEntry[]): string {
-    const filtered = diffEntries.filter((entry) => {
-      if (this.categoryFilter !== 'All' && entry.category !== this.categoryFilter) {
-        return false;
-      }
-      if (this.searchQuery.trim()) {
-        const q = this.searchQuery.toLowerCase();
-        return entry.id.toLowerCase().includes(q) || entry.relativePath.toLowerCase().includes(q);
-      }
-      return true;
-    });
+  private renderTexturesSubview(
+    diffEntries: TextureDiffEntry[],
+    installRefs: InstallReferenceTextureEntry[],
+  ): string {
+    const q = this.searchQuery.trim().toLowerCase();
+    const showDiffTable = this.categoryFilter !== 'InstallRef';
+    const showInstallRefs = this.categoryFilter === 'All' || this.categoryFilter === 'InstallRef';
+
+    const filtered = showDiffTable
+      ? diffEntries.filter((entry) => {
+          if (this.categoryFilter !== 'All' && entry.category !== this.categoryFilter) {
+            return false;
+          }
+          if (q) {
+            return entry.id.toLowerCase().includes(q) || entry.relativePath.toLowerCase().includes(q);
+          }
+          return true;
+        })
+      : [];
+
+    const filteredRefs = showInstallRefs
+      ? installRefs.filter((ref) => {
+          if (!q) return true;
+          return (
+            ref.id.toLowerCase().includes(q) ||
+            ref.resourcePath.toLowerCase().includes(q) ||
+            ref.overrideRelPath.toLowerCase().includes(q)
+          );
+        })
+      : [];
+
+    const installRefSectionHtml = showInstallRefs
+      ? `
+        <div id="tp-install-ref-section" style="border-top:1px solid var(--line);background:var(--panel);">
+          <div class="dcc-pane-hdr" style="background:var(--panel2);">
+            <span style="display:inline-flex;align-items:center;gap:5px;">${iconSvg('lock', 11)} Reference Install Textures (Read-Only)</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${filteredRefs.length} install reference textures (UI / Effects / Items — never exported unless overridden)</span>
+          </div>
+          ${
+            installRefs.length === 0
+              ? `<div id="tp-install-ref-empty" style="padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim);">
+                   <span>Link Spacebox <code>Resources/Textures/</code> or load online resources to inspect UI, Effects, and Item reference textures.</span>
+                   <div style="display:flex;gap:6px;">
+                     <button type="button" id="tp-link-resources-btn" class="dcc-icon-btn" style="padding:2px 8px;font-size:11px;">${iconSvg('folderOpen', 11)} Link Spacebox Resources...</button>
+                     <button type="button" id="tp-load-online-resources-btn" class="dcc-icon-btn" style="padding:2px 8px;font-size:11px;">${iconSvg('download', 11)} Load Online Resources</button>
+                   </div>
+                 </div>`
+              : filteredRefs.length === 0
+              ? `<div style="padding:10px;text-align:center;color:var(--dim);font-size:11px;">No install reference textures match search.</div>`
+              : `<div style="display:flex;flex-direction:column;">
+                  ${filteredRefs
+                    .map((ref) => {
+                      const pix = getCachedDecodedTile(`tp:ref:${ref.resourcePath}`, ref.bytes, 32, 32);
+                      const thumb = renderRgbaThumbDataUrl(pix);
+                      return `
+                        <div class="tp-install-ref-row" data-res-path="${escapeHtml(ref.resourcePath)}" data-override-path="${escapeHtml(ref.overrideRelPath)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;border-bottom:1px solid #19191d;font-size:11.5px;">
+                          <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                            ${
+                              thumb
+                                ? `<img src="${thumb}" alt="" style="width:24px;height:24px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;flex-shrink:0;" />`
+                                : `<div style="width:24px;height:24px;border:1px solid var(--line2);background:#141416;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim);flex-shrink:0;">${pix.width}</div>`
+                            }
+                            <div style="min-width:0;">
+                              <div style="font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ref.id)}</div>
+                              <div class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ref.resourcePath)} &rarr; ${escapeHtml(ref.overrideRelPath)}</div>
+                            </div>
+                          </div>
+                          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                            <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">${ref.group}</span>
+                            <span class="tp-badge-install-ref mono" style="font-size:9.5px;padding:1px 5px;border-radius:2px;background:var(--panel2);border:1px solid var(--line2);color:${ref.isOverridden ? 'var(--ok)' : 'var(--accent)'};">
+                              ${ref.isOverridden ? 'OVERRIDE CREATED' : 'INSTALL REFERENCE'}
+                            </span>
+                            <button type="button" class="tp-btn-create-override dcc-icon-btn" data-res-path="${escapeHtml(ref.resourcePath)}" data-override-path="${escapeHtml(ref.overrideRelPath)}" data-id="${escapeHtml(ref.id)}">
+                              Create Override
+                            </button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+          }
+        </div>
+      `
+      : '';
 
     return `
       <div style="display:flex;flex-direction:column;height:100%;overflow:hidden;">
-        <div class="dcc-subbar">
+        <div class="dcc-subbar" style="flex-wrap:wrap;gap:6px;">
           <input type="text" id="tp-tex-search" class="dcc-input" placeholder="Search textures by ID or path..." value="${escapeHtml(this.searchQuery)}" style="max-width:280px;" />
-          <div style="display:flex;gap:2px;">
+          <div style="display:flex;gap:2px;flex-wrap:wrap;">
             ${(['All', 'Blocks', 'Items', 'Emissions'] as const)
               .map(
                 (cat) => `
@@ -359,10 +551,16 @@ export class TexturePackPanel {
             `,
               )
               .join('')}
+            <button type="button" id="tp-filter-install-ref" class="tp-cat-filter-btn dcc-icon-btn ${this.categoryFilter === 'InstallRef' ? 'on' : ''}" data-cat="InstallRef">
+              Reference Install Textures (Read-Only) (${installRefs.length})
+            </button>
           </div>
         </div>
 
         <div style="flex:1;overflow-y:auto;background:var(--panel);">
+          ${
+            showDiffTable
+              ? `
           <table id="tp-diff-table" style="width:100%;border-collapse:collapse;font-size:11.5px;">
             <thead>
               <tr style="border-bottom:1px solid var(--line);color:var(--dim);text-align:left;background:var(--panel2);font-size:10.5px;text-transform:uppercase;">
@@ -381,10 +579,20 @@ export class TexturePackPanel {
                   : filtered
                       .map((entry) => {
                         const basePix = entry.baseBytes
-                          ? decodeTileBytesToRgba(entry.baseBytes, entry.baseWidth || 32, entry.baseHeight || 32)
+                          ? getCachedDecodedTile(
+                              `tp:diff:base:${entry.relativePath}`,
+                              entry.baseBytes,
+                              entry.baseWidth || 32,
+                              entry.baseHeight || 32,
+                            )
                           : null;
                         const packPix = entry.packBytes
-                          ? decodeTileBytesToRgba(entry.packBytes, entry.packWidth || 32, entry.packHeight || 32)
+                          ? getCachedDecodedTile(
+                              `tp:diff:ovr:${entry.relativePath}`,
+                              entry.packBytes,
+                              entry.packWidth || 32,
+                              entry.packHeight || 32,
+                            )
                           : null;
                         const baseThumb = basePix ? renderRgbaThumbDataUrl(basePix) : '';
                         const packThumb = packPix ? renderRgbaThumbDataUrl(packPix) : '';
@@ -419,7 +627,7 @@ export class TexturePackPanel {
                             : `<div style="width:24px;height:24px;border:1px solid ${entry.isOverridden ? 'var(--accent)' : 'var(--line2)'};background:${entry.isOverridden ? 'var(--sel)' : '#141416'};display:flex;align-items:center;justify-content:center;font-size:9px;color:${entry.isOverridden ? 'var(--accent)' : 'var(--dim)'};">${entry.isOverridden ? 'OVR' : '—'}</div>`
                         }
                         <span class="mono" style="font-size:10.5px;color:${entry.isOverridden ? 'var(--accent)' : 'var(--dim)'};">
-                          ${entry.isOverridden ? `${entry.packWidth || 32}×${entry.packHeight || 32}px` : 'Inherits Base'}
+                          ${entry.isOverridden ? `${packPix?.width ?? entry.packWidth ?? 32}×${packPix?.height ?? entry.packHeight ?? 32}px` : 'Inherits Base'}
                         </span>
                       </div>
                     </td>
@@ -450,6 +658,10 @@ export class TexturePackPanel {
               }
             </tbody>
           </table>
+          `
+              : ''
+          }
+          ${installRefSectionHtml}
         </div>
       </div>
     `;
@@ -602,6 +814,7 @@ export class TexturePackPanel {
       const dynContainer = this.container.querySelector('#tp-dynamic-params-container') as HTMLElement | null;
       if (dynContainer) {
         this.dynamicParamsEditor = new DynamicParamsEditor({
+          schema: { registry: this.store.fieldSchema, type: 'TexturePackInfo' },
           container: dynContainer,
           record: packConfig as Record<string, unknown>,
           knownKeys: ['Id', 'Name', 'Description', 'Author', 'Version'],
@@ -631,7 +844,7 @@ export class TexturePackPanel {
     ctx.fillStyle = '#1c1c20';
     for (let y = 0; y < atlas.height; y += cell) {
       for (let x = 0; x < atlas.width; x += cell) {
-        if (((x / cell) + (y / cell)) % 2 === 1) {
+        if ((x / cell + y / cell) % 2 === 1) {
           ctx.fillRect(x, y, Math.min(cell, atlas.width - x), Math.min(cell, atlas.height - y));
         }
       }
@@ -654,7 +867,11 @@ export class TexturePackPanel {
     }
   }
 
-  private attachEvents(packConfig: PackConfigJSON, diffEntries: TextureDiffEntry[]): void {
+  private attachEvents(
+    packConfig: PackConfigJSON,
+    diffEntries: TextureDiffEntry[],
+    installRefs: InstallReferenceTextureEntry[],
+  ): void {
     this.container.querySelectorAll<HTMLElement>('.tp-subtab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sub = btn.dataset.subtab as TexturePackSubtab;
@@ -695,7 +912,7 @@ export class TexturePackPanel {
 
       this.container.querySelectorAll<HTMLElement>('.tp-cat-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const cat = btn.dataset.cat as 'All' | 'Blocks' | 'Items' | 'Emissions';
+          const cat = btn.dataset.cat as TextureCategoryFilter;
           if (cat) {
             this.categoryFilter = cat;
             this.render();
@@ -712,7 +929,12 @@ export class TexturePackPanel {
           const srcBytes = entry.packBytes ?? entry.baseBytes;
           const defSize = cat === 'Items' ? 16 : 32;
           const decoded = srcBytes
-            ? decodeTileBytesToRgba(srcBytes, entry.packWidth ?? entry.baseWidth ?? defSize, entry.packHeight ?? entry.baseHeight ?? defSize)
+            ? getCachedDecodedTile(
+                `tp:paint:${entry.relativePath}`,
+                srcBytes,
+                entry.packWidth ?? entry.baseWidth ?? defSize,
+                entry.packHeight ?? entry.baseHeight ?? defSize,
+              )
             : { width: defSize, height: defSize, rgba: new Uint8Array(defSize * defSize * 4) };
           void TexturePainterModal.open({
             title: `Paint Pack Override: ${id}`,
@@ -751,6 +973,48 @@ export class TexturePackPanel {
             this.callbacks?.onStatus(`Removed override for ${id}`);
           }
         });
+      });
+
+      this.container.querySelectorAll<HTMLElement>('.tp-btn-create-override').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const resPath = btn.dataset.resPath || '';
+          const overrideRelPath = btn.dataset.overridePath || '';
+          const id = btn.dataset.id || overrideRelPath;
+          if (!resPath || !overrideRelPath) return;
+          const ref = installRefs.find((r) => r.resourcePath === resPath);
+          const bytes = ref?.bytes ?? this.store.getInstallResourceBytes(resPath);
+          if (!bytes || bytes.byteLength === 0) return;
+          const savedPath = this.store.setPackOverride(overrideRelPath, bytes, id);
+          this.callbacks?.onStatus(`Created pack override from install reference (${savedPath})`);
+          this.render();
+        });
+      });
+
+      const linkBtn = this.container.querySelector('#tp-link-resources-btn');
+      linkBtn?.addEventListener('click', () => {
+        void this.store
+          .linkInstallResourcesFolder()
+          .then((msg) => {
+            this.callbacks?.onStatus(msg);
+            this.render();
+          })
+          .catch((err: unknown) => {
+            if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') return;
+            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+          });
+      });
+
+      const loadOnlineBtn = this.container.querySelector('#tp-load-online-resources-btn');
+      loadOnlineBtn?.addEventListener('click', () => {
+        void this.store
+          .loadOnlineResourcesPack('full')
+          .then((count) => {
+            this.callbacks?.onStatus(`Loaded ${count} online install resource files`);
+            this.render();
+          })
+          .catch((err: unknown) => {
+            this.callbacks?.onError(err instanceof Error ? err.message : String(err));
+          });
       });
     } else if (this.activeSubtab === 'pack') {
       const bindField = (selector: string, key: keyof PackConfigJSON) => {
@@ -806,9 +1070,15 @@ export class TexturePackPanel {
 
       const recompileBtn = this.container.querySelector('#tp-recompile-btn') as HTMLButtonElement | null;
       recompileBtn?.addEventListener('click', () => {
-        this.recompileCompositeAtlases();
-        this.render();
-        this.callbacks?.onStatus(`Recompiled composite ${this.atlasTarget} atlas`);
+        if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD) {
+          void this.recompileCompositeAtlasesAsync().then(() => {
+            this.callbacks?.onStatus(`Recompiled composite ${this.atlasTarget} atlas`);
+          });
+        } else {
+          this.recompileCompositeAtlases();
+          this.render();
+          this.callbacks?.onStatus(`Recompiled composite ${this.atlasTarget} atlas`);
+        }
       });
 
       canvas?.addEventListener('mousemove', (e: MouseEvent) => {
@@ -840,6 +1110,11 @@ export class TexturePackPanel {
   }
 
   unmount(): void {
+    this.destroyed = true;
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
