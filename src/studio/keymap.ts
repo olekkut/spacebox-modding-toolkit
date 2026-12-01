@@ -2,6 +2,14 @@
 // and modal transform state machine (Grab / Rotate / Scale + axis/planar locks + confirm/cancel).
 // Pure TypeScript (no Three.js imports; safe localStorage access).
 
+import {
+  BUILTIN_SHORTCUT_CATALOG,
+  loadKeybindingOverrides,
+  normalizeShortcutCombo,
+  resolveEffectiveKeybindings,
+  type KeybindingOverrideMap,
+} from '../core/preferences';
+
 export type StudioKeymapPreset = 'default' | 'blender';
 export type ModalTransformMode = 'idle' | 'grab' | 'rotate' | 'scale';
 export type SingleAxis = 'x' | 'y' | 'z';
@@ -83,6 +91,17 @@ export interface KeyEventLike {
   target?: EventTarget | null;
 }
 
+export function resolveStudioKeybinding(
+  actionId: string,
+  overrides?: KeybindingOverrideMap,
+): string {
+  const effective = resolveEffectiveKeybindings(
+    BUILTIN_SHORTCUT_CATALOG,
+    overrides ?? loadKeybindingOverrides(),
+  );
+  return effective[actionId] ?? '';
+}
+
 /**
  * Resolves a keydown event into a structured Blender studio action.
  * Always returns `null` when `preset === 'default'` or focus is inside an editable element.
@@ -91,6 +110,7 @@ export function resolveStudioKeyAction(
   e: KeyEventLike,
   preset: StudioKeymapPreset,
   modalActive: boolean,
+  overrides?: KeybindingOverrideMap,
 ): StudioKeyAction | null {
   if (preset !== 'blender') return null;
   if (isEditableTarget(e.target)) return null;
@@ -109,6 +129,30 @@ export function resolveStudioKeyAction(
       return { kind: 'modal-axis', axis: lower as SingleAxis, planar: shift };
     }
     return null;
+  }
+
+  // Check customizable user keybinding overrides first
+  const ov = overrides ?? loadKeybindingOverrides();
+  if (Object.keys(ov).length > 0) {
+    const pressed = normalizeShortcutCombo({
+      key,
+      code,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+    });
+    if (pressed) {
+      const eff = resolveEffectiveKeybindings(BUILTIN_SHORTCUT_CATALOG, ov);
+      if (pressed === eff['studio:grab']) return { kind: 'start-modal', mode: 'grab' };
+      if (pressed === eff['studio:rotate']) return { kind: 'start-modal', mode: 'rotate' };
+      if (pressed === eff['studio:scale']) return { kind: 'start-modal', mode: 'scale' };
+      if (pressed === eff['studio:duplicate']) return { kind: 'duplicate' };
+      if (pressed === eff['studio:delete']) return { kind: 'delete' };
+      if (pressed === eff['studio:unhide-all']) return { kind: 'unhide-all' };
+      if (pressed === eff['studio:hide-selected']) return { kind: 'hide-selected' };
+      if (pressed === eff['studio:frame-selected']) return { kind: 'frame-selected' };
+    }
   }
 
   // Numpad / view navigation (supports both real Numpad codes and NumpadDecimal / '.')

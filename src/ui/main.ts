@@ -4,13 +4,26 @@
 import { Viewer } from '../viewer/viewer';
 import { APP_BRAND, detectReleaseChannel } from '../core/brand';
 import { globalPluginRegistry } from '../core/plugins';
+import {
+  DEFAULT_APPEARANCE_PREFS,
+  DEFAULT_WM_PREFS,
+  DEFAULT_WORKSPACE_DEFAULTS,
+  loadAppearancePrefs,
+  loadKeybindingOverrides,
+  loadWindowManagerPrefs,
+  loadWorkspaceDefaultsPrefs,
+  saveAppearancePrefs,
+  saveKeybindingOverrides,
+  saveWindowManagerPrefs,
+  saveWorkspaceDefaultsPrefs,
+} from '../core/preferences';
 import { DEFAULT_WIKI_ADDON_PREFS, loadWikiAddonPrefs, saveWikiAddonPrefs } from '../core/wiki-prefs';
 import { loadStudioKeymap, saveStudioKeymap, studioShortcutsForPreset } from '../studio/keymap';
 import { StudioStore, isAutosaveEnabled, setAutosaveEnabled, type WorkspaceTabId } from './studio-store';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { RIBBON_HOOK_CSS, loadRibbonPrefs, saveRibbonPrefs } from './components/ribbon';
 import { loadNavPrefs, saveNavPrefs } from './components/nav-bar';
-import { PreferencesDialog } from './components/preferences-dialog';
+import { PreferencesDialog, applyAppearanceToDocument } from './components/preferences-dialog';
 import { loadGraphicsPrefs, saveGraphicsPrefs } from './components/graphics-prefs';
 import {
   WelcomeModal,
@@ -47,6 +60,7 @@ const fail = (msg: string): void => {
 const studioStore = new StudioStore();
 ensureBuiltinPluginsRegistered(globalPluginRegistry);
 syncRegistryWithStore(studioStore, globalPluginRegistry);
+applyAppearanceToDocument(loadAppearancePrefs());
 const appRoot = document.getElementById('app');
 if (appRoot) mountGlobalProgressBar(appRoot);
 const initialNavPrefs = loadNavPrefs();
@@ -153,7 +167,7 @@ const loadDevGameSetSafe = async (): Promise<void> => {
 };
 
 let welcomeModalRef: WelcomeModal | null = null;
-const { triggerMenuAction } = mountAppMenusAndPalette({
+const { triggerMenuAction, syncPluginChrome } = mountAppMenusAndPalette({
   store: studioStore,
   viewer,
   ships: shipBuilder,
@@ -287,6 +301,10 @@ if (prefsRoot) {
       sync: shipBuilder.state.syncModToShips,
       studioKeymap: loadStudioKeymap(),
       wikiAddon: loadWikiAddonPrefs(),
+      wm: loadWindowManagerPrefs(),
+      appearance: loadAppearancePrefs(),
+      keybinds: loadKeybindingOverrides(),
+      workspaceDefaults: loadWorkspaceDefaultsPrefs(),
     }),
     apply: (v) => {
       saveRibbonPrefs(v.ribbon);
@@ -301,6 +319,13 @@ if (prefsRoot) {
       saveStartupScreenMode(v.startupScreen ?? (v.showStart ? 'hub' : 'off'));
       saveStudioKeymap(v.studioKeymap ?? 'default');
       saveWikiAddonPrefs(v.wikiAddon ?? DEFAULT_WIKI_ADDON_PREFS);
+      const savedWm = saveWindowManagerPrefs(v.wm ?? DEFAULT_WM_PREFS);
+      shell.applyWindowManagerPrefs(savedWm);
+      const savedApp = saveAppearancePrefs(v.appearance ?? DEFAULT_APPEARANCE_PREFS);
+      applyAppearanceToDocument(savedApp);
+      saveKeybindingOverrides(v.keybinds ?? {});
+      saveWorkspaceDefaultsPrefs(v.workspaceDefaults ?? DEFAULT_WORKSPACE_DEFAULTS);
+      syncPluginChrome();
       if (v.sync !== shipBuilder.state.syncModToShips) {
         const chk = $('chk-sync-mod') as HTMLInputElement;
         chk.checked = v.sync;
@@ -328,6 +353,14 @@ if (prefsRoot) {
     ],
     onResetLayout: () => triggerMenuAction('window:reset-layout'),
     registry: globalPluginRegistry,
+    onSaveCurrentLayoutPreset: (name) => {
+      const saved = shell.saveCurrentLayoutPreset(name);
+      if (saved) syncPluginChrome();
+      return saved;
+    },
+    onApplyLayoutPreset: (presetId) => {
+      shell.applyLayoutPreset(presetId);
+    },
   });
 }
 

@@ -6,6 +6,13 @@ import { AERO_FOLDER_NAME, buildAeroShapesFiles } from '../../core/aeroshapes';
 import { DOORS_FOLDER_NAME, buildDoorsFiles } from '../../core/doors';
 import { importWorkspaceFromFiles } from '../../core/studio-workspace';
 import { globalPluginRegistry, type PluginRegistry } from '../../core/plugins';
+import {
+  BUILTIN_SHORTCUT_CATALOG,
+  loadKeybindingOverrides,
+  loadWorkspaceDefaultsPrefs,
+  normalizeShortcutCombo,
+  resolveEffectiveKeybindings,
+} from '../../core/preferences';
 import { listLayoutPresets } from '../../core/window-layout';
 import { mechworksIconPng } from '../../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
@@ -54,7 +61,26 @@ export function mountAppMenusAndPalette(opts: {
   const { store: studioStore, viewer, ships, shell, onStatus: status, onFail: fail } = opts;
   const registry = ensureBuiltinPluginsRegistered(opts.pluginRegistry ?? globalPluginRegistry);
   const pluginHost = opts.pluginHost ?? globalPluginHost;
-  let newModTargetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID;
+  let newModTargetVersion: SpaceboxVersionId =
+    loadWorkspaceDefaultsPrefs().defaultTargetVersion ?? DEFAULT_VERSION_ID;
+
+  const applyNewWorkspaceDefaults = (): SpaceboxVersionId => {
+    const wd = loadWorkspaceDefaultsPrefs();
+    const ver = wd.defaultTargetVersion || newModTargetVersion;
+    newModTargetVersion = ver;
+    return ver;
+  };
+
+  const stampBlankWorkspaceMeta = (): void => {
+    const wd = loadWorkspaceDefaultsPrefs();
+    if (studioStore.workspace.config) {
+      studioStore.workspace.config.Author = wd.defaultAuthor;
+      studioStore.workspace.config.Extends = wd.defaultExtends;
+    }
+    studioStore.workspace.extendsMod = wd.defaultExtends;
+    studioStore.dirty = false;
+    studioStore.notify('saved');
+  };
 
   const triggerMenuAction = (action: MenuActionId): void => {
     if (handleUiScaleAction(action)) return;
@@ -63,8 +89,10 @@ export function mountAppMenusAndPalette(opts: {
       // File
       case 'file:new-mod':
         void shell.switchWorkspace('mod', { modSection: 'overview' }).then(() => {
-          studioStore.loadBlankMod(newModTargetVersion);
-          status(`Created new blank Mod Workspace (${getVersionProfile(newModTargetVersion).label})`);
+          const ver = applyNewWorkspaceDefaults();
+          studioStore.loadBlankMod(ver);
+          stampBlankWorkspaceMeta();
+          status(`Created new blank Mod Workspace (${getVersionProfile(ver).label})`);
         });
         break;
       case 'file:open-folder':
@@ -457,7 +485,10 @@ export function mountAppMenusAndPalette(opts: {
     }
   };
 
-  const unsubRegistryChrome = registry.subscribe(() => syncPluginChrome());
+  const unsubRegistryChrome = registry.subscribe(() => {
+    syncPluginChrome();
+    shell.refreshModHub?.();
+  });
   const unsubStoreChrome = studioStore.subscribe(() => syncPluginChrome());
   const unsubSessionChrome = studioStore.onSessionChange(() => syncPluginChrome());
   syncPluginChrome();
@@ -687,20 +718,72 @@ export function mountAppMenusAndPalette(opts: {
   cmdInput?.addEventListener('input', () => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(cmdInput.value); });
   cmdInput?.addEventListener('blur', () => { setTimeout(() => { const r = shell.getRibbon(); if (r?.preferences.searchInRibbon) r.filter(''); }, 200); });
 
-  window.addEventListener('keydown', (e) => {
-    const t = e.target as HTMLElement;
-    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-    const ctrl = e.ctrlKey || e.metaKey;
-    const k = e.key.toLowerCase();
-    if (!typing && !ctrl && e.key === '/') { e.preventDefault(); palette?.focus(); return; }
-    if (!ctrl) return;
-    if (k === 'k') { e.preventDefault(); palette?.focus(); }
-    else if (k === 'n' && !e.shiftKey && !e.altKey) { e.preventDefault(); void shell.getBackstage()?.open('new'); }
-    else if (k === 'o' && !e.shiftKey) { e.preventDefault(); triggerMenuAction('file:open-folder'); }
-    else if (k === 's' && e.shiftKey) { e.preventDefault(); triggerMenuAction('file:export-mod-zip'); }
-    else if (k === 's') { e.preventDefault(); triggerMenuAction('file:save-folder'); }
-    else if (e.key === ',') { e.preventDefault(); if (!opts.openPreferences('general')) void shell.getBackstage()?.open('preferences'); }
-  });
+  const onWindowKeyDown = (e: KeyboardEvent) => {
+    const prefsOverlay =
+      typeof document.getElementById === 'function'
+        ? document.getElementById('prefs-root')
+        : document.querySelector<HTMLElement>('#prefs-root');
+    if (prefsOverlay && !prefsOverlay.hidden) return;
+    const prefsDialogEl = document.querySelector?.('#prefs-dialog') as HTMLElement | null;
+    if (prefsDialogEl && !prefsDialogEl.hidden && !prefsDialogEl.closest?.('[hidden]')) return;
+
+    const t = e.target as HTMLElement | null;
+    const tag = (t?.tagName ?? '').toUpperCase();
+    const typing = Boolean(
+      t && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable),
+    );
+    const ctrl = Boolean(e.ctrlKey || e.metaKey);
+
+    if (!typing && !ctrl && !e.altKey && e.key === '/') {
+      e.preventDefault?.();
+      palette?.focus();
+      return;
+    }
+
+    const combo = normalizeShortcutCombo({
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+    });
+    if (!combo) return;
+
+    const eff = resolveEffectiveKeybindings(BUILTIN_SHORTCUT_CATALOG, loadKeybindingOverrides());
+    if (combo === eff['shell:command-palette']) {
+      e.preventDefault?.();
+      palette?.focus();
+    } else if (combo === eff['app:preferences']) {
+      e.preventDefault?.();
+      if (!opts.openPreferences('general')) void shell.getBackstage()?.open('preferences');
+    } else if (combo === eff['file:new-mod'] && !typing) {
+      e.preventDefault?.();
+      void shell.getBackstage()?.open('new');
+    } else if (combo === eff['file:open-folder']) {
+      e.preventDefault?.();
+      triggerMenuAction('file:open-folder');
+    } else if (combo === eff['file:export-mod-zip']) {
+      e.preventDefault?.();
+      triggerMenuAction('file:export-mod-zip');
+    } else if (combo === eff['file:save-folder']) {
+      e.preventDefault?.();
+      triggerMenuAction('file:save-folder');
+    } else if (!typing && combo === eff['edit:undo'] && eff['edit:undo'] !== 'Ctrl+Z') {
+      e.preventDefault?.();
+      triggerMenuAction('edit:undo');
+    } else if (!typing && combo === eff['edit:redo'] && eff['edit:redo'] !== 'Ctrl+Y') {
+      e.preventDefault?.();
+      triggerMenuAction('edit:redo');
+    } else if (!typing && shell.getActiveWs() === 'ships' && combo === eff['ships:export-sbs']) {
+      e.preventDefault?.();
+      triggerMenuAction('file:export-sbs');
+    } else if (!typing && shell.getActiveWs() === 'ships' && combo === eff['ships:fit-camera']) {
+      e.preventDefault?.();
+      triggerMenuAction('view:cam-fit');
+    }
+  };
+  window.addEventListener('keydown', onWindowKeyDown);
 
   bindQuickUndoButtons(
     document.getElementById('hdr-quick-undo'),
@@ -715,6 +798,7 @@ export function mountAppMenusAndPalette(opts: {
     buildPaletteCommands,
     syncPluginChrome,
     destroy: () => {
+      window.removeEventListener('keydown', onWindowKeyDown);
       unsubRegistryChrome();
       unsubStoreChrome();
       unsubSessionChrome();

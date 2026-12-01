@@ -998,7 +998,20 @@
       .hist-row.cur .hist-dot { background: var(--accent); border-color: var(--accent); }
       .hist-row.redo { color: var(--dim); font-style: italic; }
     
-      /* ---- Preferences > Graphics cards ---- */
+      /* ---- Preferences > Graphics cards, UI Density, Focus Border & Shortcut Capture ---- */
+      html.ui-density-comfortable body > #app > header { height: 36px; padding: 0 10px; }
+      html.ui-density-comfortable .dock-titlebar { height: 30px; min-height: 30px; padding: 0 6px; }
+      html.ui-density-comfortable .dcc-prop-row { padding-top: 5px; padding-bottom: 5px; min-height: 28px; }
+      html.ui-density-comfortable .dcc-outliner-row, html.ui-density-comfortable .ol-row { min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
+      html.ui-density-comfortable .pf-row { padding-top: 7px; padding-bottom: 7px; }
+      html[data-focus-border="subtle"] .dock-panel.dock-active { box-shadow: inset 0 0 0 1px rgba(217, 130, 43, 0.36); }
+      html[data-focus-border="subtle"] .dock-panel.dock-active > .dock-titlebar { background: #26252a; border-color: rgba(217, 130, 43, 0.28); }
+      html[data-focus-border="none"] .dock-panel.dock-active { box-shadow: none; }
+      html[data-focus-border="none"] .dock-panel.dock-active > .dock-titlebar { background: #25252a; border-color: #383842; }
+      html.ui-no-animations *, html.ui-no-animations *::before, html.ui-no-animations *::after { transition: none !important; animation: none !important; }
+      .pf-kbd { padding: 2px 6px; background: var(--bg); border: 1px solid var(--line2); border-radius: 3px; font-family: var(--mono); font-size: 11px; color: var(--text); }
+      .pf-kbd.custom { border-color: var(--accent); color: #ffd4a6; }
+      .pf-keybind-row:hover { background: var(--panel2); }
       .pf-cards { gap: 10px; flex-wrap: wrap; align-items: stretch; }
       .pf-card { display: flex; align-items: center; gap: 10px; min-width: 170px; height: auto; min-height: 56px; padding: 8px 14px; background: var(--bg); border: 1px solid var(--line2); border-radius: 4px; color: var(--text); text-align: left; }
       .pf-card span { display: flex; flex-direction: column; gap: 2px; }
