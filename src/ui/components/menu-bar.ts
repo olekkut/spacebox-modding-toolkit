@@ -1,6 +1,6 @@
 import { escapeHtml } from '../../core/syntax-highlight';
 
-export type MenuActionId =
+export type BuiltinMenuActionId =
   | 'view:ui-scale-down'
   | 'view:ui-scale-up'
   | 'view:ui-scale-reset'
@@ -28,10 +28,10 @@ export type MenuActionId =
   | 'edit:bake-rotation'
   // View
   | 'view:cam-fit'
+  | 'view:cam-iso'
   | 'view:cam-front'
   | 'view:cam-top'
   | 'view:cam-side'
-  | 'view:cam-iso'
   | 'view:toggle-autorotate'
   | 'view:toggle-wireframe'
   | 'view:preview-inactive'
@@ -51,6 +51,8 @@ export type MenuActionId =
   | 'help:schema-rules'
   | 'help:welcome'
   | 'help:github';
+
+export type MenuActionId = BuiltinMenuActionId | (string & {});
 
 export interface MenuItemDef {
   id?: MenuActionId;
@@ -154,10 +156,21 @@ export interface DesktopMenuBarCallbacks {
   onAction: (action: MenuActionId) => void;
 }
 
+const isInsideMenu = (node: EventTarget | null, root: HTMLElement): boolean => {
+  if (!node || typeof node !== 'object') return false;
+  if (typeof root.contains === 'function') return root.contains(node as Node);
+  for (let cur = node as HTMLElement | null; cur; cur = cur.parentElement ?? null) {
+    if (cur === root) return true;
+  }
+  return false;
+};
+
 export class DesktopMenuBar {
   private container: HTMLElement;
   private cb: DesktopMenuBarCallbacks;
   private openIndex: number | null = null;
+  private dynamicItems = new Map<string, MenuItemDef[]>();
+  private hiddenActions = new Set<string>();
   private boundOutsideClick: (e: MouseEvent) => void;
   private boundKeyDown: (e: KeyboardEvent) => void;
 
@@ -165,7 +178,7 @@ export class DesktopMenuBar {
     this.container = container;
     this.cb = cb;
     this.boundOutsideClick = (e: MouseEvent) => {
-      if (this.openIndex !== null && !this.container.contains(e.target as Node)) {
+      if (this.openIndex !== null && !isInsideMenu(e.target, this.container)) {
         this.closeAll();
       }
     };
@@ -177,27 +190,76 @@ export class DesktopMenuBar {
     this.mount();
   }
 
+  public setDynamicItems(groupLabel: string, items: MenuItemDef[]): void {
+    if (items.length === 0) {
+      this.dynamicItems.delete(groupLabel);
+    } else {
+      this.dynamicItems.set(groupLabel, items.slice());
+    }
+    this.renderMenus();
+  }
+
+  public setHiddenActions(actionIds: Iterable<string>): void {
+    this.hiddenActions = new Set(actionIds);
+    this.renderMenus();
+  }
+
+  public effectiveGroups(): MenuGroupDef[] {
+    return STUDIO_MENUS.map((group) => {
+      const baseItems = group.items.filter(
+        (it) => it.separator || !it.id || !this.hiddenActions.has(it.id),
+      );
+      const staticIds = new Set(baseItems.filter((it) => it.id).map((it) => it.id!));
+      const extras = (this.dynamicItems.get(group.label) ?? []).filter(
+        (it) => !it.separator && it.id && !staticIds.has(it.id) && !this.hiddenActions.has(it.id),
+      );
+      const merged = extras.length > 0 ? [...baseItems, { separator: true }, ...extras] : baseItems;
+      // Collapse consecutive or leading/trailing separators cleanly
+      const cleaned: MenuItemDef[] = [];
+      for (const item of merged) {
+        if (item.separator) {
+          if (cleaned.length === 0 || cleaned[cleaned.length - 1]?.separator) continue;
+        }
+        cleaned.push(item);
+      }
+      if (cleaned[cleaned.length - 1]?.separator) cleaned.pop();
+      return { label: group.label, items: cleaned };
+    });
+  }
+
   private mount(): void {
     this.container.classList.add('app-menubar');
-    this.container.innerHTML = STUDIO_MENUS.map(
-      (group, gIdx) => `
-      <div class="mb-group" data-group-idx="${gIdx}">
-        <button type="button" class="mb-trigger" data-trigger-idx="${gIdx}">${group.label}</button>
+    this.renderMenus();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('click', this.boundOutsideClick);
+      window.addEventListener('keydown', this.boundKeyDown);
+    }
+  }
+
+  private renderMenus(): void {
+    const prevOpen = this.openIndex;
+    const groups = this.effectiveGroups();
+    this.container.innerHTML = groups
+      .map(
+        (group, gIdx) => `
+      <div class="mb-group${prevOpen === gIdx ? ' open' : ''}" data-group-idx="${gIdx}">
+        <button type="button" class="mb-trigger" data-trigger-idx="${gIdx}">${escapeHtml(group.label)}</button>
         <div class="mb-dropdown" data-dropdown-idx="${gIdx}">
           ${group.items
             .map((item) =>
               item.separator
                 ? `<div class="mb-sep"></div>`
-                : `<button type="button" class="mb-item" data-menu-action="${item.id}">
-                    <span class="mb-item-label">${item.label}</span>
-                    ${item.shortcut ? `<span class="mb-item-kbd">${item.shortcut}</span>` : ''}
+                : `<button type="button" class="mb-item" data-menu-action="${escapeHtml(String(item.id ?? ''))}">
+                    <span class="mb-item-label">${escapeHtml(item.label ?? String(item.id ?? ''))}</span>
+                    ${item.shortcut ? `<span class="mb-item-kbd">${escapeHtml(item.shortcut)}</span>` : ''}
                   </button>`,
             )
             .join('')}
         </div>
       </div>
     `,
-    ).join('');
+      )
+      .join('');
 
     this.container.querySelectorAll<HTMLButtonElement>('.mb-trigger').forEach((btn) => {
       const idx = Number(btn.dataset.triggerIdx);
@@ -224,9 +286,6 @@ export class DesktopMenuBar {
         if (act) this.cb.onAction(act);
       });
     });
-
-    window.addEventListener('click', this.boundOutsideClick);
-    window.addEventListener('keydown', this.boundKeyDown);
   }
 
   private openGroup(idx: number): void {

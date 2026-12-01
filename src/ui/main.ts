@@ -3,6 +3,7 @@
 
 import { Viewer } from '../viewer/viewer';
 import { APP_BRAND, detectReleaseChannel } from '../core/brand';
+import { globalPluginRegistry } from '../core/plugins';
 import { DEFAULT_WIKI_ADDON_PREFS, loadWikiAddonPrefs, saveWikiAddonPrefs } from '../core/wiki-prefs';
 import { loadStudioKeymap, saveStudioKeymap, studioShortcutsForPreset } from '../studio/keymap';
 import { StudioStore, isAutosaveEnabled, setAutosaveEnabled, type WorkspaceTabId } from './studio-store';
@@ -21,6 +22,7 @@ import {
 } from './components/welcome-modal';
 import { applyUiScale, getUiScale } from './components/ui-scale';
 import { mountGlobalProgressBar } from './components/progress-bar';
+import { ensureBuiltinPluginsRegistered, syncRegistryWithStore } from './plugins';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
@@ -43,6 +45,8 @@ const fail = (msg: string): void => {
 };
 
 const studioStore = new StudioStore();
+ensureBuiltinPluginsRegistered(globalPluginRegistry);
+syncRegistryWithStore(studioStore, globalPluginRegistry);
 const appRoot = document.getElementById('app');
 if (appRoot) mountGlobalProgressBar(appRoot);
 const initialNavPrefs = loadNavPrefs();
@@ -323,6 +327,7 @@ if (prefsRoot) {
       ['Right-click the ribbon', 'Show / hide clusters'],
     ],
     onResetLayout: () => triggerMenuAction('window:reset-layout'),
+    registry: globalPluginRegistry,
   });
 }
 

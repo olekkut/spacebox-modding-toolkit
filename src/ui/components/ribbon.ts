@@ -34,6 +34,12 @@ export interface RibbonGroup {
   buttons: RibbonButton[];
 }
 
+export interface PluginRibbonButtonSpec {
+  workspace: RibbonWorkspace;
+  group: string;
+  button: RibbonButton;
+}
+
 export const RIBBON_WORKSPACES: ReadonlyArray<{ ws: RibbonWorkspace; title: string; short: string; icon: string; desc: string; color: string }> = [
   { ws: 'mod', title: 'Mod IDE', short: 'Mod IDE', icon: 'modIde', desc: 'GameSet & mod JSON editors, recipes, worldgen and atlases', color: '#e0a526' },
   { ws: 'studio', title: '3D Design', short: '3D Design', icon: 'studio', desc: '3D block modelling, UV layout and pixel painting', color: '#3fa7e8' },
@@ -313,6 +319,15 @@ const visible = (el: Element): boolean => {
 
 const PIN_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 
+const isInsideNode = (node: EventTarget | null, root: HTMLElement): boolean => {
+  if (!node || typeof node !== 'object') return false;
+  if (typeof root.contains === 'function') return root.contains(node as Node);
+  for (let cur = node as HTMLElement | null; cur; cur = cur.parentElement ?? null) {
+    if (cur === root) return true;
+  }
+  return false;
+};
+
 export class Ribbon {
   private ws: RibbonWorkspace = 'mod';
   private menuOpen = false;
@@ -320,6 +335,8 @@ export class Ribbon {
   private prefs: RibbonPrefs;
   private peek = false;
   private query = '';
+  private pluginButtons: PluginRibbonButtonSpec[] = [];
+  private inactiveButtonIds = new Set<string>();
   /** Open popup: the Toolbar Tabs menu or a cluster's command dropdown. */
   private popup: { kind: 'tabs' } | { kind: 'cluster'; group: string } | null = null;
   private popupX = 0;
@@ -339,9 +356,38 @@ export class Ribbon {
     });
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('mousedown', (e) => {
-        if (this.popup && !this.root.contains(e.target as Node)) { this.popup = null; this.render(); }
+        if (this.popup && !isInsideNode(e.target, this.root)) { this.popup = null; this.render(); }
       });
     }
+  }
+
+  /** Updates dynamic plugin buttons and hides buttons belonging to inactive built-in plugins (e.g. `#rb-wiki`, `#rb-wikipack`). */
+  setPluginButtons(buttons: PluginRibbonButtonSpec[], inactiveButtonIds: Iterable<string> = []): void {
+    this.pluginButtons = buttons.slice();
+    this.inactiveButtonIds = new Set(inactiveButtonIds);
+    this.render();
+  }
+
+  private groupsFor(ws: RibbonWorkspace): RibbonGroup[] {
+    const out: RibbonGroup[] = RIBBON_GROUPS[ws]
+      .map((g) => ({
+        name: g.name,
+        buttons: g.buttons.filter((btn) => !this.inactiveButtonIds.has(btn.id)),
+      }))
+      .filter((g) => g.buttons.length > 0);
+
+    for (const spec of this.pluginButtons) {
+      if (spec.workspace !== ws || this.inactiveButtonIds.has(spec.button.id)) continue;
+      let grp = out.find((g) => g.name === spec.group);
+      if (!grp) {
+        grp = { name: spec.group, buttons: [] };
+        out.push(grp);
+      }
+      if (!grp.buttons.some((b) => b.id === spec.button.id)) {
+        grp.buttons.push(spec.button);
+      }
+    }
+    return out;
   }
 
   get workspace(): RibbonWorkspace { return this.ws; }
@@ -439,7 +485,7 @@ export class Ribbon {
 
   /** Groups shown now: the active tab's (clusters stay even when every command is unpinned); a search shows matches. */
   visibleGroups(): RibbonGroup[] {
-    const all = RIBBON_GROUPS[this.ws];
+    const all = this.groupsFor(this.ws);
     const hiddenBtn = new Set(this.prefs.hiddenButtons);
     if (this.query) {
       const words = this.query.split(/\s+/);
@@ -450,7 +496,12 @@ export class Ribbon {
     }
     const tabs = this.visibleTabs();
     const tab = tabs.find((t) => t.name === this.tabByWs[this.ws]) ?? tabs[0]!;
-    return tab.groups
+    const knownGroupNames = new Set(RIBBON_TABS[this.ws].flatMap((t) => t.groups));
+    const extraPluginGroupNames = all
+      .map((g) => g.name)
+      .filter((n) => !knownGroupNames.has(n));
+    const candidateNames = [...tab.groups, ...extraPluginGroupNames];
+    return candidateNames
       .filter((n) => !this.prefs.hiddenGroups.includes(`${this.ws}:${n}`))
       .map((n) => all.find((g) => g.name === n))
       .filter((g): g is RibbonGroup => Boolean(g))
@@ -476,7 +527,7 @@ export class Ribbon {
         <button type="button" data-rb="reset-toolbar"><span class="rb-ck">${ribbonIconSvg('reset', 12)}</span>Reset Toolbar</button>
       </div>`;
     }
-    const g = RIBBON_GROUPS[this.ws].find((x) => x.name === pop.group);
+    const g = this.groupsFor(this.ws).find((x) => x.name === pop.group);
     if (!g) return '';
     let lastCat = '';
     const rows = g.buttons.map((btn) => {
@@ -553,7 +604,7 @@ export class Ribbon {
 
   /** The button definition for an id in the current workspace. */
   private def(id: string): RibbonButton | undefined {
-    for (const g of RIBBON_GROUPS[this.ws]) for (const btn of g.buttons) if (btn.id === id) return btn;
+    for (const g of this.groupsFor(this.ws)) for (const btn of g.buttons) if (btn.id === id) return btn;
     return undefined;
   }
 
@@ -610,7 +661,7 @@ export class Ribbon {
 
   /** Mirrors on/checked/disabled state of the targets onto the ribbon buttons. */
   refresh(): void {
-    for (const g of RIBBON_GROUPS[this.ws]) {
+    for (const g of this.groupsFor(this.ws)) {
       for (const btn of g.buttons) {
         const el = this.root.querySelector<HTMLButtonElement>(`[data-rb-id="${btn.id}"]`);
         if (!el) continue;
