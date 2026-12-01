@@ -4,7 +4,7 @@ This repository keeps `main` deployable at all times while allowing fast experim
 
 ## Branch Roles
 - `main`: **Stable production branch.** Every push to `main` runs `typecheck`, `test`, and `build`, then deploys to GitHub Pages (`https://olekkut.github.io/spacebox-modding-toolkit/`).
-- `dev` (or `feat/<name>` / `fix/<name>`): **Active development branches.** Pushing here runs `.github/workflows/ci.yml` (`npm run typecheck`, `npm test`, `npm run build`) without deploying to live users.
+- `dev` (and work branches `feat/<name>`, `fix/<name>`, `carbon/<name>`): **Active development branches.** Pushing here or opening a PR into `dev` or `main` runs `.github/workflows/ci.yml` (`npm run typecheck`, `npm run test:coverage`, `npm run build`) without deploying to live users.
 
 ## Making Changes Safely
 1. Develop and commit on `dev` or a feature branch:

@@ -2,9 +2,9 @@ name: CI Verification
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [dev, 'feat/**', 'fix/**']
+    branches: [dev, 'carbon/**', 'feat/**', 'fix/**']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,5 +21,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
       - run: npm run build
