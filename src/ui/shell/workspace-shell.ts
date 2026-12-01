@@ -50,6 +50,7 @@ export interface WorkspaceShell {
   updateWorkspaceHeader: () => void;
   switchWorkspace: (tab: WorkspaceTabId, opts?: SwitchWorkspaceOptions) => Promise<void>;
   refreshChrome: () => void;
+  notifyStaleDeploy?: (context: string) => void;
 }
 
 export function createWorkspaceShell(opts: {
@@ -169,7 +170,11 @@ export function createWorkspaceShell(opts: {
   }
 
   installChunkRecovery({ onStaleChunk: notifyStaleDeploy });
-  scheduleChunkWarmup([() => import('../mod-hub-panel'), () => import('../studio-panel')]);
+  scheduleChunkWarmup([
+    () => import('../mod-hub-panel'),
+    () => import('../studio-panel'),
+    () => import('../components/wiki-modal'),
+  ]);
 
   async function ensureModHub(sec?: ModHubSection): Promise<ModPackHubPanel> {
     if (modHubPanel) return modHubPanel;
@@ -520,5 +525,6 @@ export function createWorkspaceShell(opts: {
     updateWorkspaceHeader,
     switchWorkspace,
     refreshChrome,
+    notifyStaleDeploy,
   };
 }

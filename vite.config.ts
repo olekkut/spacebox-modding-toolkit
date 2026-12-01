@@ -40,10 +40,29 @@ function devFiles(): Plugin {
               }
             };
             walk('');
-            // Mob models/textures live in the install's Resources folder, three levels above a GameSet folder.
+            // Install Resources/ live three levels above a GameSet folder (Mobs, Editor, Audio, Player, Skins, UI/Effects/Items).
             const installRoot = install!;
-            for (const sub of ['Resources/Models/Mobs', 'Resources/Textures/Mobs', 'Resources/Editor']) {
-              try { for (const n of readdirSync(join(installRoot, sub))) out.push(`${sub}/${n}`); } catch { /* not present */ }
+            const walkInstall = (sub: string) => {
+              try {
+                for (const n of readdirSync(join(installRoot, sub))) {
+                  const rel = `${sub}/${n}`;
+                  if (statSync(join(installRoot, rel)).isDirectory()) walkInstall(rel);
+                  else out.push(rel);
+                }
+              } catch { /* not present */ }
+            };
+            for (const sub of [
+              'Resources/Models/Mobs',
+              'Resources/Textures/Mobs',
+              'Resources/Editor',
+              'Resources/Audio',
+              'Resources/Models/Player',
+              'Resources/Textures/Skins',
+              'Resources/Textures/UI',
+              'Resources/Textures/Effects',
+              'Resources/Textures/Items',
+            ]) {
+              walkInstall(sub);
             }
             res.setHeader('content-type', 'application/json');
             res.end(JSON.stringify(out));
@@ -122,5 +141,25 @@ export default defineConfig({
   },
   plugins: [devFiles(), nucleationWasm()],
   optimizeDeps: { include: ['three', 'fast-png', 'fflate'], exclude: ['nucleation'], rolldownOptions: {} },
-  build: { target: 'esnext' },
+  build: {
+    target: 'esnext',
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three-core', test: /node_modules[\\/]three[\\/]build/ },
+            { name: 'three-controls', test: /node_modules[\\/]three[\\/]examples/ },
+            { name: 'vendor-codecs', test: /node_modules[\\/](?:fflate|fast-png|nucleation)/ },
+            { name: 'schema-core', test: /src[\\/](?:core|schema)[\\/]/ },
+            { name: 'ui-previews', test: /src[\\/]ui[\\/](?:preview[\\/]|block-thumb-renderer)/ },
+            {
+              name: 'mod-ide-world',
+              test: /src[\\/]ui[\\/]panels[\\/](?:generation|recipes|tutorials|loot|disassembly|atlases|texture-pack|sounds|all-files)-panel/,
+            },
+          ],
+        },
+      },
+    },
+  },
 });

@@ -22,8 +22,8 @@ import { attachCommandPalette, type PaletteCommand } from '../components/command
 import { rememberRecent, setShowWelcomeOnStartup, shouldShowWelcomeOnStartup, type WelcomeAction } from '../components/welcome-modal';
 import { applyUiScale, getUiScale, handleUiScaleAction, loadUiScale } from '../components/ui-scale';
 import { bindQuickUndoButtons, runStoreHistory } from '../components/quick-undo';
+import { handleDynamicImportFailure } from '../components/chunk-recovery';
 import { downloadBlob } from '../components/render-preserve';
-import { exportWikiPackZip } from '../components/wiki-modal';
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 import type { WorkspaceShell } from './workspace-shell';
@@ -81,7 +81,14 @@ export function mountAppMenusAndPalette(opts: {
         void shell.switchWorkspace('studio').then(() => (document.getElementById('st-in-import') as HTMLInputElement | null)?.click());
         break;
       case 'file:export-mod-zip':
-        try { status(studioStore.exportZip()); } catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+        void studioStore
+          .exportZipAsync()
+          .then(() => {
+            status(`Exported "${studioStore.workspace.modName}" (${studioStore.workspace.projects.length} blocks)`);
+          })
+          .catch((err) => {
+            fail(err instanceof Error ? err.message : String(err));
+          });
         break;
       case 'file:export-sbs':
         void shell.switchWorkspace('ships').then(() => $('btn-export').click());
@@ -184,7 +191,21 @@ export function mountAppMenusAndPalette(opts: {
           status('MediaWiki Exporter add-on is disabled for this workspace (configure in Preferences > Add-ons).');
           break;
         }
-        try { status(exportWikiPackZip(studioStore, true)); } catch (err) { fail(err instanceof Error ? err.message : String(err)); }
+        void import('../components/wiki-modal')
+          .then(({ exportWikiPackZipAsync }) => exportWikiPackZipAsync(studioStore, { includeBlockRenders: true }))
+          .then((msg) => status(msg))
+          .catch((err) => {
+            if (
+              handleDynamicImportFailure(
+                err,
+                'MediaWiki Exporter',
+                shell.notifyStaleDeploy ?? ((ctx) => status(`Update deployed on server; reload to open ${ctx}`)),
+              )
+            ) {
+              return;
+            }
+            fail(err instanceof Error ? err.message : String(err));
+          });
         break;
       case 'tools:toggle-sync-mod': {
         const chk = $('chk-sync-mod') as HTMLInputElement;

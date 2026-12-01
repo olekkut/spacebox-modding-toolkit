@@ -13,15 +13,86 @@ import {
   layerHasPixels,
 } from '../../core/model-studio';
 import { graphicsAntialias, trackRenderer } from '../components/graphics-prefs';
+import { mountInlineProgress } from '../components/progress-bar';
 import { createFadingBlockGrid } from '../preview/preview-utils';
 import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
 import { hasTranslucentAlpha, q, selectedElement, type StudioContext } from './studio-state-and-shell';
 
+interface StudioViewportRuntime {
+  needsRender: boolean;
+  onOrbitChange: (() => void) | null;
+  onTransformChange: (() => void) | null;
+  onTransformDragChanged: ((ev: unknown) => void) | null;
+  onTransformObjectChange: (() => void) | null;
+  unsubInlineProgress: (() => void) | null;
+}
+
+type RenderAwareContext = StudioContext & { needsRender?: boolean };
+
+const VIEWPORT_RUNTIME = new WeakMap<StudioContext, StudioViewportRuntime>();
+
+const SCRATCH_NDC = new THREE.Vector2();
+const SCRATCH_NORMAL = new THREE.Vector3();
+const SCRATCH_NORMAL_MAT = new THREE.Matrix3();
+const SCRATCH_UP = new THREE.Vector3();
+const SCRATCH_TANGENT = new THREE.Vector3();
+const SCRATCH_BITANGENT = new THREE.Vector3();
+const SCRATCH_BASIS = new THREE.Matrix4();
+const SCRATCH_P0 = new THREE.Vector3();
+const SCRATCH_P1 = new THREE.Vector3();
+const SCRATCH_P2 = new THREE.Vector3();
+
+export function getStudioViewportRuntime(ctx: StudioContext): StudioViewportRuntime {
+  let rt = VIEWPORT_RUNTIME.get(ctx);
+  if (!rt) {
+    rt = {
+      needsRender: true,
+      onOrbitChange: null,
+      onTransformChange: null,
+      onTransformDragChanged: null,
+      onTransformObjectChange: null,
+      unsubInlineProgress: null,
+    };
+    VIEWPORT_RUNTIME.set(ctx, rt);
+    (ctx as RenderAwareContext).needsRender = true;
+  }
+  return rt;
+}
+
+export function requestStudioRender(ctx: StudioContext): void {
+  const rt = getStudioViewportRuntime(ctx);
+  rt.needsRender = true;
+  (ctx as RenderAwareContext).needsRender = true;
+}
+
+export function clearStudioRenderFlag(ctx: StudioContext): void {
+  const rt = getStudioViewportRuntime(ctx);
+  rt.needsRender = false;
+  (ctx as RenderAwareContext).needsRender = false;
+}
+
+export function shouldStudioRenderFrame(ctx: StudioContext): boolean {
+  const rt = getStudioViewportRuntime(ctx);
+  const ctxNeeds = (ctx as RenderAwareContext).needsRender;
+  const dirty = rt.needsRender || ctxNeeds === true;
+  const doorMoving = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
+  return (
+    dirty ||
+    ctx.autoRotate ||
+    doorMoving ||
+    Boolean(ctx.transform?.dragging) ||
+    ctx.modalTransform.active
+  );
+}
+
 export function initThreeViewport(ctx: StudioContext): void {
+  const rt = getStudioViewportRuntime(ctx);
   const wrap = q<HTMLElement>(ctx, '#st-vp-wrap');
   ctx.renderer = new THREE.WebGLRenderer({ antialias: graphicsAntialias(), preserveDrawingBuffer: true });
   trackRenderer(ctx.renderer);
   wrap.insertBefore(ctx.renderer.domElement, wrap.firstChild);
+  rt.unsubInlineProgress?.();
+  rt.unsubInlineProgress = mountInlineProgress(wrap, 'st-vp-wrap');
 
   ctx.scene.background = new THREE.Color(0x141416);
   ctx.camera.position.set(1.3, 1.05, 1.55);
@@ -74,9 +145,13 @@ export function initThreeViewport(ctx: StudioContext): void {
   ctx.orbit = new OrbitControls(ctx.camera, ctx.renderer.domElement);
   ctx.orbit.enableDamping = false;
   ctx.orbit.autoRotateSpeed = 2.2;
+  rt.onOrbitChange = () => requestStudioRender(ctx);
+  ctx.orbit.addEventListener('change', rt.onOrbitChange);
 
   ctx.transform = new TransformControls(ctx.camera, ctx.renderer.domElement);
   ctx.transform.setSize(0.75);
+  rt.onTransformChange = () => requestStudioRender(ctx);
+  ctx.transform.addEventListener('change', rt.onTransformChange);
   ctx.scene.add(ctx.transform.getHelper());
 
   allocateGpuTextures(ctx);
@@ -108,6 +183,7 @@ export function initThreeViewport(ctx: StudioContext): void {
     ctx.resizeObs = new ResizeObserver(() => resizeViewport(ctx));
     ctx.resizeObs.observe(wrap);
   }
+  requestStudioRender(ctx);
 }
 
 export function refreshDoorGizmo(ctx: StudioContext): void {
@@ -128,7 +204,10 @@ export function refreshDoorGizmo(ctx: StudioContext): void {
   const isDoor = !!meta.door || (meta.rawType ?? '').toLowerCase() === 'door' || meta.type === 'door';
   const btn = ctx.root.querySelector('#st-door-test') as HTMLElement | null;
   if (btn) btn.style.display = isDoor ? '' : 'none';
-  if (!isDoor) return;
+  if (!isDoor) {
+    requestStudioRender(ctx);
+    return;
+  }
   const door = (meta.door ?? {}) as Record<string, unknown>;
   const vec = doorMoveVector(String(door.MoveDirection ?? 'Right'), meta.frontDirection);
   const cells = blockCellSize(meta);
@@ -149,6 +228,7 @@ export function refreshDoorGizmo(ctx: StudioContext): void {
   ctx.doorVec = dir;
   ctx.doorTravelBlocks = travel;
   ctx.doorSpeed = Math.max(0.1, Number(door.Speed ?? 1.5) || 1.5);
+  requestStudioRender(ctx);
 }
 
 export function toggleDoorTest(ctx: StudioContext): void {
@@ -157,6 +237,7 @@ export function toggleDoorTest(ctx: StudioContext): void {
   const d = (ctx.store.project.meta.door ?? {}) as Record<string, unknown>;
   const snd = ctx.doorTarget === 1 ? d.OpenSound : d.CloseSound;
   if (typeof snd === 'string' && snd) void ctx.store.playSoundKey(snd);
+  requestStudioRender(ctx);
 }
 
 export function updateDoorTest(ctx: StudioContext): void {
@@ -227,6 +308,7 @@ export function syncMaterialPreview(ctx: StudioContext): void {
     g.mat.emissiveIntensity = off ? 0 : 1;
     g.mat.needsUpdate = true;
   }
+  requestStudioRender(ctx);
 }
 
 export function allocateGpuTextures(ctx: StudioContext): void {
@@ -252,6 +334,7 @@ export function allocateGpuTextures(ctx: StudioContext): void {
   }
   rebuildSlotGpu(ctx);
   if (ctx.mat) syncMaterialPreview(ctx);
+  requestStudioRender(ctx);
 }
 
 export function syncGpuTextures(ctx: StudioContext): void {
@@ -282,6 +365,7 @@ export function syncGpuTextures(ctx: StudioContext): void {
     g.em.needsUpdate = true;
   }
   syncMaterialPreview(ctx);
+  requestStudioRender(ctx);
 }
 
 export function meshMaterials(
@@ -313,6 +397,7 @@ export function resizeViewport(ctx: StudioContext): void {
   ctx.camera.updateProjectionMatrix();
   ctx.renderer.setSize(w, h);
   if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
+  requestStudioRender(ctx);
 }
 
 export function rebuildMeshOnly(ctx: StudioContext): void {
@@ -366,6 +451,7 @@ export function rebuildMeshOnly(ctx: StudioContext): void {
     sGeo.dispose();
     ctx.meshGroup.add(ctx.selWire);
   }
+  requestStudioRender(ctx);
 }
 
 export function syncTransformGizmo(ctx: StudioContext): void {
@@ -373,11 +459,13 @@ export function syncTransformGizmo(ctx: StudioContext): void {
   ctx.pivotMarker.visible = !!sel;
   if (!sel) {
     ctx.transform.detach();
+    requestStudioRender(ctx);
     return;
   }
   ctx.pivotMarker.position.set(sel.pivot[0], sel.pivot[1], sel.pivot[2]);
   if (ctx.vpTool === 'paint3d' || sel.locked) {
     ctx.transform.detach();
+    requestStudioRender(ctx);
     return;
   }
 
@@ -393,23 +481,27 @@ export function syncTransformGizmo(ctx: StudioContext): void {
   ctx.transform.setMode(mode);
   ctx.transform.setSpace(ctx.vpTool === 'scale' ? 'local' : ctx.gizmoSpace);
   ctx.transform.attach(ctx.transformProxy);
+  requestStudioRender(ctx);
 }
 
 export function raycastMain(ctx: StudioContext, e: PointerEvent): THREE.Intersection | null {
   if (!ctx.mainMesh) return null;
   const rect = ctx.renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
-    ((e.clientX - rect.left) / rect.width) * 2 - 1,
-    -((e.clientY - rect.top) / rect.height) * 2 + 1,
+  SCRATCH_NDC.set(
+    ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+    -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
   );
-  ctx.raycaster.setFromCamera(ndc, ctx.camera);
+  ctx.raycaster.setFromCamera(SCRATCH_NDC, ctx.camera);
   return ctx.raycaster.intersectObject(ctx.mainMesh, false)[0] ?? null;
 }
 
 export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection | null): void {
   const mesh = ctx.cursor3dMesh;
   if (!mesh || !hit || !hit.uv || hit.faceIndex == null || !ctx.mainMesh) {
-    if (mesh) mesh.visible = false;
+    if (mesh && mesh.visible) {
+      mesh.visible = false;
+      requestStudioRender(ctx);
+    }
     if (ctx.hover3dTexel) {
       ctx.hover3dTexel = null;
       renderMini3dCanvas(ctx);
@@ -424,16 +516,16 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
   const px = Math.min(slot.width - 1, Math.max(0, Math.floor(u * slot.width)));
   const py = Math.min(slot.height - 1, Math.max(0, Math.floor((1 - v) * slot.height)));
 
-  const worldNormal = (hit.face?.normal ?? new THREE.Vector3(0, 1, 0))
-    .clone()
-    .applyMatrix3(new THREE.Matrix3().getNormalMatrix(ctx.mainMesh.matrixWorld))
-    .normalize();
-  const upRef = Math.abs(worldNormal.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
-  const tangent = new THREE.Vector3().crossVectors(upRef, worldNormal).normalize();
-  const bitangent = new THREE.Vector3().crossVectors(worldNormal, tangent).normalize();
-  const basis = new THREE.Matrix4().makeBasis(tangent, bitangent, worldNormal);
-  mesh.quaternion.setFromRotationMatrix(basis);
-  mesh.position.copy(hit.point).addScaledVector(worldNormal, 0.0025);
+  if (hit.face?.normal) SCRATCH_NORMAL.copy(hit.face.normal);
+  else SCRATCH_NORMAL.set(0, 1, 0);
+  SCRATCH_NORMAL.applyMatrix3(SCRATCH_NORMAL_MAT.getNormalMatrix(ctx.mainMesh.matrixWorld)).normalize();
+  if (Math.abs(SCRATCH_NORMAL.y) < 0.9) SCRATCH_UP.set(0, 1, 0);
+  else SCRATCH_UP.set(1, 0, 0);
+  SCRATCH_TANGENT.crossVectors(SCRATCH_UP, SCRATCH_NORMAL).normalize();
+  SCRATCH_BITANGENT.crossVectors(SCRATCH_NORMAL, SCRATCH_TANGENT).normalize();
+  SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, SCRATCH_NORMAL);
+  mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
+  mesh.position.copy(hit.point).addScaledVector(SCRATCH_NORMAL, 0.0025);
 
   let worldPerPx = 1 / Math.max(16, slot.width);
   const geo = ctx.mainMesh.geometry;
@@ -441,15 +533,15 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
   const uvAttr = geo.getAttribute('uv');
   const i0 = hit.faceIndex * 3;
   if (posAttr && uvAttr && i0 + 2 < posAttr.count) {
-    const p0 = new THREE.Vector3().fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
-    const p1 = new THREE.Vector3().fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
-    const p2 = new THREE.Vector3().fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
+    SCRATCH_P0.fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
+    SCRATCH_P1.fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
+    SCRATCH_P2.fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
     const du0 = (uvAttr.getX(i0 + 1) - uvAttr.getX(i0)) * slot.width;
     const dv0 = (uvAttr.getY(i0 + 1) - uvAttr.getY(i0)) * slot.height;
     const du1 = (uvAttr.getX(i0 + 2) - uvAttr.getX(i0)) * slot.width;
     const dv1 = (uvAttr.getY(i0 + 2) - uvAttr.getY(i0)) * slot.height;
-    const e0 = p1.distanceTo(p0);
-    const e1 = p2.distanceTo(p0);
+    const e0 = SCRATCH_P1.distanceTo(SCRATCH_P0);
+    const e1 = SCRATCH_P2.distanceTo(SCRATCH_P0);
     const pe0 = Math.hypot(du0, dv0);
     const pe1 = Math.hypot(du1, dv1);
     const ratio = pe0 >= pe1 && pe0 > 0.2 ? e0 / pe0 : pe1 > 0.2 ? e1 / pe1 : worldPerPx;
@@ -458,12 +550,42 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
   const sz = Math.max(0.004, ctx.brushSize * worldPerPx);
   mesh.scale.set(sz, sz, 1);
   mesh.visible = true;
+  requestStudioRender(ctx);
 
-  ctx.hover3dTexel = { slotId, px, py, face: ctx.triFaceNames[hit.faceIndex] ?? '' };
-  renderMini3dCanvas(ctx);
+  const face = ctx.triFaceNames[hit.faceIndex] ?? '';
+  const prev = ctx.hover3dTexel;
+  if (!prev || prev.slotId !== slotId || prev.px !== px || prev.py !== py || prev.face !== face) {
+    ctx.hover3dTexel = { slotId, px, py, face };
+    renderMini3dCanvas(ctx);
+  }
 }
 
 export function disposeThreeViewport(ctx: StudioContext): void {
+  const rt = VIEWPORT_RUNTIME.get(ctx);
+  if (rt) {
+    rt.unsubInlineProgress?.();
+    rt.unsubInlineProgress = null;
+    if (rt.onOrbitChange && ctx.orbit) {
+      ctx.orbit.removeEventListener('change', rt.onOrbitChange);
+      rt.onOrbitChange = null;
+    }
+    if (ctx.transform) {
+      if (rt.onTransformChange) {
+        ctx.transform.removeEventListener('change', rt.onTransformChange);
+        rt.onTransformChange = null;
+      }
+      if (rt.onTransformDragChanged) {
+        ctx.transform.removeEventListener('dragging-changed', rt.onTransformDragChanged as never);
+        rt.onTransformDragChanged = null;
+      }
+      if (rt.onTransformObjectChange) {
+        ctx.transform.removeEventListener('objectChange', rt.onTransformObjectChange);
+        rt.onTransformObjectChange = null;
+      }
+    }
+  }
+  ctx.colorPicker?.destroy?.();
+  ctx.colorPicker = null;
   for (const gpu of ctx.slotGpu.values()) {
     gpu.on.dispose();
     gpu.off.dispose();
@@ -495,6 +617,7 @@ export function disposeThreeViewport(ctx: StudioContext): void {
   });
   ctx.scene.clear();
   if (ctx.renderer) {
+    ctx.renderer.domElement?.remove?.();
     ctx.renderer.dispose();
     ctx.renderer.forceContextLoss?.();
   }

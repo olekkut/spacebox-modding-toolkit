@@ -53,9 +53,24 @@ export class Viewer {
   private disposed = false;
   private downAt: [number, number] | null = null;
   private hoverQueued = false;
+  private hoverFrame = 0;
   private lastPointer: PointerEvent | null = null;
   private center = new THREE.Vector3();
   private radius = 10;
+
+  // Reusable scratch math objects to eliminate per-block & per-hover heap allocations
+  private readonly scratchM4 = new THREE.Matrix4();
+  private readonly scratchRot = new THREE.Matrix4();
+  private readonly scratchPos = new THREE.Vector3();
+  private readonly scratchScl = new THREE.Vector3();
+  private readonly scratchBasisX = new THREE.Vector3();
+  private readonly scratchBasisY = new THREE.Vector3();
+  private readonly scratchBasisZ = new THREE.Vector3();
+  private readonly scratchQuat = new THREE.Quaternion();
+  private readonly scratchRaycaster = new THREE.Raycaster();
+  private readonly scratchNdc = new THREE.Vector2();
+  private readonly scratchNormal = new THREE.Vector3();
+  private readonly scratchInstMatrix = new THREE.Matrix4();
 
   tool: Tool = 'remap';
   /** Click in the view. `null` means empty space. */
@@ -91,11 +106,16 @@ export class Viewer {
       if (moved < 5 && e.button === 0) this.onPick(this.hitAt(e));
     });
     el.addEventListener('pointermove', (e) => {
-      if (this.tool === 'remap' || e.buttons !== 0) return;
+      if (this.disposed || !this.active || this.tool === 'remap' || e.buttons !== 0) return;
       this.lastPointer = e;
       if (this.hoverQueued) return;
       this.hoverQueued = true;
-      requestAnimationFrame(() => { this.hoverQueued = false; if (this.lastPointer) this.onHover(this.hitAt(this.lastPointer)); });
+      this.hoverFrame = requestAnimationFrame(() => {
+        this.hoverFrame = 0;
+        this.hoverQueued = false;
+        if (this.disposed || !this.active || !this.lastPointer) return;
+        this.onHover(this.hitAt(this.lastPointer));
+      });
     });
     el.addEventListener('pointerleave', () => { if (this.tool !== 'remap') this.onHover(null); });
     if (typeof ResizeObserver !== 'undefined') {
@@ -266,32 +286,59 @@ export class Viewer {
       if (!l) { l = []; lists.set(p, l); }
       l.push(i);
     }
-    const m4 = new THREE.Matrix4(), rot = new THREE.Matrix4(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), quat = new THREE.Quaternion();
+    const m4 = this.scratchM4;
+    const rot = this.scratchRot;
+    const pos = this.scratchPos;
+    const scl = this.scratchScl;
+    const bx = this.scratchBasisX;
+    const by = this.scratchBasisY;
+    const bz = this.scratchBasisZ;
+    const quat = this.scratchQuat;
     for (const [p, cells] of lists) {
       const look = looks.get(grid.palette[p]!);
+      const size = look?.size ?? [1, 1, 1];
+      const isMultiCell = size[0] * size[1] * size[2] > 1;
       const mesh = new THREE.InstancedMesh(this.geometryFor(look?.model), this.material(look), cells.length);
-      cells.forEach((ci, n) => {
-        const x = ci % sx, z = Math.floor(ci / sx) % sz, y = Math.floor(ci / (sx * sz));
-        const world: Vec3 = [grid.min[0] + x, grid.min[1] + y, grid.min[2] + z];
-        const size = look?.size ?? [1, 1, 1];
-        const o = grid.orient[ci] ? decodeOrient(grid.orient[ci]!) : null;
-        if (size[0] * size[1] * size[2] > 1) {
+      for (let n = 0; n < cells.length; n++) {
+        const ci = cells[n]!;
+        const x = ci % sx;
+        const z = Math.floor(ci / sx) % sz;
+        const y = Math.floor(ci / (sx * sz));
+        const wx = grid.min[0] + x;
+        const wy = grid.min[1] + y;
+        const wz = grid.min[2] + z;
+        const rawOrient = grid.orient[ci]!;
+        const o = rawOrient ? decodeOrient(rawOrient) : null;
+        if (isMultiCell) {
           const od = o ?? { direction: 5, rotation: 0 };
-          const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
-          for (const c of footprint(world, size, od.direction, od.rotation)) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a]!, c.pos[a]!); hi[a] = Math.max(hi[a]!, c.pos[a]!); }
-          pos.set((lo[0] + hi[0] + 1) / 2, (lo[1] + hi[1] + 1) / 2, (lo[2] + hi[2] + 1) / 2);
+          let loX = Infinity, loY = Infinity, loZ = Infinity;
+          let hiX = -Infinity, hiY = -Infinity, hiZ = -Infinity;
+          for (const c of footprint([wx, wy, wz], size, od.direction, od.rotation)) {
+            if (c.pos[0] < loX) loX = c.pos[0];
+            if (c.pos[0] > hiX) hiX = c.pos[0];
+            if (c.pos[1] < loY) loY = c.pos[1];
+            if (c.pos[1] > hiY) hiY = c.pos[1];
+            if (c.pos[2] < loZ) loZ = c.pos[2];
+            if (c.pos[2] > hiZ) hiZ = c.pos[2];
+          }
+          pos.set((loX + hiX + 1) / 2, (loY + hiY + 1) / 2, (loZ + hiZ + 1) / 2);
           scl.set(size[0], size[1], size[2]);
         } else {
-          pos.set(world[0] + 0.5, world[1] + 0.5, world[2] + 0.5);
+          pos.set(wx + 0.5, wy + 0.5, wz + 0.5);
           scl.set(1, 1, 1);
         }
         if (o) {
           const m = orientationMatrix(o.direction, o.rotation);
-          quat.setFromRotationMatrix(rot.makeBasis(new THREE.Vector3(...m[0]), new THREE.Vector3(...m[1]), new THREE.Vector3(...m[2])));
-        } else quat.identity();
+          bx.set(m[0][0], m[0][1], m[0][2]);
+          by.set(m[1][0], m[1][1], m[1][2]);
+          bz.set(m[2][0], m[2][1], m[2][2]);
+          quat.setFromRotationMatrix(rot.makeBasis(bx, by, bz));
+        } else {
+          quat.identity();
+        }
         m4.compose(pos, quat, scl);
         mesh.setMatrixAt(n, m4);
-      });
+      }
       mesh.userData.cells = Int32Array.from(cells);
       mesh.instanceMatrix.needsUpdate = true;
       this.root.add(mesh);
@@ -435,6 +482,12 @@ export class Viewer {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
     }
+    if (this.hoverFrame) {
+      cancelAnimationFrame(this.hoverFrame);
+      this.hoverFrame = 0;
+    }
+    this.hoverQueued = false;
+    this.lastPointer = null;
     if (this.spin) {
       cancelAnimationFrame(this.spin);
       this.spin = 0;
@@ -474,17 +527,18 @@ export class Viewer {
 
   // ---------- picking ----------
   private hitAt(e: PointerEvent): Hit | null {
+    if (this.disposed) return null;
     const r = this.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(ndc, this.camera);
-    const hit = ray.intersectObjects(this.meshes, false)[0];
+    const w = Math.max(1, r.width);
+    const h = Math.max(1, r.height);
+    this.scratchNdc.set(((e.clientX - r.left) / w) * 2 - 1, -((e.clientY - r.top) / h) * 2 + 1);
+    this.scratchRaycaster.setFromCamera(this.scratchNdc, this.camera);
+    const hit = this.scratchRaycaster.intersectObjects(this.meshes, false)[0];
     if (!hit || !hit.face) return null;
-        const n = hit.face.normal.clone();
+    const n = this.scratchNormal.copy(hit.face.normal);
     if (hit.instanceId !== undefined && hit.object instanceof THREE.InstancedMesh) {
-      const im = new THREE.Matrix4();
-      hit.object.getMatrixAt(hit.instanceId, im);
-      n.transformDirection(im); // rotated blocks: bring the face normal into world space
+      hit.object.getMatrixAt(hit.instanceId, this.scratchInstMatrix);
+      n.transformDirection(this.scratchInstMatrix); // rotated blocks: bring the face normal into world space
     }
     // Sloped faces have diagonal normals: snap to the dominant axis so the neighbour cell is a real one.
     const big = Math.max(Math.abs(n.x), Math.abs(n.y), Math.abs(n.z));

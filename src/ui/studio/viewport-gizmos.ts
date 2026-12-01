@@ -32,8 +32,10 @@ import {
 } from './studio-state-and-shell';
 import { selectFace, syncUvEditBar } from './uv-editor-2d';
 import {
+  getStudioViewportRuntime,
   raycastMain,
   rebuildMeshOnly,
+  requestStudioRender,
   syncMaterialPreview,
   syncTransformGizmo,
   toggleDoorTest,
@@ -87,7 +89,10 @@ export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
     b.classList.toggle('on', (b as HTMLButtonElement).dataset.vptool === tool),
   );
   if (tool !== 'paint3d') {
-    if (ctx.cursor3dMesh) ctx.cursor3dMesh.visible = false;
+    if (ctx.cursor3dMesh && ctx.cursor3dMesh.visible) {
+      ctx.cursor3dMesh.visible = false;
+      requestStudioRender(ctx);
+    }
     ctx.hover3dTexel = null;
   }
   applyOrbitKeymap(ctx, false);
@@ -159,6 +164,7 @@ export function setBlenderCameraView(ctx: StudioContext, view: BlenderCameraView
   else if (view === 'bottom') offset.set(0, -dist, -0.001);
   ctx.camera.position.copy(target).add(offset);
   ctx.orbit.update();
+  requestStudioRender(ctx);
   ctx.cb.onStatus(`Camera: ${view[0]!.toUpperCase()}${view.slice(1)}`);
 }
 
@@ -168,6 +174,7 @@ export function frameSelectedPart(ctx: StudioContext): void {
     ctx.orbit.target.set(0, 0, 0);
     ctx.camera.position.set(1.3, 1.05, 1.55);
     ctx.orbit.update();
+    requestStudioRender(ctx);
     ctx.cb.onStatus('Framed origin');
     return;
   }
@@ -180,6 +187,7 @@ export function frameSelectedPart(ctx: StudioContext): void {
   ctx.orbit.target.set(center[0], center[1], center[2]);
   ctx.camera.position.copy(ctx.orbit.target).addScaledVector(dir, radius * 2.2);
   ctx.orbit.update();
+  requestStudioRender(ctx);
   ctx.cb.onStatus(`Framed "${sel.name}"`);
 }
 
@@ -255,6 +263,7 @@ export function updateModalGuidesAndHud(ctx: StudioContext): void {
   const lock = ctx.modalTransform.axisLock;
   if (!ctx.modalTransform.active || !lock) {
     grp.visible = false;
+    requestStudioRender(ctx);
     return;
   }
   const sel = selectedElement(ctx);
@@ -283,6 +292,7 @@ export function updateModalGuidesAndHud(ctx: StudioContext): void {
     grp.add(line);
   }
   grp.visible = true;
+  requestStudioRender(ctx);
 }
 
 export function startModalTransform(ctx: StudioContext, mode: 'grab' | 'rotate' | 'scale'): void {
@@ -360,8 +370,9 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     applyOrbitKeymap(ctx, false);
   });
 
-  ctx.transform.addEventListener('dragging-changed', (ev) => {
-    const dragging = Boolean((ev as { value?: unknown }).value);
+  const rt = getStudioViewportRuntime(ctx);
+  const onDragChanged = (ev: unknown) => {
+    const dragging = Boolean((ev as { value?: unknown })?.value);
     ctx.orbit.enabled = !dragging;
     if (dragging) {
       pushStudioUndo(ctx);
@@ -371,6 +382,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
       ctx.dragStartSize = el ? getElementBounds(el).size : [0, 0, 0];
       ctx.dragPivotSnapshot = ctx.vpTool === 'pivot';
       ctx.transformProxy.scale.set(1, 1, 1);
+      requestStudioRender(ctx);
     } else {
       ctx.dragBaseElement = null;
       ctx.dragPivotSnapshot = false;
@@ -379,9 +391,14 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
       renderElementProps(ctx);
       renderCanvas2d(ctx);
       emitStoreChange(ctx, 'paint');
+      requestStudioRender(ctx);
     }
-  });
-  ctx.transform.addEventListener('objectChange', () => applyTransformDrag(ctx));
+  };
+  const onObjectChange = () => applyTransformDrag(ctx);
+  rt.onTransformDragChanged = onDragChanged;
+  rt.onTransformObjectChange = onObjectChange;
+  ctx.transform.addEventListener('dragging-changed', onDragChanged as never);
+  ctx.transform.addEventListener('objectChange', onObjectChange);
 
   q(ctx, '#st-mode').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
@@ -390,6 +407,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   q(ctx, '#st-grid-vis').addEventListener('click', (e) => {
     const on = (e.currentTarget as HTMLElement).classList.toggle('on');
     if (ctx.floorGrid) ctx.floorGrid.visible = on;
+    requestStudioRender(ctx);
   });
   q(ctx, '#st-vp-tools').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-vptool]');
@@ -423,11 +441,13 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     ctx.autoRotate = !ctx.autoRotate;
     ctx.orbit.autoRotate = ctx.autoRotate;
     (e.target as HTMLButtonElement).classList.toggle('on', ctx.autoRotate);
+    requestStudioRender(ctx);
   });
   q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
     ctx.showCellBounds = !ctx.showCellBounds;
     ctx.boundsGroup.visible = ctx.showCellBounds;
     (e.target as HTMLButtonElement).classList.toggle('on', ctx.showCellBounds);
+    requestStudioRender(ctx);
   });
   q(ctx, '#st-cam-btns').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cam]');
@@ -439,5 +459,6 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     else ctx.camera.position.set(1.3, 1.05, 1.55);
     ctx.orbit.target.set(0, 0, 0);
     ctx.orbit.update();
+    requestStudioRender(ctx);
   });
 }
