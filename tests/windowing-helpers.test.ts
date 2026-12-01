@@ -390,14 +390,29 @@ describe('Milestone 3B — Windowing UI Helpers (snap-overlay, tile-interactions
     doc.body.appendChild(plainDiv);
     expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(false);
 
-    // Open #prefs-dialog blocks; hidden #prefs-dialog unblocks
+    // Open #prefs-dialog blocks; hidden #prefs-dialog or hidden ancestor #prefs-root unblocks
+    const prefsRoot = doc.createElement('div');
+    prefsRoot.id = 'prefs-root';
     const prefsDialog = doc.createElement('div');
     prefsDialog.id = 'prefs-dialog';
     asHtml(prefsDialog).hidden = false;
-    doc.body.appendChild(prefsDialog);
+    prefsRoot.appendChild(prefsDialog);
+    doc.body.appendChild(prefsRoot);
     expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(true);
 
-    asHtml(prefsDialog).hidden = true;
+    // Closing Preferences hides #prefs-root while leaving #prefs-dialog mounted inside it
+    asHtml(prefsRoot).hidden = true;
+    expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(false);
+
+    // #mh-starter-modal.st-modal & #st-starter-modal.st-modal block ONLY when .show is present
+    const mhStarter = doc.createElement('div');
+    mhStarter.id = 'mh-starter-modal';
+    mhStarter.className = 'st-modal';
+    doc.body.appendChild(mhStarter);
+    expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(false);
+    mhStarter.classList.add('show');
+    expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(true);
+    mhStarter.classList.remove('show');
     expect(isEditableOrModalBlocked(plainDiv as unknown as EventTarget, docTyped)).toBe(false);
 
     // #gen-modal blocks only when .on is present

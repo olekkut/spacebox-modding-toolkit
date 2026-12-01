@@ -120,15 +120,19 @@ function normalizeBindingCombo(combo: string): string {
 
 function isElementVisible(el: HTMLElement | null | undefined): boolean {
   if (!el) return false;
-  if (el.hidden) return false;
-  if (el.style?.display === 'none' || el.style?.visibility === 'hidden') return false;
+  let cur: HTMLElement | null | undefined = el;
+  while (cur) {
+    if (cur.hidden) return false;
+    if (cur.style?.display === 'none' || cur.style?.visibility === 'hidden') return false;
+    cur = cur.parentElement;
+  }
   return true;
 }
 
 /**
  * Returns `true` when keyboard tiling shortcuts must NOT intercept the event:
  * - Focus is inside an editable control (`INPUT`, `TEXTAREA`, `SELECT`, `isContentEditable`, `#hdr-cmd-search`)
- * - A modal dialog (`#prefs-dialog`, `#gen-modal.on`, `#app-wiki-modal`, `#mh-starter-modal`) is currently open.
+ * - A modal dialog (`#prefs-dialog`, `#gen-modal.on`, `#app-wiki-modal`, `#mh-starter-modal.show`, `#st-starter-modal.show`) is currently open.
  */
 export function isEditableOrModalBlocked(
   target: EventTarget | null,
@@ -172,8 +176,15 @@ export function isEditableOrModalBlocked(
     const wikiModal = d.querySelector('#app-wiki-modal') as HTMLElement | null;
     if (isElementVisible(wikiModal)) return true;
 
-    const starterModal = d.querySelector('#mh-starter-modal') as HTMLElement | null;
-    if (isElementVisible(starterModal)) return true;
+    const mhStarter = d.querySelector('#mh-starter-modal') as HTMLElement | null;
+    if (mhStarter && mhStarter.classList?.contains('show') && isElementVisible(mhStarter)) {
+      return true;
+    }
+
+    const stStarter = d.querySelector('#st-starter-modal') as HTMLElement | null;
+    if (stStarter && stStarter.classList?.contains('show') && isElementVisible(stStarter)) {
+      return true;
+    }
 
     const rawModal = d.querySelector('.st-raw-json-modal.show') as HTMLElement | null;
     if (isElementVisible(rawModal)) return true;
