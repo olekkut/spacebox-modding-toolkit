@@ -342,7 +342,11 @@ describe('Phase 5 Target #5 Characterization: Ship Builder Controller & App Shel
     // Export .sbs and verify #toast completion state + #toast-dl re-download
     getEl('meta-name').value = 'Characterization Corvette';
     getEl('btn-export').click();
-    await new Promise((r) => setTimeout(r, 120));
+    // Export awaits several nextFrame() ticks; poll for completion instead of a fixed sleep
+    // (timer resolution differs between platforms, e.g. ~15 ms on Windows).
+    await vi.waitFor(() => {
+      expect(getEl('toast').classList.contains('done')).toBe(true);
+    }, { timeout: 5000, interval: 20 });
 
     expect(getEl('toast').classList.contains('on')).toBe(true);
     expect(getEl('toast').classList.contains('done')).toBe(true);
