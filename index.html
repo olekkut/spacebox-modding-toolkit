@@ -428,7 +428,7 @@
       .mh-nav button.on { background: var(--sel); color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
       .mh-nav .cnt { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--panel2); color: var(--dim); font-variant-numeric: tabular-nums; }
       .mh-stage { min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--bg); }
-      .mh-sec { display: none; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+      .mh-sec { position: relative; display: none; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
       .mh-sec.on { display: block; }
 
       /* Workspace 2: 3D Model & Texture Studio */
@@ -989,6 +989,36 @@
       .pf-seg-card { flex-direction: column; min-width: 120px; padding: 8px 10px; text-align: center; }
       .pf-seg-card span { align-items: center; }
       .pf-hint { color: var(--dim); font-size: 11.5px; min-height: 0; padding: 2px 0 4px; }
+
+      /* ---- Global & Inline Progress Bars ---- */
+      @keyframes dcc-progress-slide {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(260%); }
+      }
+      .dcc-top-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: rgba(20, 20, 22, 0.72); overflow: hidden; pointer-events: none; z-index: 60; }
+      .dcc-top-progress[hidden], .dcc-progress-wrap[hidden], .dcc-inline-progress[hidden], .dcc-progress-cancel[hidden], .dcc-progress-pct[hidden] { display: none !important; }
+      .dcc-top-progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 120ms linear; }
+      .dcc-top-progress.indeterminate .dcc-top-progress-fill { width: 38% !important; transition: none; animation: dcc-progress-slide 1.15s ease-in-out infinite; }
+      .dcc-progress-wrap { display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 2px; max-width: 340px; min-width: 0; }
+      .dcc-progress-bar { width: 76px; height: 6px; background: var(--bg); border: 1px solid var(--line2); border-radius: 1px; overflow: hidden; position: relative; flex: none; }
+      .dcc-progress-fill { display: block; height: 100%; width: 0%; background: var(--accent); transition: width 120ms linear; }
+      .dcc-progress-bar.indeterminate .dcc-progress-fill { width: 38% !important; transition: none; animation: dcc-progress-slide 1.15s ease-in-out infinite; }
+      .dcc-progress-label { color: var(--text); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+      .dcc-progress-pct { color: var(--accent); font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
+      .dcc-progress-cancel, .dcc-inline-progress-cancel { min-height: 16px; height: 16px; width: 16px; min-width: 16px; padding: 0; justify-content: center; background: var(--panel3); border: 1px solid var(--line2); color: var(--dim); border-radius: 2px; flex: none; }
+      .dcc-progress-cancel:hover, .dcc-inline-progress-cancel:hover { border-color: var(--bad); color: var(--bad); background: #2a1618; }
+      .dcc-inline-progress { position: absolute; left: 8px; bottom: 8px; z-index: 35; display: flex; flex-direction: column; gap: 3px; min-width: 180px; max-width: min(320px, calc(100% - 16px)); padding: 4px 7px; background: rgba(24, 24, 28, 0.94); border: 1px solid var(--line2); border-left: 2px solid var(--accent); border-radius: 2px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); pointer-events: auto; }
+      .dcc-inline-progress-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .dcc-inline-progress-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--text); }
+      .dcc-inline-progress-pct { color: var(--accent); font-size: 10px; font-variant-numeric: tabular-nums; flex: none; }
+      .dcc-inline-progress-bar { width: 100%; height: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 1px; overflow: hidden; position: relative; }
+      .dcc-inline-progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 120ms linear; }
+      .dcc-inline-progress-bar.indeterminate .dcc-inline-progress-fill { width: 38% !important; transition: none; animation: dcc-progress-slide 1.15s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .dcc-top-progress.indeterminate .dcc-top-progress-fill,
+        .dcc-progress-bar.indeterminate .dcc-progress-fill,
+        .dcc-inline-progress-bar.indeterminate .dcc-inline-progress-fill { animation: none; width: 50% !important; }
+      }
     </style>
   </head>
   <body>
@@ -1077,6 +1107,7 @@
       <div id="app-ribbon" role="toolbar" aria-label="Ribbon"></div>
 
       <div id="ws-stage">
+        <div id="app-top-progress" class="dcc-top-progress" hidden><div id="app-top-progress-fill" class="dcc-top-progress-fill"></div></div>
         <section id="ws-mod" class="workspace-pane on" role="tabpanel" aria-label="Mod Pack and Atlas"></section>
         <section id="ws-studio" class="workspace-pane st-shell" role="tabpanel" aria-label="3D Model and Paint Studio"></section>
         <section id="ws-ships" class="workspace-pane ws-ships" role="tabpanel" aria-label="Ship and Blueprints Workbench">
@@ -1190,6 +1221,7 @@
       <footer>
         <div class="foot-l">
           <span id="app-state-pill" title="Shows whether edits are still being applied" style="display:inline-flex;align-items:center;gap:5px;margin-right:8px;"><span id="app-state-dot" style="width:8px;height:8px;border-radius:50%;background:#68b86a;display:inline-block;"></span><span id="app-state-text">Ready</span></span>
+          <span id="app-progress-wrap" class="dcc-progress-wrap" hidden><span id="app-progress-bar" class="dcc-progress-bar"><span id="app-progress-fill" class="dcc-progress-fill"></span></span><span id="app-progress-label" class="dcc-progress-label"></span><span id="app-progress-pct" class="dcc-progress-pct mono" hidden></span><button type="button" id="app-progress-cancel" class="dcc-progress-cancel" title="Cancel task" hidden></button></span>
           <span id="status">Ready</span><span id="error"></span>
           <span id="status-target-ver" class="mono" style="color:var(--text);">Target: Spacebox 0.1.5.1</span>
           <span style="color:var(--line2);">|</span>

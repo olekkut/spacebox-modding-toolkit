@@ -16,6 +16,7 @@ import {
 } from '../../core/studio-workspace';
 import {
   AUTOSAVE_DELAY_MS,
+  AUTOSAVE_MIN_INTERVAL_MS,
   AUTOSAVE_SKIP_ENTITY_KEYS,
   AUTOSAVE_SKIP_WORKSPACE_KEYS,
   autosaveMeta,
@@ -24,6 +25,7 @@ import {
   serializeAutosaveSnapshot,
   type AutosaveMeta,
 } from '../../core/autosave';
+import { globalProgress } from '../../core/async-progress';
 import type { FieldSchemaRegistry } from '../../core/field-schema';
 import type { GameMode, PlayerSpawnParameters } from '../../core/player';
 import type { ItemJSON } from '../../core/items';
@@ -56,6 +58,7 @@ export type StudioChangeKind =
   | 'tutorial'    // Tutorial chapters, steps, or tasks modified
   | 'sound'       // Sound files or sound key mappings modified
   | 'pack'        // Texture pack config, override added/removed
+  | 'resources'   // External install/online Resources/ hydrated or updated
   | 'file';       // Raw file edited or added in All Files
 
 export interface StudioChangeDetail<T = unknown> {
@@ -138,6 +141,7 @@ export interface GameSetEntities {
   packConfig: PackConfig | null;
   packOverrides: Map<string, Uint8Array>;
   rawFiles: Map<string, Uint8Array>;
+  installResources: Map<string, Uint8Array>;
 }
 
 /** One open document (tab in the title bar). The active tab's live state is held on the store itself. */
@@ -153,6 +157,7 @@ export interface StudioSessionTab {
   workspace: StudioWorkspace;
   entities: GameSetEntities;
   fieldSchema: FieldSchemaRegistry;
+  fieldHelpLoadedFromInstall?: boolean;
   dirHandle: DirectoryWritable | null;
   globalDirty: boolean;
   dirtyFiles: Set<string>;
@@ -194,6 +199,7 @@ export function createEmptyGameSetEntities(): GameSetEntities {
     packConfig: null,
     packOverrides: new Map(),
     rawFiles: new Map(),
+    installResources: new Map(),
   };
 }
 
@@ -290,6 +296,7 @@ export function syncWorkspaceSnapshotOnHost(
   target.soundFiles = host.entities.soundFiles;
   target.blockTextures = host.entities.blockTextures;
   target.emissionTextures = host.entities.emissionTextures;
+  target.installResources = host.entities.installResources;
   const mergedRaw = new Map(host.entities.rawFiles);
   if (
     host.entities.packConfig &&
@@ -448,6 +455,8 @@ export interface AutosaveHost {
   dirty: boolean;
   readonly autosaves: AutosaveStorage;
   autosaveTimer: ReturnType<typeof setTimeout> | null;
+  autosaveInFlight?: Promise<AutosaveMeta | null> | null;
+  autosavePending?: boolean;
   lastAutosaveAt: number;
   autosaveListeners: Set<(meta: AutosaveMeta) => void>;
   getDirtyFiles(): string[];
@@ -459,11 +468,19 @@ export interface AutosaveHost {
 
 export function scheduleAutosaveOnHost(host: AutosaveHost): void {
   if (!AutosaveStorage.available() || !isAutosaveEnabled()) return;
+  if (host.autosaveInFlight) {
+    host.autosavePending = true;
+    return;
+  }
   if (host.autosaveTimer) clearTimeout(host.autosaveTimer);
+  const now = Date.now();
+  const sinceLast = host.lastAutosaveAt > 0 ? Math.max(0, now - host.lastAutosaveAt) : AUTOSAVE_MIN_INTERVAL_MS;
+  const minRemaining = Math.max(0, AUTOSAVE_MIN_INTERVAL_MS - sinceLast);
+  const delay = Math.max(AUTOSAVE_DELAY_MS, minRemaining);
   host.autosaveTimer = setTimeout(() => {
     host.autosaveTimer = null;
     void host.trackAsync(autosaveNowOnHost(host), 'autosave');
-  }, AUTOSAVE_DELAY_MS);
+  }, delay);
 }
 
 export function snapshotTextOnHost(host: AutosaveHost, now = Date.now()): { meta: AutosaveMeta; text: string } {
@@ -473,15 +490,39 @@ export function snapshotTextOnHost(host: AutosaveHost, now = Date.now()): { meta
 }
 
 export async function autosaveNowOnHost(host: AutosaveHost): Promise<AutosaveMeta | null> {
+  if (host.autosaveInFlight) {
+    host.autosavePending = true;
+    return host.autosaveInFlight;
+  }
+  if (host.autosaveTimer) {
+    clearTimeout(host.autosaveTimer);
+    host.autosaveTimer = null;
+  }
+  host.autosavePending = false;
+  const inFlight = globalProgress.runTask(
+    { id: 'autosave', label: 'Saving recovery snapshot...', scope: 'global' },
+    async () => {
+      try {
+        const { meta, text } = snapshotTextOnHost(host);
+        await host.autosaves.put(meta, text);
+        host.lastAutosaveAt = meta.at;
+        for (const fn of host.autosaveListeners) fn(meta);
+        return meta;
+      } catch (e) {
+        console.warn('Autosave failed', e);
+        return null;
+      }
+    },
+  );
+  host.autosaveInFlight = inFlight;
   try {
-    const { meta, text } = snapshotTextOnHost(host);
-    await host.autosaves.put(meta, text);
-    host.lastAutosaveAt = meta.at;
-    for (const fn of host.autosaveListeners) fn(meta);
-    return meta;
-  } catch (e) {
-    console.warn('Autosave failed', e);
-    return null;
+    return await inFlight;
+  } finally {
+    host.autosaveInFlight = null;
+    if (host.autosavePending) {
+      host.autosavePending = false;
+      scheduleAutosaveOnHost(host);
+    }
   }
 }
 
@@ -515,8 +556,14 @@ export function restoreSnapshotTextOnHost(host: AutosaveHost, text: string): Aut
 }
 
 export async function restoreAutosaveOnHost(host: AutosaveHost, id: string): Promise<AutosaveMeta | null> {
-  const text = await host.autosaves.get(id);
-  return text ? restoreSnapshotTextOnHost(host, text) : null;
+  const run = globalProgress.runTask(
+    { id: 'restore-autosave', label: 'Restoring recovery snapshot...', scope: 'global' },
+    async () => {
+      const text = await host.autosaves.get(id);
+      return text ? restoreSnapshotTextOnHost(host, text) : null;
+    },
+  );
+  return host.trackAsync(run, 'restore autosave');
 }
 
 export async function autosaveZipOnHost(

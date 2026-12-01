@@ -39,12 +39,14 @@ import {
   renameItemOnHost, renameProjectBlockIdOnHost, undoEntityOnHost, undoOnHost, updatePackConfigOnHost,
 } from './store/undo-history';
 import {
-  deleteRawFileOnHost, exportZipOnHost, findSoundBytesOnHost, getFileBytesOnHost,
-  getGeneratedFilesOnHost, getItemEmissionBytesOnHost, getItemSpriteBytesOnHost,
+  deleteRawFileOnHost, exportZipAsyncOnHost, exportZipOnHost, findSoundBytesOnHost,
+  getAvailableResourceSoundsOnHost, getFileBytesOnHost, getGeneratedFilesOnHost,
+  getInstallResourceBytesOnHost, getItemEmissionBytesOnHost, getItemSpriteBytesOnHost,
   getWorkspaceFileEntriesOnHost, hydrateInstallResourcesOnHost, linkInstallResourcesFolderOnHost,
-  loadMobAssetFilesOnHost, openFromFileListOnHost, openFromFileSourceOnHost,
-  openWithDirectoryPickerOnHost, playSoundKeyOnHost, removePackOverrideOnHost,
-  saveToDirectoryOnHost, setPackOverrideOnHost, setRawFileOnHost, setSoundFileOnHost,
+  listInstallResourcesOnHost, loadMobAssetFilesOnHost, loadOnlineResourcesPackOnHost,
+  openFromFileListOnHost, openFromFileSourceOnHost, openWithDirectoryPickerOnHost,
+  playSoundKeyOnHost, removePackOverrideOnHost, saveToDirectoryOnHost, setPackOverrideOnHost,
+  setRawFileOnHost, setSoundFileOnHost,
 } from './store/workspace-io';
 
 export {
@@ -75,6 +77,8 @@ export class StudioStore {
   entities: GameSetEntities = createEmptyGameSetEntities();
   /** Field descriptions, defaults and ranges; extended by the field-help file of the loaded GameSet. */
   fieldSchema: FieldSchemaRegistry = createFieldSchemaRegistry();
+  /** True once official `Resources/Editor/field-help.json` has been loaded into `fieldSchema` for the active session. */
+  fieldHelpLoadedFromInstall = false;
 
   /** @internal */
   _globalDirty = false;
@@ -171,7 +175,7 @@ export class StudioStore {
 
     if (kind === 'saved') {
       this.dirty = false;
-    } else if (kind !== 'block') {
+    } else if (kind !== 'block' && kind !== 'resources') {
       this._globalDirty = true;
       this.cachedAtlas = null;
     }
@@ -283,6 +287,27 @@ export class StudioStore {
       }, delayMs),
     );
     this.emitWork();
+  }
+
+  /** Cancels a scheduled background task by exact key or prefix (or all when omitted). */
+  cancelBackground(keyOrPrefix?: string): void {
+    let changed = false;
+    if (keyOrPrefix === undefined) {
+      for (const timer of this.bgTimers.values()) clearTimeout(timer);
+      if (this.bgTimers.size > 0) {
+        this.bgTimers.clear();
+        changed = true;
+      }
+    } else {
+      for (const [k, timer] of Array.from(this.bgTimers.entries())) {
+        if (k === keyOrPrefix || k.startsWith(keyOrPrefix)) {
+          clearTimeout(timer);
+          this.bgTimers.delete(k);
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.emitWork();
   }
 
   markDirty(filePath: string, notifyKind?: StudioChangeKind): void {
@@ -403,6 +428,12 @@ export class StudioStore {
   getAvailableItems(): { id: string; name: string; category?: string; sprite?: Uint8Array; iconUrl?: string }[] { return getAvailableItemsOnHost(this); }
   getAvailableProjectiles(): { id: string; name: string; color?: string }[] { return getAvailableProjectilesOnHost(this); }
   getAvailableSounds(): string[] { return Array.from(this.entities.soundFiles.keys()).sort(); }
+  getAvailableResourceSounds(): string[] { return getAvailableResourceSoundsOnHost(this); }
+  getInstallResourceBytes(path: string): Uint8Array | null { return getInstallResourceBytesOnHost(this, path); }
+  listInstallResources(prefix = ''): string[] { return listInstallResourcesOnHost(this, prefix); }
+  async loadOnlineResourcesPack(pack: 'default' | 'full' = 'full'): Promise<number> {
+    return loadOnlineResourcesPackOnHost(this, pack);
+  }
   getAvailableLootTables(): string[] { return Array.from(this.entities.lootTables.keys()).sort(); }
   getAvailableTutorials(): string[] { return Array.from(this.entities.tutorials.keys()).sort(); }
 
@@ -411,6 +442,10 @@ export class StudioStore {
   readonly autosaves = new AutosaveStorage();
   /** @internal */
   autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** @internal */
+  autosaveInFlight: Promise<AutosaveMeta | null> | null = null;
+  /** @internal */
+  autosavePending = false;
   /** Epoch ms of the last written snapshot (0 = none this session). */
   lastAutosaveAt = 0;
   /** @internal */
@@ -442,4 +477,5 @@ export class StudioStore {
   async openWithDirectoryPicker(): Promise<string> { return openWithDirectoryPickerOnHost(this); }
   async saveToDirectory(): Promise<string> { return saveToDirectoryOnHost(this); }
   exportZip(): string { return exportZipOnHost(this); }
+  async exportZipAsync(opts?: { download?: boolean }): Promise<Uint8Array> { return exportZipAsyncOnHost(this, opts); }
 }

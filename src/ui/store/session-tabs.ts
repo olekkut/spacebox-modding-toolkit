@@ -32,6 +32,7 @@ export interface SessionStoreHost extends HistoryStoreHost {
   activeWorkspaceTab: WorkspaceTabId;
   activeSection: string;
   fieldSchema: FieldSchemaRegistry;
+  fieldHelpLoadedFromInstall: boolean;
   _globalDirty: boolean;
   dirty: boolean;
   generatedFilesCache: Record<string, Uint8Array> | null;
@@ -175,6 +176,7 @@ export function createBlankSessionTab(host: SessionStoreHost, id: string): Studi
     workspace: host.workspace,
     entities: host.entities,
     fieldSchema: host.fieldSchema,
+    fieldHelpLoadedFromInstall: host.fieldHelpLoadedFromInstall,
     dirHandle: null,
     globalDirty: false,
     dirtyFiles: new Set(),
@@ -199,6 +201,7 @@ export function captureSessionTab(host: SessionStoreHost, t: StudioSessionTab): 
   t.workspace = host.workspace;
   t.entities = host.entities;
   t.fieldSchema = host.fieldSchema;
+  t.fieldHelpLoadedFromInstall = host.fieldHelpLoadedFromInstall;
   t.dirHandle = host.dirHandle;
   t.globalDirty = host._globalDirty;
   t.dirtyFiles = host.dirtyFiles;
@@ -223,6 +226,7 @@ export function loadSessionTab(host: SessionStoreHost, t: StudioSessionTab): voi
   host.activeLayer = t.activeLayer;
   host.entities = t.entities;
   host.fieldSchema = t.fieldSchema;
+  host.fieldHelpLoadedFromInstall = Boolean(t.fieldHelpLoadedFromInstall);
   host.dirHandle = t.dirHandle;
   host._globalDirty = t.globalDirty;
   host.dirtyFiles = t.dirtyFiles;
@@ -497,6 +501,7 @@ export function replaceWorkspaceNowOnHost(
     host.versionNotice = detected.detected ? null : detected.reason;
   }
   host.fieldSchema = createFieldSchemaRegistry(ws.fieldHelp);
+  host.fieldHelpLoadedFromInstall = Boolean(ws.fieldHelp && Object.keys(ws.fieldHelp).length > 0);
   const entities = createEmptyGameSetEntities();
   if (ws.player !== undefined) entities.player = ws.player;
   if (ws.gameModes) entities.gameModes = ws.gameModes;
@@ -537,6 +542,18 @@ export function replaceWorkspaceNowOnHost(
   }
   if (ws.blockTextures) entities.blockTextures = new Map(ws.blockTextures);
   if (ws.emissionTextures) entities.emissionTextures = new Map(ws.emissionTextures);
+  if (ws.installResources) {
+    entities.installResources =
+      ws.installResources instanceof Map
+        ? new Map(ws.installResources)
+        : new Map(Object.entries(ws.installResources));
+  }
+  for (const [k, v] of entities.mobAssets) {
+    if (/^Resources\//i.test(k) && v.byteLength > 0 && !entities.installResources.has(k)) {
+      entities.installResources.set(k, v);
+    }
+  }
+  ws.installResources = entities.installResources;
   if (ws.rawFiles || ws.extraFiles) {
     const rf = ws.rawFiles ?? ws.extraFiles;
     entities.rawFiles = rf instanceof Map ? new Map(rf) : new Map(Object.entries(rf!));

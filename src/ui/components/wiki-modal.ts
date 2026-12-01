@@ -1,6 +1,7 @@
 // Compact MediaWiki export modal & bulk Wiki Pack (.zip) exporter for Blocks, Items, and Mobs.
 
 import { zipSync } from 'fflate';
+import { globalProgress } from '../../core/async-progress';
 import {
   TEMPLATE_BLOCK_INFOBOX_XML,
   TEMPLATE_ITEM_INFOBOX_XML,
@@ -9,6 +10,7 @@ import {
   generateBlockWiki,
   generateItemWiki,
   generateMobWiki,
+  sanitizeExternalHttpUrl,
   upscalePixelPngNearest,
   wikiPageUrl,
   type WikiEntityContext,
@@ -22,22 +24,10 @@ import type { MobJSON } from '../../core/mobs';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { findTextureBytes } from '../preview/preview-utils';
+import { uiFrameYield } from './progress-bar';
 import { downloadBlob } from './render-preserve';
 
-/** Permits only absolute http: or https: URLs for external wiki links; rejects javascript:, data:, vbscript:, etc. */
-export function sanitizeExternalHttpUrl(rawUrl: string): string | null {
-  const trimmed = String(rawUrl ?? '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.href;
-    }
-  } catch {
-    /* invalid URL */
-  }
-  return null;
-}
+export { sanitizeExternalHttpUrl } from '../../core/wiki-export';
 
 function dataUrlToBytes(dataUrl: string): Uint8Array | null {
   const idx = dataUrl.indexOf(',');
@@ -114,6 +104,108 @@ export function exportWikiPackZip(store: StudioStore, includeBlockRenders = true
   const slug = (ctx.modId || 'spacebox').replace(/[^a-z0-9_-]+/gi, '_').toLowerCase();
   downloadBlob(new Blob([zipBytes as BlobPart], { type: 'application/zip' }), `${slug}_wiki_pack.zip`);
   return `Exported All-in-One Wiki Pack (${ctx.blocks.length} blocks, ${ctx.items.size} items, ${ctx.mobs.size} mobs, ${imgCount} PNGs @ ${imageSize}px + Templates + XML)`;
+}
+
+export interface WikiPackExportOptions {
+  includeBlockRenders?: boolean;
+  download?: boolean;
+  onProgress?: (pct: number | null, step?: string) => void;
+}
+
+/** Async non-blocking MediaWiki Pack (.zip) exporter that yields frames between high-res renders and reports progress. */
+export async function exportWikiPackZipAsync(
+  store: StudioStore,
+  opts?: boolean | WikiPackExportOptions,
+): Promise<string> {
+  const includeBlockRenders =
+    typeof opts === 'boolean' ? opts : (opts?.includeBlockRenders ?? true);
+  const shouldDownload = typeof opts === 'object' && opts !== null ? opts.download !== false : true;
+  const onProgress = typeof opts === 'object' && opts !== null ? opts.onProgress : undefined;
+
+  const run = globalProgress.runTask(
+    {
+      id: 'export-wiki-pack',
+      label: 'Exporting MediaWiki Pack...',
+      scope: 'global',
+      targetId: 'mh-sec-blocks',
+      progress: 0,
+      cancellable: true,
+    },
+    async (reporter) => {
+      const report = (pct: number | null, step?: string) => {
+        reporter.update(pct, step);
+        onProgress?.(pct, step);
+      };
+
+      const wikiPrefs = loadWikiAddonPrefs();
+      const imageSize = wikiPrefs.imageSize;
+      const ctx = buildWikiContextFromStore(store, getActiveWikiPreset(wikiPrefs));
+      report(5, 'Generating wikitext & XML...');
+      await uiFrameYield();
+      const files = buildWikiExportFiles(ctx);
+
+      const blockTotal = includeBlockRenders ? ctx.blocks.length : 0;
+      const itemEntries = Array.from(ctx.items.entries());
+      const totalSteps = Math.max(1, blockTotal + itemEntries.length);
+      let doneSteps = 0;
+      let imgCount = 0;
+
+      if (includeBlockRenders && ctx.blocks.length > 0) {
+        blockThumbCache.setTextureBank(store.entities.blockTextures, store.entities.emissionTextures);
+        for (let i = 0; i < ctx.blocks.length; i++) {
+          if (reporter.isCancelled()) {
+            throw new Error('MediaWiki Pack export cancelled');
+          }
+          const p = ctx.blocks[i]!;
+          const page = generateBlockWiki(ctx, p);
+          try {
+            const dataUrl = blockThumbCache.renderHighResPng(p, imageSize);
+            const bytes = dataUrl ? dataUrlToBytes(dataUrl) : null;
+            if (bytes && bytes.length > 0) {
+              files[`images/blocks/${page.imageFilename}`] = bytes;
+              imgCount++;
+            }
+          } catch {
+            /* ignore WebGL fallback failures */
+          }
+          doneSteps++;
+          const pct = Math.min(90, 8 + Math.round((doneSteps / totalSteps) * 80));
+          report(pct, `Rendering block ${i + 1}/${ctx.blocks.length}...`);
+          await uiFrameYield();
+        }
+      }
+
+      for (let i = 0; i < itemEntries.length; i++) {
+        if (reporter.isCancelled()) {
+          throw new Error('MediaWiki Pack export cancelled');
+        }
+        const [id, item] = itemEntries[i]!;
+        const page = generateItemWiki(ctx, id, item);
+        const rawBytes = findItemSpriteBytes(store, id, item);
+        if (rawBytes && rawBytes.length > 0) {
+          files[`images/items/${page.imageFilename}`] = upscalePixelPngNearest(rawBytes, imageSize);
+          imgCount++;
+        }
+        doneSteps++;
+        if ((i + 1) % 8 === 0 || i + 1 === itemEntries.length) {
+          const pct = Math.min(92, 8 + Math.round((doneSteps / totalSteps) * 82));
+          report(pct, `Upscaling item ${i + 1}/${itemEntries.length}...`);
+          await uiFrameYield();
+        }
+      }
+
+      report(95, 'Compressing archive...');
+      await uiFrameYield();
+      const zipBytes = zipSync(files, { level: 6 });
+      if (shouldDownload) {
+        const slug = (ctx.modId || 'spacebox').replace(/[^a-z0-9_-]+/gi, '_').toLowerCase();
+        downloadBlob(new Blob([zipBytes as BlobPart], { type: 'application/zip' }), `${slug}_wiki_pack.zip`);
+      }
+      report(100, 'Complete');
+      return `Exported All-in-One Wiki Pack (${ctx.blocks.length} blocks, ${ctx.items.size} items, ${ctx.mobs.size} mobs, ${imgCount} PNGs @ ${imageSize}px + Templates + XML)`;
+    },
+  );
+  return store.trackAsync(run, 'export wiki pack');
 }
 
 interface WikiModalOptions {
