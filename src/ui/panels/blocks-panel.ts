@@ -116,13 +116,25 @@ export class BlocksPanel {
   private mounted = false;
   private isRendering = false;
 
-  private computeWikiSig(): string {
+  private computePluginSig(): string {
+    const rawExtends = this.store.workspace.config?.Extends;
+    const evalCtx = {
+      extendsMod: typeof rawExtends === 'string' ? rawExtends : this.store.workspace.extendsMod ?? '',
+      activeWorkspace: this.store.activeWorkspaceTab,
+      activeSection: 'blocks',
+      targetVersion: this.store.targetVersion,
+    };
     const wikiPrefs = loadWikiAddonPrefs();
     const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
     const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
     const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
-    return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}`;
+    const project = this.getCurrentProject();
+    const actSig = globalPluginRegistry
+      .getEntityActions('block', evalCtx, { blockId: project.meta.blockId, project })
+      .map((a) => `${a.pluginId}:${a.id}:${a.buttonId ?? ''}:${a.label}`)
+      .join(',');
+    return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}|${actSig}`;
   }
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
@@ -132,7 +144,7 @@ export class BlocksPanel {
     this.ensureInitialData();
     this.selectedIndex = Math.max(0, this.store.activeBlockIndex || 0);
     ensureBuiltinPluginsRegistered();
-    this.lastWikiSig = this.computeWikiSig();
+    this.lastWikiSig = this.computePluginSig();
     this.unsub = this.store.subscribe((kind) => {
       if (kind === 'block' || kind === 'meta' || kind === 'workspace' || kind === 'paint' || kind === 'resources') {
         this.storeRev++;
@@ -150,7 +162,7 @@ export class BlocksPanel {
       }
     });
     this.unsubWiki = globalPluginRegistry.subscribe(() => {
-      const nextSig = this.computeWikiSig();
+      const nextSig = this.computePluginSig();
       if (nextSig === this.lastWikiSig) return;
       this.lastWikiSig = nextSig;
       this.storeRev++;
@@ -312,10 +324,6 @@ export class BlocksPanel {
   private computeDomKey(): string {
     const projects = this.store.workspace.projects;
     const project = this.getCurrentProject();
-    const wikiPrefs = loadWikiAddonPrefs();
-    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
-    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
-    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     return [
       this.storeRev,
       projects.length,
@@ -328,8 +336,7 @@ export class BlocksPanel {
       this.isPreviewInactive ? 1 : 0,
       this.isWireframe ? 1 : 0,
       this.isAutoRotate ? 1 : 0,
-      wikiActive ? 1 : 0,
-      showWikiLinks ? 1 : 0,
+      this.computePluginSig(),
     ].join('|');
   }
 
@@ -459,6 +466,7 @@ export class BlocksPanel {
     const filteredProjects = this.getFilteredProjectsCached(projects);
 
     syncRegistryWithStore(this.store);
+    this.lastWikiSig = this.computePluginSig();
     const wikiPrefs = loadWikiAddonPrefs();
     const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
     const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
