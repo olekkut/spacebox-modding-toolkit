@@ -148,6 +148,36 @@ describe('OverviewPanel Component Unit Tests', () => {
     panel.destroy();
     expect(container.innerHTML).toBe('');
   });
+
+  it('6. Renders Migrate Mod to Spacebox 0.1.6 button on 0.1.5.1, hides on 0.1.6, and cleans up modal on destroy()', () => {
+    const panel = new OverviewPanel(container as unknown as HTMLElement, store, cb);
+    panel.render();
+
+    const migBtn = container.querySelector('#ov-migrate-016-btn');
+    const targetMigBtn = container.querySelector('#ov-target-migrate-btn');
+    expect(migBtn).not.toBeNull();
+    expect(targetMigBtn).not.toBeNull();
+    expect(migBtn?.textContent).toContain('Migrate Mod to Spacebox 0.1.6');
+
+    migBtn?.click();
+    expect(document.querySelector('#app-migration-modal')).not.toBeNull();
+
+    document.querySelector<HTMLElement>('#mig-cancel-btn')?.click();
+    expect(document.querySelector('#app-migration-modal')).toBeNull();
+
+    store.setTargetVersion('0.1.6');
+    panel.render();
+    expect(container.querySelector('#ov-migrate-016-btn')).toBeNull();
+    expect(container.querySelector('#ov-target-migrate-btn')).toBeNull();
+
+    store.setTargetVersion('0.1.5.1');
+    panel.render();
+    container.querySelector('#ov-target-migrate-btn')?.click();
+    expect(document.querySelector('#app-migration-modal')).not.toBeNull();
+
+    panel.destroy();
+    expect(document.querySelector('#app-migration-modal')).toBeNull();
+  });
 });
 
 describe('OverviewPanel config handling', () => {

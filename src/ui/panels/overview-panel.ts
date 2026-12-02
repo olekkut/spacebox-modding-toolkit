@@ -15,10 +15,16 @@ import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { iconSvg } from '../components/icons';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
-import { canMigrate, previewMigration } from '../../schema/migrator';
+import { canMigrate } from '../../schema/migrator';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
+import {
+  computeStoreMigrationPreview,
+  openMigrationModal,
+  type MigratableStore,
+  type MigrationModalHandle,
+} from '../components/migration-modal';
 
 export class OverviewPanel {
   private container: HTMLElement;
@@ -28,6 +34,7 @@ export class OverviewPanel {
   private unsubWiki: (() => void) | null = null;
   private dynamicParamsEditor: DynamicParamsEditor | null = null;
   private rawJsonModal: RawJsonEditorComponent | null = null;
+  private migrationModal: MigrationModalHandle | null = null;
   private iconObjectUrl: string | null = null;
   private lastIconBytes: Uint8Array | null = null;
   private lastIconSig = '';
@@ -118,7 +125,7 @@ export class OverviewPanel {
     const validation = this.store.validateActiveWorkspace();
     const totalIssues = validation.counts.error + validation.counts.warning + validation.counts.deprecated;
     const migPreview = this.store.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
-      ? previewMigration(this.store.getValidationInput(), '0.1.5.1', '0.1.6')
+      ? computeStoreMigrationPreview(this.store as MigratableStore, '0.1.6')
       : null;
 
     const iconSrc = this.resolveIconObjectUrl(ws.iconPng ?? null);
@@ -204,8 +211,19 @@ export class OverviewPanel {
                   (totalIssues > 6 ? `<div style="color:var(--dim);">+${totalIssues - 6} more (open Validate &amp; Inspect -> Schema Rules)</div>` : '')
             }
             ${
-              migPreview && migPreview.changes.length > 0
-                ? `<div style="margin-top:4px;color:var(--dim);font-size:10.5px;">0.1.6 preview: ${migPreview.changes.length} planned update(s) when upgrading.</div>`
+              migPreview
+                ? `<div id="ov-mig-callout" style="margin-top:5px;padding:6px 7px;background:var(--panel2);border:1px solid var(--line2);border-radius:4px;display:flex;flex-direction:column;gap:5px;">
+                    <div style="color:var(--dim);font-size:10.5px;">
+                      ${
+                        migPreview.changes.length > 0
+                          ? `0.1.6 preview: <strong style="color:var(--text);">${migPreview.changes.length}</strong> planned update${migPreview.changes.length === 1 ? '' : 's'} when upgrading.`
+                          : 'Ready to upgrade workspace schema profile to Spacebox 0.1.6.'
+                      }
+                    </div>
+                    <button type="button" id="ov-migrate-016-btn" class="primary" data-migrate-target="0.1.6" style="width:100%;justify-content:center;padding:4px 8px;font-size:11px;">
+                      ${iconSvg('refresh', 11)} <span>Migrate Mod to Spacebox 0.1.6</span>
+                    </button>
+                  </div>`
                 : ''
             }
           </div>
@@ -293,9 +311,16 @@ export class OverviewPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Target Spacebox</span>
               <div class="dcc-prop-val" style="display:flex;align-items:center;gap:6px;">
-                <select id="ov-target-version" value="${this.store.targetVersion}">
+                <select id="ov-target-version" value="${this.store.targetVersion}" style="flex:1;min-width:130px;width:auto;">
                   ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === this.store.targetVersion ? 'selected' : ''}>${p.label}</option>`).join('')}
                 </select>
+                ${
+                  migPreview
+                    ? `<button type="button" id="ov-target-migrate-btn" class="dcc-icon-btn" data-migrate-target="0.1.6" title="Preview 0.1.5.1 to 0.1.6 schema diff and migrate with Undo" style="flex:none;padding:2px 8px;font-size:11px;white-space:nowrap;">
+                        ${iconSvg('compare', 11)} <span>Preview 0.1.6 Diff...</span>
+                      </button>`
+                    : ''
+                }
                 ${
                   this.store.versionNotice
                     ? `<span id="ov-version-notice" title="${escapeHtml(this.store.versionNotice)}" style="font-size:10px;color:var(--warn);">auto-fallback</span>`
@@ -420,6 +445,15 @@ export class OverviewPanel {
           this.store.onSwitchRemoteDefaultVersion(nextVer);
         }
       }
+    });
+
+    const migrateBtn = this.container.querySelector('#ov-migrate-016-btn') as HTMLButtonElement | null;
+    migrateBtn?.addEventListener('click', () => {
+      this.openMigrationDialog();
+    });
+    const targetMigrateBtn = this.container.querySelector('#ov-target-migrate-btn') as HTMLButtonElement | null;
+    targetMigrateBtn?.addEventListener('click', () => {
+      this.openMigrationDialog();
     });
 
     const runExporterById = (exporterId: string) => {
@@ -564,6 +598,22 @@ export class OverviewPanel {
     this.lastIconSig = '';
   }
 
+  private openMigrationDialog(): void {
+    if (this.migrationModal) {
+      this.migrationModal.destroy();
+      this.migrationModal = null;
+    }
+    this.migrationModal = openMigrationModal(this.store as MigratableStore, {
+      toVersion: '0.1.6',
+      onStatus: (msg) => this.callbacks?.onStatus(msg),
+      onApplied: () => this.render(),
+      onUndone: () => this.render(),
+      onClose: () => {
+        this.migrationModal = null;
+      },
+    });
+  }
+
   unmount(): void {
     this.mounted = false;
     if (this.unsub) {
@@ -581,6 +631,10 @@ export class OverviewPanel {
     if (this.rawJsonModal) {
       this.rawJsonModal.destroy();
       this.rawJsonModal = null;
+    }
+    if (this.migrationModal) {
+      this.migrationModal.destroy();
+      this.migrationModal = null;
     }
     this.cleanupIconUrl();
     this.container.innerHTML = '';
