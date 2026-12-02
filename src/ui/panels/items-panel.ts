@@ -85,6 +85,29 @@ export class ItemsPanel {
     this.cb = cb;
   }
 
+  private computePluginSig(): string {
+    const rawExtends = this.store.workspace.config?.Extends;
+    const evalCtx = {
+      extendsMod: typeof rawExtends === 'string' ? rawExtends : this.store.workspace.extendsMod ?? '',
+      activeWorkspace: this.store.activeWorkspaceTab,
+      activeSection: 'items',
+      targetVersion: this.store.targetVersion,
+    };
+    const wikiPrefs = loadWikiAddonPrefs();
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
+    const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+    const selectedItem = this.selectedId ? this.store.entities.items.get(this.selectedId) : null;
+    const entityPayload =
+      selectedItem && this.selectedId ? { itemId: this.selectedId, item: selectedItem } : undefined;
+    const actSig = globalPluginRegistry
+      .getEntityActions('item', evalCtx, entityPayload)
+      .map((a) => `${a.pluginId}:${a.id}:${a.buttonId ?? ''}:${a.label}`)
+      .join(',');
+    return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}|${actSig}`;
+  }
+
   mount(container?: HTMLElement): void {
     if (container) {
       this.container = container;
@@ -94,15 +117,7 @@ export class ItemsPanel {
 
     if (!this.mounted) {
       ensureBuiltinPluginsRegistered();
-      const computeWikiSig = () => {
-        const wikiPrefs = loadWikiAddonPrefs();
-        const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
-        const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
-        const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
-        const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
-        return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}`;
-      };
-      let lastWikiSig = computeWikiSig();
+      let lastPluginSig = this.computePluginSig();
 
       this.unsub = this.store.subscribe((kind, detail) => {
         if (kind === 'item' || kind === 'workspace' || kind === 'paint' || kind === 'resources') {
@@ -120,12 +135,13 @@ export class ItemsPanel {
             return;
           }
           this.render();
+          lastPluginSig = this.computePluginSig();
         }
       });
       this.unsubWiki = globalPluginRegistry.subscribe(() => {
-        const nextSig = computeWikiSig();
-        if (nextSig === lastWikiSig) return;
-        lastWikiSig = nextSig;
+        const nextSig = this.computePluginSig();
+        if (nextSig === lastPluginSig) return;
+        lastPluginSig = nextSig;
         this.storeRev++;
         if (!this.mounted || this.isRendering) return;
         if (this.container.dataset?.hubHidden === '1') {
@@ -147,10 +163,6 @@ export class ItemsPanel {
     const order = this.store.entities.itemOrder;
     const items = this.store.entities.items;
     const cur = this.selectedId ? items.get(this.selectedId) : null;
-    const wikiPrefs = loadWikiAddonPrefs();
-    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
-    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
-    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     return [
       this.storeRev,
       items.size,
@@ -162,8 +174,7 @@ export class ItemsPanel {
       cur?.Type ?? '',
       this.filterText,
       this.filterType,
-      wikiActive ? 1 : 0,
-      showWikiLinks ? 1 : 0,
+      this.computePluginSig(),
     ].join('|');
   }
 
