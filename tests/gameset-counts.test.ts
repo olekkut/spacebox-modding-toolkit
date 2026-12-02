@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { importWorkspaceFromFiles } from '../src/core/studio-workspace';
 import { computeOverviewCounts, computeWorkspaceCounts } from '../src/core/gameset-counts';
@@ -19,9 +19,6 @@ function readTree(root: string): Record<string, Uint8Array> {
 }
 
 const png1 = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
-const gameSet016 = process.env.SPACEBOX_GAMESET_016 && existsSync(process.env.SPACEBOX_GAMESET_016)
-  ? process.env.SPACEBOX_GAMESET_016
-  : undefined;
 
 describe('overview counts', () => {
   it('returns exact workspace entity counts consistently whether extending Empty or Default', () => {
@@ -126,8 +123,8 @@ describe('overview counts', () => {
     });
   });
 
-  it.skipIf(!gameSet016)('matches exact workspace entity counts for the 0.1.6 Default GameSet', () => {
-    const ws = importWorkspaceFromFiles(readTree(gameSet016!));
+  it.skipIf(!local.gameSet016)('matches exact workspace entity counts for the 0.1.6 Default GameSet', () => {
+    const ws = importWorkspaceFromFiles(readTree(local.gameSet016!));
     expect(computeWorkspaceCounts(ws)).toEqual({
       blocks: 207,
       items: 173,
