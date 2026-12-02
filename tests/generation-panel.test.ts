@@ -232,4 +232,18 @@ describe('GenerationPanel Component Unit Tests', () => {
     expect(() => panel.destroy()).not.toThrow();
     expect(container.children.length).toBe(0);
   });
+
+  it('7. Structures subtab: switches via #gen-tab-structures, creates piece & pool, and cleans up on destroy()', () => {
+    const panel = new GenerationPanel(container as unknown as HTMLElement, store, cb);
+    panel.mount();
+
+    container.querySelector<MockElement>('#gen-tab-structures')?.click();
+    expect(container.querySelector('#gen-structures-root')).not.toBeNull();
+
+    container.querySelector<MockElement>('#gen-str-new-piece')?.click();
+    expect(container.querySelectorAll('.gen-str-row').length).toBe(1);
+    expect(container.querySelector('#gen-str-valid-badge')?.textContent).toContain('Valid RLE');
+
+    panel.destroy();
+  });
 });

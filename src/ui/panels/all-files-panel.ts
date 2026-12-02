@@ -58,6 +58,26 @@ function isResourcePath(p: string): boolean {
   return /^Resources(\/|$)/i.test(norm);
 }
 
+type M3AllFilesStore = StudioStore & {
+  setStructure?: (relPath: string, data: Record<string, unknown>) => void;
+  deleteStructure?: (relPath: string) => void;
+  setShipPhysics?: (data: Record<string, unknown> | null) => void;
+  setPreset?: (id: string, data: Record<string, unknown>) => void;
+  setLanguageFile?: (relPath: string, data: Record<string, unknown>) => void;
+  entities: StudioStore['entities'] & {
+    structures?: Map<string, Record<string, unknown>>;
+    shipPhysics?: Record<string, unknown> | null;
+    presets?: Map<string, Record<string, unknown>>;
+    languages?: Map<string, Record<string, unknown>>;
+  };
+  workspace: StudioStore['workspace'] & {
+    structures?: Map<string, Record<string, unknown>>;
+    shipPhysics?: Record<string, unknown> | null;
+    presets?: Map<string, Record<string, unknown>>;
+    languages?: Map<string, Record<string, unknown>>;
+  };
+};
+
 export class AllFilesPanel {
   private container: HTMLElement;
   private store: StudioStore;
@@ -164,6 +184,10 @@ export class AllFilesPanel {
       ent.categories ? 1 : 0,
       ent.disassemblyConfig ? 1 : 0,
       ent.disassemblyItems.size,
+      (this.store as M3AllFilesStore).entities.structures?.size ?? (this.store as M3AllFilesStore).workspace.structures?.size ?? 0,
+      (this.store as M3AllFilesStore).entities.shipPhysics || (this.store as M3AllFilesStore).workspace.shipPhysics ? 1 : 0,
+      (this.store as M3AllFilesStore).entities.presets?.size ?? (this.store as M3AllFilesStore).workspace.presets?.size ?? 0,
+      (this.store as M3AllFilesStore).entities.languages?.size ?? (this.store as M3AllFilesStore).workspace.languages?.size ?? 0,
     ].join('|');
   }
 
@@ -260,6 +284,39 @@ export class AllFilesPanel {
     for (const [id] of ent.biomes) addSafe(`Generation/Biomes/${id}.json`);
     if (ent.generatorSettings) addSafe('Generation/generator.json');
 
+    const m3 = this.store as M3AllFilesStore;
+    const shipPhys = m3.entities.shipPhysics ?? m3.workspace.shipPhysics;
+    if (shipPhys) addSafe('ships.json');
+
+    const structs = m3.entities.structures ?? m3.workspace.structures;
+    if (structs) {
+      for (const [rel] of structs) {
+        const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Structures\//i, '');
+        if (cleanRel) addSafe(`Structures/${cleanRel}`);
+      }
+    }
+
+    const presets = m3.entities.presets ?? m3.workspace.presets;
+    if (presets) {
+      for (const [id, rec] of presets) {
+        addSafe(`Presets/${id}/${id}.json`);
+        if (rec && typeof rec.Icon === 'string' && rec.Icon.trim()) {
+          const iconPath = `Presets/${id}/${rec.Icon.trim()}`;
+          if (ent.rawFiles.has(iconPath) || this.store.getFileBytes(iconPath)) {
+            addSafe(iconPath);
+          }
+        }
+      }
+    }
+
+    const langs = m3.entities.languages ?? m3.workspace.languages;
+    if (langs) {
+      for (const [rel] of langs) {
+        const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Languages\//i, '');
+        if (cleanRel) addSafe(`Languages/${cleanRel}`);
+      }
+    }
+
     for (const snd of ent.soundFiles.keys()) addSafe(snd);
 
     const sorted = Array.from(paths).sort();
@@ -326,6 +383,8 @@ export class AllFilesPanel {
     }
 
     if (/\.png$/i.test(norm)) {
+      const fromStore = this.store.getFileBytes(norm);
+      if (fromStore && fromStore.byteLength > 0) return fromStore;
       const stem = (norm.split('/').pop() ?? '').replace(/\.png$/i, '');
       const inEm = /(^|\/)Emissions\//i.test(norm);
       const texBytes =
@@ -495,6 +554,29 @@ export class AllFilesPanel {
             2,
           ),
         );
+      }
+      const m3 = this.store as M3AllFilesStore;
+      if (norm.toLowerCase() === 'ships.json') {
+        const sp = m3.entities.shipPhysics ?? m3.workspace.shipPhysics;
+        if (sp) return enc.encode(JSON.stringify(sp, null, 2));
+      }
+      const structMatch = /^Structures\/(.+\.json)$/i.exec(norm);
+      if (structMatch) {
+        const structs = m3.entities.structures ?? m3.workspace.structures;
+        const hit = structs?.get(structMatch[1]!);
+        if (hit) return enc.encode(JSON.stringify(hit, null, 2));
+      }
+      const presetMatch = /^Presets\/([^/]+)\/([^/]+)\.json$/i.exec(norm);
+      if (presetMatch) {
+        const presets = m3.entities.presets ?? m3.workspace.presets;
+        const hit = presets?.get(presetMatch[1]!);
+        if (hit) return enc.encode(JSON.stringify(hit, null, 2));
+      }
+      const langMatch = /^Languages\/(.+\.json)$/i.exec(norm);
+      if (langMatch) {
+        const langs = m3.entities.languages ?? m3.workspace.languages;
+        const hit = langs?.get(langMatch[1]!);
+        if (hit) return enc.encode(JSON.stringify(hit, null, 2));
       }
       return enc.encode(JSON.stringify({ path: norm, note: 'Virtual entity file' }, null, 2));
     }
@@ -1140,6 +1222,35 @@ export class AllFilesPanel {
 
       if (editorError) editorError.style.display = 'none';
       this.storeRev++;
+      const m3 = this.store as M3AllFilesStore;
+      if (fileType.extension === 'json') {
+        const parsedObj = parseLooseJson<Record<string, unknown>>(content);
+        if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+          if (selectedPath.toLowerCase() === 'ships.json' && typeof m3.setShipPhysics === 'function') {
+            m3.setShipPhysics(parsedObj);
+            this.callbacks?.onStatus(`Saved ${selectedPath}`);
+            return;
+          }
+          const structMatch = /^Structures\/(.+\.json)$/i.exec(selectedPath);
+          if (structMatch && typeof m3.setStructure === 'function') {
+            m3.setStructure(structMatch[1]!, parsedObj);
+            this.callbacks?.onStatus(`Saved ${selectedPath}`);
+            return;
+          }
+          const presetMatch = /^Presets\/([^/]+)\/([^/]+)\.json$/i.exec(selectedPath);
+          if (presetMatch && typeof m3.setPreset === 'function') {
+            m3.setPreset(presetMatch[1]!, parsedObj);
+            this.callbacks?.onStatus(`Saved ${selectedPath}`);
+            return;
+          }
+          const langMatch = /^Languages\/(.+\.json)$/i.exec(selectedPath);
+          if (langMatch && typeof m3.setLanguageFile === 'function') {
+            m3.setLanguageFile(langMatch[1]!, parsedObj);
+            this.callbacks?.onStatus(`Saved ${selectedPath}`);
+            return;
+          }
+        }
+      }
       this.store.setRawFile(selectedPath, new TextEncoder().encode(content), { notifyKind: 'meta' });
       this.callbacks?.onStatus(`Saved ${selectedPath}`);
     });
@@ -1153,6 +1264,18 @@ export class AllFilesPanel {
       }
       this.selectedPath = 'config.json';
       this.storeRev++;
+      const m3 = this.store as M3AllFilesStore;
+      if (selectedPath.toLowerCase() === 'ships.json' && typeof m3.setShipPhysics === 'function') {
+        m3.setShipPhysics(null);
+        this.callbacks?.onStatus(`Deleted ${selectedPath}`);
+        return;
+      }
+      const structMatch = /^Structures\/(.+\.json)$/i.exec(selectedPath);
+      if (structMatch && typeof m3.deleteStructure === 'function') {
+        m3.deleteStructure(structMatch[1]!);
+        this.callbacks?.onStatus(`Deleted ${selectedPath}`);
+        return;
+      }
       if (!this.store.deleteRawFile(selectedPath, 'workspace')) {
         this.store.markDirty(selectedPath, 'workspace');
       }

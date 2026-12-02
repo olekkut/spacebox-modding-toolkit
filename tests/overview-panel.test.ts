@@ -178,6 +178,29 @@ describe('OverviewPanel Component Unit Tests', () => {
     panel.destroy();
     expect(document.querySelector('#app-migration-modal')).toBeNull();
   });
+
+  it('7. Surfaces Spacebox 0.1.6 Start Presets and Localization Packs cleanly when present', () => {
+    const enc = new TextEncoder();
+    store.setRawFile(
+      'Presets/ship_start/ship_start.json',
+      enc.encode(JSON.stringify({ Id: 'ship_start', Name: 'Ship Start', GameMode: 'survival', Start: 'ship' })),
+      { markDirty: false },
+    );
+    store.setRawFile(
+      'Languages/es/mod.json',
+      enc.encode(JSON.stringify({ title: 'Conjunto Base' })),
+      { markDirty: false },
+    );
+    const panel = new OverviewPanel(container as unknown as HTMLElement, store, cb);
+    panel.render();
+
+    expect(container.querySelector('#ov-metric-presets')?.textContent).toBe('1');
+    expect(container.querySelector('#ov-metric-languages')?.textContent).toBe('1');
+    expect(container.querySelector('#ov-presets-section')?.textContent).toContain('Ship Start');
+    expect(container.querySelector('#ov-languages-section')?.textContent).toContain('mod.json');
+
+    panel.destroy();
+  });
 });
 
 describe('OverviewPanel config handling', () => {

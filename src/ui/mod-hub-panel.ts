@@ -17,9 +17,11 @@ import {
   type WorkspaceSummary,
 } from '../core/studio-workspace';
 import { escapeHtml } from '../core/syntax-highlight';
+import { resolveMobAsset } from '../core/mobs';
 import { StudioStore } from './studio-store';
-import { iconSvg } from './components/icons';
+import { iconSvg, ribbonIconSvg } from './components/icons';
 import { preserveRender } from './components/render-preserve';
+import { MobPreview } from './preview/mob-preview';
 import { releaseHiddenPreviews } from './preview/preview-utils';
 import { installRefDecorations } from './components/autocomplete';
 import { installFieldMenus } from './components/field-menu';
@@ -34,6 +36,7 @@ import { DisassemblyPanel } from './panels/disassembly-panel';
 import { LootPanel } from './panels/loot-panel';
 import { TutorialsPanel } from './panels/tutorials-panel';
 import { GenerationPanel } from './panels/generation-panel';
+import { ShipsConfigPanel } from './panels/ships-config-panel';
 import { SoundsPanel } from './panels/sounds-panel';
 import { OverviewPanel } from './panels/overview-panel';
 import { BlocksPanel } from './panels/blocks-panel';
@@ -71,6 +74,7 @@ export class ModPackHubPanel {
   // Milestone 4 panels
   private overviewPanel: OverviewPanel | null = null;
   private blocksPanel: BlocksPanel | null = null;
+  private shipsConfigPanel: ShipsConfigPanel | null = null;
   private generationPanel: GenerationPanel | null = null;
   private soundsPanel: SoundsPanel | null = null;
   private atlasesPanel: AtlasesPanel | null = null;
@@ -100,6 +104,12 @@ export class ModPackHubPanel {
 
   mount(section?: ModHubSection): void {
     if (!this.mounted) {
+      MobPreview.setDefaultAssetResolver(
+        (path) =>
+          resolveMobAsset(this.store.entities.mobAssets, path) ??
+          this.store.getInstallResourceBytes(path) ??
+          this.store.getFileBytes(path),
+      );
       this.renderShell();
       this.bindEvents();
       this.unsub = this.store.subscribe((kind) => {
@@ -194,6 +204,7 @@ export class ModPackHubPanel {
           <button type="button" data-sec="disassembly"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('disassembly', 14)}Disassembly</span><small id="mh-nav-disassembly">-</small></button>
           <button type="button" data-sec="loot"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('loot', 14)}Loot</span><small id="mh-nav-loot">-</small></button>
           <button type="button" data-sec="mobs"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('mob', 14)}Mobs</span><small id="mh-nav-mobs">0</small></button>
+          <button type="button" data-sec="ships"><span style="display:inline-flex;align-items:center;gap:6px;">${ribbonIconSvg('ship', 14)}Ships</span><small id="mh-nav-ships">-</small></button>
           <button type="button" data-sec="generation"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('generation', 14)}Generation</span><small id="mh-nav-generation">-</small></button>
           <button type="button" data-sec="tutorials"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('tutorial', 14)}Tutorials</span><small id="mh-nav-tutorials">-</small></button>
           <button type="button" data-sec="sounds"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('sound', 14)}Sounds</span><small id="mh-nav-sounds">-</small></button>
@@ -219,6 +230,9 @@ export class ModPackHubPanel {
 
         <!-- Section: Mobs -->
         <section class="mh-stage" id="mh-sec-mobs" style="display:none"></section>
+
+        <!-- Section: Ships (ships.json) -->
+        <section class="mh-stage" id="mh-sec-ships" style="display:none"></section>
 
         <!-- Section: Recipes -->
         <section class="mh-stage" id="mh-sec-recipes" style="display:none"></section>
@@ -269,6 +283,7 @@ export class ModPackHubPanel {
       'items',
       'projectiles',
       'mobs',
+      'ships',
       'recipes',
       'disassembly',
       'loot',
@@ -294,6 +309,7 @@ export class ModPackHubPanel {
       'mh-nav-items',
       'mh-nav-projectiles',
       'mh-nav-mobs',
+      'mh-nav-ships',
       'mh-nav-recipes',
       'mh-nav-disassembly',
       'mh-nav-loot',
@@ -506,12 +522,34 @@ export class ModPackHubPanel {
     setBadge('mh-nav-player', spawnCount > 0 ? `${spawnCount} items` : 'stats');
     setBadge('mh-nav-items', String(this.store.entities.items.size));
     setBadge('mh-nav-projectiles', String(this.store.entities.projectiles.size));
+    const extEntities = this.store.entities as StudioStore['entities'] & {
+      structures?: Map<string, Record<string, unknown>>;
+      shipPhysics?: Record<string, unknown> | null;
+    };
+    const extWorkspace = this.store.workspace as StudioStore['workspace'] & {
+      structures?: Map<string, Record<string, unknown>>;
+      shipPhysics?: Record<string, unknown> | null;
+    };
+    const structCount =
+      extEntities.structures?.size ??
+      extWorkspace.structures?.size ??
+      Array.from(this.store.entities.rawFiles.keys()).filter((k) => /^Structures\/.+\.json$/i.test(k)).length;
+    const hasShipsJson = Boolean(
+      extEntities.shipPhysics ||
+        extWorkspace.shipPhysics ||
+        this.store.entities.rawFiles.has('ships.json') ||
+        (this.store.workspace.extraFiles instanceof Map
+          ? this.store.workspace.extraFiles.has('ships.json')
+          : this.store.workspace.extraFiles?.['ships.json']),
+    );
+
     setBadge('mh-nav-mobs', String(this.store.entities.mobs.size));
+    setBadge('mh-nav-ships', hasShipsJson ? 'ships.json' : '-');
     setBadge('mh-nav-recipes', String(this.store.entities.blueprints.size + this.store.entities.machineRecipes.size));
     setBadge('mh-nav-disassembly', String(this.store.entities.disassemblyItems.size));
     setBadge('mh-nav-loot', String(this.store.entities.lootTables.size));
     setBadge('mh-nav-tutorials', String(this.store.entities.tutorials.size));
-    setBadge('mh-nav-generation', String(this.store.entities.asteroids.size + this.store.entities.biomes.size));
+    setBadge('mh-nav-generation', String(this.store.entities.asteroids.size + this.store.entities.biomes.size + structCount));
     setBadge('mh-nav-sounds', String(this.store.entities.soundFiles.size));
     setBadge('mh-nav-pack', String(this.store.entities.packOverrides?.size ?? 0));
   }
@@ -578,6 +616,15 @@ export class ModPackHubPanel {
         this.mobsPanel.mount();
       } else {
         this.mobsPanel.render();
+      }
+    } else if (this.section === 'ships') {
+      if (!this.shipsConfigPanel) {
+        const wrap = this.q<HTMLElement>('#mh-sec-ships');
+        this.shipsConfigPanel = new ShipsConfigPanel(wrap, this.store, this.cb);
+        preserveRender(this.shipsConfigPanel as never, wrap);
+        this.shipsConfigPanel.mount();
+      } else {
+        this.shipsConfigPanel.render();
       }
     } else if (this.section === 'recipes') {
       if (!this.recipesPanel) {
@@ -799,10 +846,12 @@ export class ModPackHubPanel {
     }
     this.lastIconBytes = null;
     this.lastIconSig = 0;
+    MobPreview.setDefaultAssetResolver(null);
     this.playerPanel?.destroy();
     this.itemsPanel?.destroy();
     this.projectilesPanel?.destroy();
     this.mobsPanel?.destroy();
+    this.shipsConfigPanel?.destroy();
     this.recipesPanel?.destroy();
     this.disassemblyPanel?.destroy();
     this.lootPanel?.destroy();

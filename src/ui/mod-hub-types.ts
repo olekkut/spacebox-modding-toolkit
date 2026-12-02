@@ -10,6 +10,7 @@ export type ModHubSection =
   | 'disassembly'
   | 'loot'
   | 'mobs'
+  | 'ships'
   | 'generation'
   | 'tutorials'
   | 'sounds'

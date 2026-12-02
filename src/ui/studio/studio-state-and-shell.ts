@@ -10,6 +10,7 @@ import {
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
 } from '../../core/model-studio';
 import { BLOCK_FIELD_HELP } from '../../core/spacebox-help';
+import { getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
 import {
   SPACEBOX_FACE_LABEL, SPACEBOX_FACE_SHORT, UV_FACES, type CylinderSurface, type UvHandle,
 } from '../../core/uv-edit';
@@ -312,8 +313,45 @@ export function refreshActiveBlockThumb(ctx: StudioContext): void {
   if (img) img.src = thumbSrcFor(ctx, proj);
 }
 
+export function effectiveStudioBlockType(
+  meta: StudioProject['meta'],
+  targetVersion: SpaceboxVersionId,
+): string {
+  const raw = meta.rawType?.trim();
+  if (raw && raw !== 'block') return raw;
+  if (raw === 'block' && targetVersion === '0.1.6') return 'block';
+  if (String(meta.type) === 'cube' && targetVersion === '0.1.6' && raw === 'block') return 'block';
+  return String(meta.type || 'cube');
+}
+
+export function getStudioAvailableBlockTypes(ctx: StudioContext): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (t: string): void => {
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      out.push(t);
+    }
+  };
+  const targetVer = ctx.store.targetVersion;
+  const activeProj = ctx.store.workspace.projects[ctx.store.activeBlockIndex] ?? ctx.store.workspace.projects[0];
+  const curType = activeProj ? effectiveStudioBlockType(activeProj.meta, targetVer) : 'cube';
+
+  if (targetVer === '0.1.5.1' || curType === 'cube') {
+    push('cube');
+  }
+  for (const t of getVersionProfile(targetVer).blockTypes) {
+    if (targetVer === '0.1.5.1' && t === 'block' && curType !== 'block') continue;
+    push(t);
+  }
+  if (curType) push(curType);
+  return out;
+}
+
 export function renderStudioShell(ctx: StudioContext): void {
-  const typeOpts = STUDIO_BLOCK_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('');
+  const typeOpts = getStudioAvailableBlockTypes(ctx)
+    .map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
+    .join('');
   const sizeOpts = STUDIO_TEX_SIZES.map((s) => `<option value="${s}">${s}x${s}</option>`).join('');
   const swatches = QUICK_PALETTE.map((c) => `<button type="button" class="st-swatch" data-col="${c}" style="background:${c}" title="${c}"></button>`).join('');
   const starterCards = STUDIO_PRESETS.map((p) => `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`).join('')

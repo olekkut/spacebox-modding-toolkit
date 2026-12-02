@@ -67,4 +67,38 @@ describe('mob preview floor and range centring', () => {
       cleanup();
     }
   });
+
+  it('attaches articulated Parts[] and switches Idle / Folded / Open poses and Variants[] cleanly', async () => {
+    const { installMockDom } = await import('./helpers/mock-dom');
+    const cleanup = installMockDom();
+    try {
+      const { MobPreview } = await import('../src/ui/preview/mob-preview');
+      const host = document.createElement('div');
+      const prev = new MobPreview(host);
+      prev.setMob({
+        Id: 'guard_bot',
+        Name: 'Guard Bot',
+        Behaviour: 'parasite',
+        Model: 'Resources/Models/Mobs/guard.obj',
+        Texture: 'Resources/Textures/Mobs/guard.png',
+        Health: 100,
+        Parts: [
+          { Pivot: { X: 0.3, Y: 0, Z: 0 }, FoldedRotation: { X: 25, Y: 0, Z: 0 }, OpenRotation: { X: -25, Y: 0, Z: 0 } },
+          { Pivot: { X: -0.3, Y: 0, Z: 0 }, FoldedRotation: { X: 25, Y: 0, Z: 0 }, OpenRotation: { X: -25, Y: 0, Z: 0 } },
+        ],
+        Variants: [
+          { Weight: 1 },
+          { Weight: 1, Parts: [{ Pivot: { X: 0, Y: -0.2, Z: 0 }, Trigger: 'hang' }] },
+        ],
+      } as Parameters<typeof prev.setMob>[0]);
+      expect(prev.getAttachedPartCount()).toBe(2);
+      prev.setPartPose('folded');
+      expect(prev.getPartPose()).toBe('folded');
+      prev.setVariantIndex(1);
+      expect(prev.getAttachedPartCount()).toBe(1);
+      prev.dispose();
+    } finally {
+      cleanup();
+    }
+  });
 });
