@@ -2,6 +2,7 @@
 // starter template modal, .png/.obj/.bbmodel import + drag-drop, and .zip/.obj/.bbmodel exports.
 
 import {
+  STUDIO_BLOCK_TYPES,
   buildCustomBlockModZip,
   compileProjectToObj,
   createBoxElement,
@@ -29,7 +30,9 @@ import { blockThumbCache } from '../block-thumb-renderer';
 import { downloadBlob } from '../components/render-preserve';
 import { captureCompareSnap, renderCanvas2d } from './canvas-2d-renderer';
 import {
+  effectiveStudioBlockType,
   emitStoreChange,
+  getStudioAvailableBlockTypes,
   pushStudioUndo,
   q,
   refreshActiveBlockThumb,
@@ -113,6 +116,10 @@ export function renderBlockList(ctx: StudioContext): void {
   });
 }
 
+function isKnownStudioBlockType(val: string): val is StudioBlockType {
+  return (STUDIO_BLOCK_TYPES as readonly string[]).includes(val);
+}
+
 export function renderRawJson(ctx: StudioContext): void {
   const proj = ctx.store.project;
   const m = proj.meta;
@@ -121,8 +128,12 @@ export function renderRawJson(ctx: StudioContext): void {
   const hasOff = layerHasPixels(proj.texture, 'off');
   const offName = tex.endsWith('_off') ? tex : m.isPatch ? `${tex}_off` : `${tex}Off`;
   const faces = (n: string) => ({ All: n, Up: n, Down: n, Left: n, Right: n, Forward: n, Back: n });
+  const resolvedJsonType = m.rawType?.trim() || (m.type === 'cube' ? 'block' : m.type);
+  const preservedExtra =
+    m.rawBlockJson && typeof m.rawBlockJson === 'object' ? m.rawBlockJson : {};
   const obj = m.isPatch
     ? {
+        ...preservedExtra,
         ID: m.blockId,
         Model: model,
         IsTransparent: m.isTransparent,
@@ -130,11 +141,12 @@ export function renderRawJson(ctx: StudioContext): void {
         Textures: hasOff ? { Active: faces(tex), Inactive: faces(offName) } : { Active: faces(tex) },
       }
     : {
+        ...preservedExtra,
         ID: m.blockId,
         Name: m.name,
         Description: m.description,
         Category: m.category,
-        Type: m.type === 'cube' ? 'block' : m.type,
+        Type: resolvedJsonType,
         Model: model,
         IsTransparent: m.isTransparent,
         FrontDirection: m.frontDirection,
@@ -169,11 +181,18 @@ export function renderValidation(ctx: StudioContext): void {
 export function renderMeta(ctx: StudioContext): void {
   const proj = ctx.store.project;
   const m = proj.meta;
+  const typeSel = q<HTMLSelectElement>(ctx, '#st-type');
+  const availableTypes = getStudioAvailableBlockTypes(ctx);
+  const effType = effectiveStudioBlockType(m, ctx.store.targetVersion);
+  typeSel.innerHTML = availableTypes
+    .map((t) => `<option value="${escapeHtml(t)}" ${t === effType ? 'selected' : ''}>${escapeHtml(t)}</option>`)
+    .join('');
+  typeSel.value = effType;
   q<HTMLInputElement>(ctx, '#st-blockid').value = m.blockId;
   q<HTMLInputElement>(ctx, '#st-name').value = m.name;
   q<HTMLInputElement>(ctx, '#st-desc').value = m.description;
-  q<HTMLSelectElement>(ctx, '#st-type').value = m.type;
-  q(ctx, '#st-type-help').textContent = BLOCK_TYPE_HELP[m.type] ?? '';
+  const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
+  q(ctx, '#st-type-help').textContent = helpMap[effType] ?? helpMap[m.type] ?? '';
   q<HTMLInputElement>(ctx, '#st-mass').value = String(m.mass);
   q<HTMLInputElement>(ctx, '#st-dur').value = String(m.durability);
   q<HTMLInputElement>(ctx, '#st-drill').value = String(m.powerToDrill);
@@ -364,7 +383,19 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
   bindMeta('#st-name', (v) => { ctx.store.project.meta.name = v; });
   bindMeta('#st-desc', (v) => { ctx.store.project.meta.description = v; });
   q(ctx, '#st-type').addEventListener('change', (e) => {
-    ctx.store.project.meta.type = (e.target as HTMLSelectElement).value as StudioBlockType;
+    const nextType = (e.target as HTMLSelectElement).value;
+    const m = ctx.store.project.meta;
+    m.rawType = nextType === 'cube' ? 'block' : nextType;
+    if (isKnownStudioBlockType(nextType)) {
+      m.type = nextType;
+    } else {
+      m.type = 'cube';
+    }
+    if (m.rawBlockJson && typeof m.rawBlockJson === 'object') {
+      m.rawBlockJson.Type = m.rawType;
+    }
+    const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
+    q(ctx, '#st-type-help').textContent = helpMap[nextType] ?? helpMap[m.type] ?? '';
     renderValidation(ctx);
     emitStoreChange(ctx, 'meta');
   });

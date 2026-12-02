@@ -16,6 +16,7 @@ import { iconSvg } from '../components/icons';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
 import { SUPPORTED_VERSIONS, isSupportedVersionId } from '../../schema/versions';
 import { canMigrate } from '../../schema/migrator';
+import { parseLooseJson } from '../../core/gameset';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
@@ -25,6 +26,23 @@ import {
   type MigratableStore,
   type MigrationModalHandle,
 } from '../components/migration-modal';
+
+type M3OverviewStore = StudioStore & {
+  setPreset?: (id: string, data: Record<string, unknown>) => void;
+  setLanguageFile?: (relPath: string, data: Record<string, unknown>) => void;
+  entities: StudioStore['entities'] & {
+    structures?: Map<string, Record<string, unknown>>;
+    shipPhysics?: Record<string, unknown> | null;
+    presets?: Map<string, Record<string, unknown>>;
+    languages?: Map<string, Record<string, unknown>>;
+  };
+  workspace: StudioStore['workspace'] & {
+    structures?: Map<string, Record<string, unknown>>;
+    shipPhysics?: Record<string, unknown> | null;
+    presets?: Map<string, Record<string, unknown>>;
+    languages?: Map<string, Record<string, unknown>>;
+  };
+};
 
 export class OverviewPanel {
   private container: HTMLElement;
@@ -36,6 +54,7 @@ export class OverviewPanel {
   private rawJsonModal: RawJsonEditorComponent | null = null;
   private migrationModal: MigrationModalHandle | null = null;
   private iconObjectUrl: string | null = null;
+  private presetIconCache = new Map<string, { sig: string; url: string }>();
   private lastIconBytes: Uint8Array | null = null;
   private lastIconSig = '';
   private mounted = false;
@@ -108,6 +127,9 @@ export class OverviewPanel {
     const ws = this.store.workspace;
     const cfg = this.getConfigObject();
     const ent = this.store.entities;
+    const presetsMap = this.collectPresetsMap();
+    const languagesMap = this.collectLanguagesMap();
+    const structuresCount = this.countStructures();
 
     const counts = computeOverviewCounts({
       extendsMod: String(cfg.Extends ?? ws.extendsMod ?? ''),
@@ -174,6 +196,9 @@ export class OverviewPanel {
               { id: 'ov-metric-blueprints', label: 'Blueprints', count: counts.blueprints },
               { id: 'ov-metric-recipes', label: 'Recipe types', count: counts.recipeTypes },
               { id: 'ov-metric-mobs', label: 'Mobs', count: counts.mobs },
+              { id: 'ov-metric-structures', label: 'Structures', count: structuresCount },
+              { id: 'ov-metric-presets', label: 'Start presets', count: presetsMap.size },
+              { id: 'ov-metric-languages', label: 'Language files', count: languagesMap.size },
               { id: 'ov-metric-sounds', label: 'Sounds', count: counts.sounds },
               { id: 'ov-metric-block-textures', label: 'Block textures', count: counts.blockTextures },
               { id: 'ov-metric-item-sprites', label: 'Item sprites', count: counts.itemSprites },
@@ -379,6 +404,8 @@ export class OverviewPanel {
           <div class="dcc-sec-body" style="padding:4px 0;">
             <div id="ov-dynamic-params-container"></div>
           </div>
+
+          ${this.renderPresetsAndLanguagesHtml(presetsMap, languagesMap)}
         </section>
       </div>
     `;
@@ -547,6 +574,334 @@ export class OverviewPanel {
         this.rawJsonModal.open();
       });
     }
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-ov-preset-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const presetId = btn.dataset.ovPresetId;
+        if (!presetId) return;
+        const current = this.collectPresetsMap().get(presetId);
+        if (!current) return;
+        if (this.rawJsonModal) {
+          this.rawJsonModal.destroy();
+          this.rawJsonModal = null;
+        }
+        const filePath = `Presets/${presetId}/${presetId}.json`;
+        this.rawJsonModal = new RawJsonEditorComponent({
+          title: `Start Preset — ${filePath}`,
+          filePath,
+          initialValue: current,
+          onApply: (parsed) => {
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const nextRec = parsed as Record<string, unknown>;
+              const m3 = this.store as M3OverviewStore;
+              if (typeof m3.setPreset === 'function') {
+                m3.setPreset(presetId, nextRec);
+              } else {
+                m3.entities.presets?.set(presetId, nextRec);
+                m3.workspace.presets?.set(presetId, nextRec);
+                this.store.setRawFile(filePath, new TextEncoder().encode(JSON.stringify(nextRec, null, 2)), {
+                  notifyKind: 'meta',
+                  markDirty: true,
+                });
+              }
+              this.callbacks?.onStatus(`Updated start preset ${presetId}`);
+              this.render();
+            }
+          },
+        });
+        this.rawJsonModal.open();
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-ov-lang-path]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const relPath = btn.dataset.ovLangPath;
+        if (!relPath) return;
+        const current = this.collectLanguagesMap().get(relPath);
+        if (!current) return;
+        if (this.rawJsonModal) {
+          this.rawJsonModal.destroy();
+          this.rawJsonModal = null;
+        }
+        const filePath = `Languages/${relPath}`;
+        this.rawJsonModal = new RawJsonEditorComponent({
+          title: `Localization File — ${filePath}`,
+          filePath,
+          initialValue: current,
+          onApply: (parsed) => {
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const nextRec = parsed as Record<string, unknown>;
+              const m3 = this.store as M3OverviewStore;
+              if (typeof m3.setLanguageFile === 'function') {
+                m3.setLanguageFile(relPath, nextRec);
+              } else {
+                m3.entities.languages?.set(relPath, nextRec);
+                m3.workspace.languages?.set(relPath, nextRec);
+                this.store.setRawFile(filePath, new TextEncoder().encode(JSON.stringify(nextRec, null, 2)), {
+                  notifyKind: 'meta',
+                  markDirty: true,
+                });
+              }
+              this.callbacks?.onStatus(`Updated ${filePath}`);
+              this.render();
+            }
+          },
+        });
+        this.rawJsonModal.open();
+      });
+    });
+  }
+
+  private countStructures(): number {
+    const s = this.store as M3OverviewStore;
+    const direct = s.entities.structures?.size ?? s.workspace.structures?.size;
+    if (direct !== undefined && direct > 0) return direct;
+    let cnt = 0;
+    const seen = new Set<string>();
+    const checkKey = (k: string): void => {
+      const norm = k.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (/^Structures\/.+\.json$/i.test(norm) && !seen.has(norm)) {
+        seen.add(norm);
+        cnt++;
+      }
+    };
+    for (const k of this.store.entities.rawFiles.keys()) checkKey(k);
+    const extra = this.store.workspace.extraFiles;
+    if (extra) {
+      if (extra instanceof Map) {
+        for (const k of extra.keys()) checkKey(k);
+      } else {
+        for (const k of Object.keys(extra)) checkKey(k);
+      }
+    }
+    return cnt;
+  }
+
+  private collectPresetsMap(): Map<string, Record<string, unknown>> {
+    const s = this.store as M3OverviewStore;
+    const live = s.entities.presets ?? s.workspace.presets;
+    const out = new Map<string, Record<string, unknown>>();
+    if (live && live.size > 0) {
+      for (const [k, v] of live.entries()) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) out.set(k, v);
+      }
+      return out;
+    }
+    const dec = new TextDecoder();
+    const scan = (rawPath: string, bytes: Uint8Array): void => {
+      const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      const m = /^Presets\/([^/]+)\/([^/]+)\.json$/i.exec(norm);
+      if (!m) return;
+      const id = m[1]!;
+      if (out.has(id)) return;
+      try {
+        const parsed = parseLooseJson<unknown>(dec.decode(bytes));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          out.set(id, parsed as Record<string, unknown>);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    for (const [k, v] of this.store.entities.rawFiles.entries()) scan(k, v);
+    const extra = this.store.workspace.extraFiles;
+    if (extra) {
+      if (extra instanceof Map) {
+        for (const [k, v] of extra.entries()) scan(k, v);
+      } else {
+        for (const [k, v] of Object.entries(extra)) scan(k, v);
+      }
+    }
+    return out;
+  }
+
+  private collectLanguagesMap(): Map<string, Record<string, unknown>> {
+    const s = this.store as M3OverviewStore;
+    const live = s.entities.languages ?? s.workspace.languages;
+    const out = new Map<string, Record<string, unknown>>();
+    if (live && live.size > 0) {
+      for (const [k, v] of live.entries()) {
+        const clean = k.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Languages\//i, '');
+        if (v && typeof v === 'object' && !Array.isArray(v)) out.set(clean, v);
+      }
+      return out;
+    }
+    const dec = new TextDecoder();
+    const scan = (rawPath: string, bytes: Uint8Array): void => {
+      const norm = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      const m = /^Languages\/(.+\.json)$/i.exec(norm);
+      if (!m) return;
+      const rel = m[1]!;
+      if (out.has(rel)) return;
+      try {
+        const parsed = parseLooseJson<unknown>(dec.decode(bytes));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          out.set(rel, parsed as Record<string, unknown>);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    for (const [k, v] of this.store.entities.rawFiles.entries()) scan(k, v);
+    const extra = this.store.workspace.extraFiles;
+    if (extra) {
+      if (extra instanceof Map) {
+        for (const [k, v] of extra.entries()) scan(k, v);
+      } else {
+        for (const [k, v] of Object.entries(extra)) scan(k, v);
+      }
+    }
+    return out;
+  }
+
+  private resolvePresetIconUrl(presetId: string, iconFile?: string): string {
+    const candidates = [
+      iconFile ? `Presets/${presetId}/${iconFile}` : '',
+      `Presets/${presetId}/${presetId}.png`,
+    ].filter(Boolean);
+    for (const rel of candidates) {
+      const bytes =
+        this.store.entities.rawFiles.get(rel) ??
+        (this.store.workspace.extraFiles instanceof Map
+          ? this.store.workspace.extraFiles.get(rel)
+          : this.store.workspace.extraFiles?.[rel]) ??
+        this.store.getFileBytes(rel);
+      if (bytes && bytes.byteLength > 0 && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const sig = this.computeIconSignature(bytes);
+        const cached = this.presetIconCache.get(presetId);
+        if (cached && cached.sig === sig) {
+          return cached.url;
+        }
+        if (cached && typeof URL.revokeObjectURL === 'function') {
+          try {
+            URL.revokeObjectURL(cached.url);
+          } catch {
+            /* ignore */
+          }
+        }
+        try {
+          const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'image/png' }));
+          this.presetIconCache.set(presetId, { sig, url });
+          return url;
+        } catch {
+          return '';
+        }
+      }
+    }
+    return '';
+  }
+
+  private cleanupPresetUrls(): void {
+    if (this.presetIconCache.size > 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      for (const { url } of this.presetIconCache.values()) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    this.presetIconCache.clear();
+  }
+
+  private renderPresetsAndLanguagesHtml(
+    presetsMap: Map<string, Record<string, unknown>>,
+    languagesMap: Map<string, Record<string, unknown>>,
+  ): string {
+    let html = '';
+
+    if (presetsMap.size > 0) {
+      const sortedPresets = Array.from(presetsMap.entries()).sort((a, b) => {
+        const oa = typeof a[1].Order === 'number' ? a[1].Order : 999;
+        const ob = typeof b[1].Order === 'number' ? b[1].Order : 999;
+        return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);
+      });
+
+      html += `
+        <div class="dcc-sec-hdr">
+          <span>Start Presets (Presets/ · ${sortedPresets.length})</span>
+          <span class="chev">▾</span>
+        </div>
+        <div id="ov-presets-section" class="dcc-sec-body" style="padding:8px;display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:8px;">
+          ${sortedPresets
+            .map(([id, rec]) => {
+              const name = typeof rec.Name === 'string' && rec.Name ? rec.Name : id;
+              const desc = typeof rec.Description === 'string' ? rec.Description : '';
+              const mode = typeof rec.GameMode === 'string' ? rec.GameMode : 'survival';
+              const startLoc = typeof rec.Start === 'string' ? rec.Start : 'asteroid';
+              const recommended = Boolean(rec.Recommended);
+              const startItems = Array.isArray(rec.StartItems) ? rec.StartItems.length : 0;
+              const iconFile = typeof rec.Icon === 'string' ? rec.Icon : undefined;
+              const thumbUrl = this.resolvePresetIconUrl(id, iconFile);
+              return `<div class="ov-preset-card" data-preset-card="${escapeHtml(id)}" style="padding:8px 10px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div style="width:36px;height:36px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none;">
+                    ${
+                      thumbUrl
+                        ? `<img src="${thumbUrl}" alt="${escapeHtml(name)}" style="width:100%;height:100%;object-fit:contain;image-rendering:pixelated;" />`
+                        : iconSvg('fileImage', 14)
+                    }
+                  </div>
+                  <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                      <strong style="font-size:11.5px;color:var(--text);">${escapeHtml(name)}</strong>
+                      ${recommended ? '<span class="badge ok" style="font-size:9px;">Recommended</span>' : ''}
+                    </div>
+                    <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(id)} · ${escapeHtml(mode)} · ${escapeHtml(startLoc)}${startItems > 0 ? ` · ${startItems} items` : ''}</div>
+                  </div>
+                  <button type="button" class="dcc-icon-btn" data-ov-preset-id="${escapeHtml(id)}" title="Inspect or edit Presets/${escapeHtml(id)}/${escapeHtml(id)}.json" style="padding:2px 6px;font-size:10.5px;">{ } JSON</button>
+                </div>
+                ${desc ? `<div style="font-size:10.5px;color:var(--dim);line-height:1.35;">${escapeHtml(desc)}</div>` : ''}
+              </div>`;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+
+    if (languagesMap.size > 0) {
+      const byLocale = new Map<string, Array<[string, Record<string, unknown>]>>();
+      for (const [relPath, rec] of Array.from(languagesMap.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+        const slash = relPath.indexOf('/');
+        const locale = slash > 0 ? relPath.slice(0, slash) : 'root';
+        const list = byLocale.get(locale) ?? [];
+        list.push([relPath, rec]);
+        byLocale.set(locale, list);
+      }
+
+      html += `
+        <div class="dcc-sec-hdr">
+          <span>Localization Packs (Languages/ · ${languagesMap.size} files across ${byLocale.size} locale${byLocale.size === 1 ? '' : 's'})</span>
+          <span class="chev">▾</span>
+        </div>
+        <div id="ov-languages-section" class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:7px;">
+          ${Array.from(byLocale.entries())
+            .map(([locale, files]) => {
+              const keyTotal = files.reduce((acc, [, obj]) => acc + Object.keys(obj).length, 0);
+              return `<div class="ov-locale-group" data-locale="${escapeHtml(locale)}" style="padding:7px 9px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
+                  <strong>Locale <code>${escapeHtml(locale.toUpperCase())}</code></strong>
+                  <span class="mono" style="color:var(--dim);font-size:10px;">${files.length} file${files.length === 1 ? '' : 's'} · ${keyTotal} entries</span>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px;">
+                  ${files
+                    .map(([relPath, obj]) => {
+                      const fileLabel = relPath.split('/').pop() ?? relPath;
+                      const cnt = Object.keys(obj).length;
+                      return `<button type="button" class="dcc-icon-btn" data-ov-lang-path="${escapeHtml(relPath)}" title="Inspect Languages/${escapeHtml(relPath)} (${cnt} entries)" style="padding:2px 7px;font-size:10.5px;">
+                        <span>${escapeHtml(fileLabel)}</span> <small class="mono" style="color:var(--dim);">(${cnt})</small>
+                      </button>`;
+                    })
+                    .join('')}
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      `;
+    }
+
+    return html;
   }
 
   private computeIconSignature(bytes: Uint8Array | null): string {
@@ -636,6 +991,7 @@ export class OverviewPanel {
       this.migrationModal.destroy();
       this.migrationModal = null;
     }
+    this.cleanupPresetUrls();
     this.cleanupIconUrl();
     this.container.innerHTML = '';
   }

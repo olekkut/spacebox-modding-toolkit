@@ -172,6 +172,9 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.setSection('generation');
     expect((hub as any).generationPanel).not.toBeNull();
 
+    hub.setSection('ships');
+    expect(root.querySelector('#ships-cfg-create-btn')).not.toBeNull();
+
     hub.setSection('sounds');
     expect((hub as any).soundsPanel).not.toBeNull();
 
