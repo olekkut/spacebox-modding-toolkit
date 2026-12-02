@@ -23,3 +23,10 @@ export interface ModHubCallbacks {
   onStatus: (msg: string) => void;
   onError: (msg: string) => void;
 }
+
+export interface ModHubCacheablePanel {
+  render(): void;
+  /** Re-activates preserved DOM in O(1) when workspace/entity revision is unchanged; returns true on cache hit. */
+  activateCached?(): boolean;
+  destroy(): void;
+}

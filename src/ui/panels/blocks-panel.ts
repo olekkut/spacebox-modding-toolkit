@@ -12,7 +12,15 @@ import { refChipHtml } from '../components/ref-chip';
 import { Autocomplete, attachIdAutocomplete } from '../components/autocomplete';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
-import { mountInlineProgress } from '../components/progress-bar';
+import {
+  createLazyMediaHydrator,
+  isRealBrowserDom,
+  mountInlineProgress,
+  runProgressiveBatches,
+  uiFrameScheduler,
+  type LazyMediaHydrator,
+  type ProgressiveBatchHandle,
+} from '../components/progress-bar';
 import { globalPluginRegistry } from '../../core/plugins';
 import {
   MEDIAWIKI_PLUGIN_ID,
@@ -63,6 +71,15 @@ export function toBlockJSON(project: StudioProject): BlockJSON {
   return json;
 }
 
+const INITIAL_BLOCK_BATCH = 56;
+const BLOCK_CHUNK_SIZE = 64;
+
+interface BlockSearchEntry {
+  p: StudioProject;
+  idx: number;
+  searchBlob: string;
+}
+
 export class BlocksPanel {
   private container: HTMLElement;
   private store: StudioStore;
@@ -83,26 +100,65 @@ export class BlocksPanel {
   private leftSplitter: Splitter | null = null;
   private rightSplitter: Splitter | null = null;
   private unsubProgress: (() => void) | null = null;
+  private progressiveHandle: ProgressiveBatchHandle | null = null;
+  private thumbHydrator: LazyMediaHydrator | null = null;
+  private storeRev = 0;
+  private cachedSearchKey = '';
+  private cachedSearchIndex: BlockSearchEntry[] = [];
+  private cachedFilteredKey = '';
+  private cachedFiltered: Array<{ p: StudioProject; idx: number }> = [];
+  private renderedDomKey = '';
+  private progressiveComplete = true;
+  private lastWikiSig = '';
   private pendingHeavyKeys = new Set<string>();
   private createdBlobUrls: string[] = [];
   private destroyed = false;
   private mounted = false;
   private isRendering = false;
 
+  private computeWikiSig(): string {
+    const wikiPrefs = loadWikiAddonPrefs();
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
+    const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+    return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}`;
+  }
+
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
     this.store = store;
     this.callbacks = callbacks;
     this.ensureInitialData();
+    this.selectedIndex = Math.max(0, this.store.activeBlockIndex || 0);
     ensureBuiltinPluginsRegistered();
+    this.lastWikiSig = this.computeWikiSig();
     this.unsub = this.store.subscribe((kind) => {
+      if (kind === 'block' || kind === 'meta' || kind === 'workspace' || kind === 'paint' || kind === 'resources') {
+        this.storeRev++;
+      }
       if (this.selfEditing && (kind === 'block' || kind === 'meta')) return;
+      if (kind === 'block' || kind === 'workspace') {
+        this.selectedIndex = Math.max(0, this.store.activeBlockIndex || 0);
+      }
       if (kind === 'block' || kind === 'meta' || kind === 'workspace' || kind === 'saved') {
+        if (this.container.dataset?.hubHidden === '1') {
+          this.renderedDomKey = '';
+          return;
+        }
         this.render();
       }
     });
     this.unsubWiki = globalPluginRegistry.subscribe(() => {
+      const nextSig = this.computeWikiSig();
+      if (nextSig === this.lastWikiSig) return;
+      this.lastWikiSig = nextSig;
+      this.storeRev++;
       if (!this.mounted || this.destroyed || this.isRendering) return;
+      if (this.container.dataset?.hubHidden === '1') {
+        this.renderedDomKey = '';
+        return;
+      }
       this.render();
     });
   }
@@ -114,7 +170,7 @@ export class BlocksPanel {
     }
   }
 
-  private getCurrentProject(): any {
+  private getCurrentProject(): StudioProject {
     const projects = this.store.workspace.projects;
     if (this.selectedIndex < 0 || this.selectedIndex >= projects.length) {
       this.selectedIndex = 0;
@@ -127,13 +183,15 @@ export class BlocksPanel {
   }
 
   /** Marks the block dirty without re-rendering the inspector (keeps cursor focus while typing). */
-  private touch(project: any): void {
+  private touch(project: StudioProject): void {
+    this.storeRev++;
     this.selfEditing = true;
     try {
       this.store.markDirty(`Blocks/${project.meta.blockId}`, 'block');
     } finally {
       this.selfEditing = false;
     }
+    this.renderedDomKey = this.computeDomKey();
     this.refreshOutlinerRow(project);
     // Thumbnail and Mod -> Ships sync are heavy: do them once after 400ms without typing, never per keystroke.
     const heavyKey = `blk-heavy:${project.meta.blockId}`;
@@ -143,17 +201,31 @@ export class BlocksPanel {
       if (this.destroyed) return;
       blockThumbCache.invalidate(project.meta.blockId);
       const idx = this.store.workspace.projects.indexOf(project);
-      const img = this.container.querySelector<HTMLImageElement>(`.blk-row-item[data-idx="${idx}"] img`);
-      if (img) {
+      const rowEl = this.container.querySelector<HTMLElement>(`.blk-row-item[data-idx="${idx}"]`);
+      if (rowEl) {
         const url = blockThumbCache.renderProjectThumb(project);
         if (url) {
           if (url.startsWith('blob:')) this.createdBlobUrls.push(url);
-          img.src = url;
+          this.applyRowThumbUrl(rowEl, url);
         }
       }
       this.selfEditing = true;
       try { this.store.notify('meta'); } finally { this.selfEditing = false; }
     });
+  }
+
+  private applyRowThumbUrl(rowEl: HTMLElement, url: string): void {
+    const img = rowEl.querySelector<HTMLImageElement>('img');
+    if (img) {
+      img.src = url;
+      return;
+    }
+    const slot = rowEl.querySelector<HTMLElement>('.blk-thumb-slot');
+    if (slot) {
+      slot.innerHTML = `<img src="${escapeHtml(url)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;display:block;" />`;
+      slot.style.border = 'none';
+      slot.style.background = 'transparent';
+    }
   }
 
   private attachFieldMenus(project: any): void {
@@ -237,6 +309,102 @@ export class BlocksPanel {
     this.render();
   }
 
+  private computeDomKey(): string {
+    const projects = this.store.workspace.projects;
+    const project = this.getCurrentProject();
+    const wikiPrefs = loadWikiAddonPrefs();
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
+    return [
+      this.storeRev,
+      projects.length,
+      this.selectedIndex,
+      project.meta.blockId || '',
+      project.meta.name || '',
+      project.meta.type || '',
+      this.store.targetVersion,
+      this.searchQuery,
+      this.isPreviewInactive ? 1 : 0,
+      this.isWireframe ? 1 : 0,
+      this.isAutoRotate ? 1 : 0,
+      wikiActive ? 1 : 0,
+      showWikiLinks ? 1 : 0,
+    ].join('|');
+  }
+
+  /** Fast revision-checked revisit path (<2 ms when unchanged; re-attaches WebGL preview asynchronously if disposed). */
+  activateCached(): boolean {
+    if (this.destroyed || this.container.children.length === 0 || !this.progressiveComplete) {
+      return false;
+    }
+    if (this.renderedDomKey !== this.computeDomKey()) {
+      return false;
+    }
+    if (!this.blockPreview || this.blockPreview.isDisposed) {
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1') return;
+        const cur = this.getCurrentProject();
+        this.mountLivePreviewNow(cur, this.toBlockJSON(cur));
+      });
+    }
+    return true;
+  }
+
+  private getFilteredProjectsCached(projects: StudioProject[]): Array<{ p: StudioProject; idx: number }> {
+    const firstId = projects[0]?.meta.blockId ?? '';
+    const lastId = projects[projects.length - 1]?.meta.blockId ?? '';
+    const searchKey = `${this.storeRev}|${projects.length}|${firstId}|${lastId}`;
+    if (this.cachedSearchKey !== searchKey) {
+      this.cachedSearchIndex = projects.map((p, idx) => ({
+        p,
+        idx,
+        searchBlob: `${String(p.meta.blockId || '').toLowerCase()}\n${String(p.meta.name || '').toLowerCase()}\n${String(p.meta.category || '').toLowerCase()}`,
+      }));
+      this.cachedSearchKey = searchKey;
+      this.cachedFilteredKey = '';
+    }
+    const q = this.searchQuery.trim().toLowerCase();
+    const filterKey = `${searchKey}|${q}`;
+    if (this.cachedFilteredKey === filterKey) {
+      return this.cachedFiltered;
+    }
+    const filtered = q
+      ? this.cachedSearchIndex.filter((e) => e.searchBlob.includes(q)).map(({ p, idx }) => ({ p, idx }))
+      : this.cachedSearchIndex.map(({ p, idx }) => ({ p, idx }));
+    this.cachedFilteredKey = filterKey;
+    this.cachedFiltered = filtered;
+    return filtered;
+  }
+
+  private renderBlockRowHtml(
+    p: StudioProject,
+    idx: number,
+    showWikiLinks: boolean,
+    wikiBase: string,
+  ): string {
+    const isSel = idx === this.selectedIndex;
+    const thumbUrl = blockThumbCache.peekProjectThumb(p);
+    const typeTag = String(p.meta.type || 'solid').slice(0, 6);
+    const displayName = p.meta.name || p.meta.blockId;
+    const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
+    return `
+      <div role="button" tabindex="0" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
+        ${
+          thumbUrl
+            ? `<img src="${escapeHtml(thumbUrl)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
+            : `<span class="blk-thumb-slot" data-thumb-idx="${idx}" style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
+        }
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
+          <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
+          <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.meta.blockId)}</span>
+        </div>
+        <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${escapeHtml(typeTag)}</span>
+        ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+      </div>
+    `;
+  }
+
   render(): void {
     if (this.isRendering) return;
     this.isRendering = true;
@@ -248,6 +416,11 @@ export class BlocksPanel {
   }
 
   private renderInner(): void {
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.thumbHydrator?.disconnect();
+    this.thumbHydrator = null;
+
     const prevScroll = (this.container.querySelector('#blk-outliner-list') as HTMLElement | null)?.scrollTop ?? 0;
     // The live 3D viewport is kept (detached from the old DOM) so camera and turntable survive re-renders.
     if (this.dynamicParamsEditor) {
@@ -274,22 +447,16 @@ export class BlocksPanel {
 
     const blockJson = this.toBlockJSON(project);
     const faces: CubeFace[] = ['All', 'Up', 'Down', 'Left', 'Right', 'Forward', 'Back'];
-    const activeTex = project.meta.textures?.Active || {};
-    const inactiveTex = project.meta.textures?.Inactive || {};
+    const texGroup = project.meta.textures as
+      | { Active?: Partial<Record<CubeFace, string>>; Inactive?: Partial<Record<CubeFace, string>> }
+      | undefined;
+    const activeTex: Partial<Record<CubeFace, string>> = texGroup?.Active || {};
+    const inactiveTex: Partial<Record<CubeFace, string>> = texGroup?.Inactive || {};
     const size = blockCellSize(project.meta);
     const blockType = String(project.meta.type || 'solid').toLowerCase();
 
     blockThumbCache.setTextureBank(this.store.entities.blockTextures, this.store.entities.emissionTextures);
-    const q = this.searchQuery.trim().toLowerCase();
-    const filteredProjects = projects
-      .map((p: any, idx: number) => ({ p, idx }))
-      .filter(({ p }) => {
-        if (!q) return true;
-        const id = String(p.meta.blockId || '').toLowerCase();
-        const nm = String(p.meta.name || '').toLowerCase();
-        const cat = String(p.meta.category || '').toLowerCase();
-        return id.includes(q) || nm.includes(q) || cat.includes(q);
-      });
+    const filteredProjects = this.getFilteredProjectsCached(projects);
 
     syncRegistryWithStore(this.store);
     const wikiPrefs = loadWikiAddonPrefs();
@@ -303,6 +470,20 @@ export class BlocksPanel {
       { blockId: project.meta.blockId, project },
       { buttonClass: 'dcc-icon-btn rb-hook' },
     );
+
+    const needsChunking = filteredProjects.length > INITIAL_BLOCK_BATCH;
+    const initialRows = needsChunking ? filteredProjects.slice(0, INITIAL_BLOCK_BATCH) : filteredProjects;
+    let extraSelectedEntry: { p: StudioProject; idx: number } | null = null;
+    if (needsChunking && !initialRows.some((r) => r.idx === this.selectedIndex)) {
+      extraSelectedEntry = filteredProjects.find((r) => r.idx === this.selectedIndex) ?? null;
+    }
+    const rowsToRenderNow = extraSelectedEntry ? [...initialRows, extraSelectedEntry] : initialRows;
+    const initialSelectCount = projects.length > INITIAL_BLOCK_BATCH ? INITIAL_BLOCK_BATCH : projects.length;
+    const selectIndices: number[] = [];
+    for (let i = 0; i < initialSelectCount; i++) selectIndices.push(i);
+    if (this.selectedIndex >= initialSelectCount && this.selectedIndex < projects.length) {
+      selectIndices.push(this.selectedIndex);
+    }
 
     this.container.innerHTML = `
       <div id="blk-layout-root" class="blocks-panel" style="display:grid;grid-template-columns:var(--blk-left, 230px) minmax(260px, 1fr) var(--blk-right, 340px);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
@@ -321,39 +502,16 @@ export class BlocksPanel {
           <div class="dcc-subbar">
             <input type="text" id="blk-search-input" class="dcc-input" placeholder="Search blocks..." value="${escapeHtml(this.searchQuery)}" />
             <select id="blk-select" style="display:none;">
-              ${projects
-                .map(
-                  (p: any, idx: number) =>
-                    `<option value="${idx}" ${idx === this.selectedIndex ? 'selected' : ''}>${escapeHtml(p.meta.name || p.meta.blockId)} (${escapeHtml(p.meta.blockId)})</option>`,
-                )
+              ${selectIndices
+                .map((idx) => {
+                  const p = projects[idx]!;
+                  return `<option value="${idx}" ${idx === this.selectedIndex ? 'selected' : ''}>${escapeHtml(p.meta.name || p.meta.blockId)} (${escapeHtml(p.meta.blockId)})</option>`;
+                })
                 .join('')}
             </select>
           </div>
           <div id="blk-outliner-list" class="dcc-outliner">
-            ${filteredProjects
-              .map(({ p, idx }) => {
-                const isSel = idx === this.selectedIndex;
-                const thumbUrl = blockThumbCache.renderProjectThumb(p);
-                const typeTag = String(p.meta.type || 'solid').slice(0, 6);
-                const displayName = p.meta.name || p.meta.blockId;
-                const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
-                return `
-                  <div role="button" tabindex="0" class="dcc-outliner-row blk-row-item ${isSel ? 'sel' : ''}" data-idx="${idx}">
-                    ${
-                      thumbUrl
-                        ? `<img src="${escapeHtml(thumbUrl)}" alt="" style="width:22px;height:22px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;" />`
-                        : `<span style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
-                    }
-                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
-                      <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
-                      <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.meta.blockId)}</span>
-                    </div>
-                    <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${escapeHtml(typeTag)}</span>
-                    ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
-                  </div>
-                `;
-              })
-              .join('')}
+            ${rowsToRenderNow.map(({ p, idx }) => this.renderBlockRowHtml(p, idx, showWikiLinks, wikiBase)).join('')}
           </div>
         </aside>
 
@@ -579,7 +737,11 @@ export class BlocksPanel {
       </div>
     `;
 
-    this.mountSubComponents(project, blockJson);
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-blocks');
+
+    const deferHeavyPreview = needsChunking && isRealBrowserDom(this.container) && (!this.blockPreview || this.blockPreview.isDisposed);
+    this.mountSubComponents(project, blockJson, deferHeavyPreview);
     this.attachEvents(project, blockJson);
     this.attachAutocompletes();
     this.attachFieldMenus(project);
@@ -604,12 +766,110 @@ export class BlocksPanel {
       (this.container.querySelector('#blk-raw-json-btn') as HTMLElement | null)?.click();
     });
     const list = this.container.querySelector('#blk-outliner-list') as HTMLElement | null;
-    if (list) list.scrollTop = prevScroll;
+    if (list) {
+      list.scrollTop = prevScroll;
+      this.setupThumbHydrator(list);
+    }
     installFieldTooltips(this.container, () => this.store.fieldSchema, 'BlockJSON');
-    this.unsubProgress?.();
-    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-blocks');
     attachCollapsibleBoxes(this.container);
     attachNumericScrubbing(this.container);
+
+    if (deferHeavyPreview) {
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1') return;
+        const cur = this.getCurrentProject();
+        this.mountLivePreviewNow(cur, this.toBlockJSON(cur));
+      });
+    }
+
+    if (needsChunking) {
+      this.progressiveComplete = false;
+      const preRenderedExtraIdx = extraSelectedEntry?.idx ?? -1;
+      let appendedSelectOptions = projects.length <= INITIAL_BLOCK_BATCH;
+      this.progressiveHandle = runProgressiveBatches({
+        items: filteredProjects,
+        startIndex: INITIAL_BLOCK_BATCH,
+        chunkSize: BLOCK_CHUNK_SIZE,
+        taskId: 'panel-load-blocks',
+        label: 'Loading blocks catalog',
+        unitLabel: 'blocks',
+        targetId: 'mh-sec-blocks',
+        onBatch: (slice) => {
+          if (this.destroyed) return;
+          const outliner = this.container.querySelector('#blk-outliner-list') as HTMLElement | null;
+          if (!outliner) return;
+          const html = slice
+            .filter((entry) => entry.idx !== preRenderedExtraIdx)
+            .map(({ p, idx }) => this.renderBlockRowHtml(p, idx, showWikiLinks, wikiBase))
+            .join('');
+          if (html) {
+            const scratch = document.createElement('div');
+            scratch.innerHTML = html;
+            const nodes = Array.from(scratch.children as unknown as ArrayLike<HTMLElement>);
+            for (const node of nodes) {
+              node.remove?.();
+              outliner.appendChild(node);
+              const slot = node.querySelector<HTMLElement>('.blk-thumb-slot');
+              if (slot) this.thumbHydrator?.observe(slot);
+            }
+          }
+          if (!appendedSelectOptions) {
+            appendedSelectOptions = true;
+            const selectEl = this.container.querySelector('#blk-select') as HTMLSelectElement | null;
+            if (selectEl && projects.length > INITIAL_BLOCK_BATCH) {
+              const optScratch = document.createElement('select');
+              const restOpts: string[] = [];
+              for (let i = INITIAL_BLOCK_BATCH; i < projects.length; i++) {
+                if (i === this.selectedIndex) continue;
+                const p = projects[i]!;
+                restOpts.push(`<option value="${i}">${escapeHtml(p.meta.name || p.meta.blockId)} (${escapeHtml(p.meta.blockId)})</option>`);
+              }
+              optScratch.innerHTML = restOpts.join('');
+              const optNodes = Array.from(optScratch.children as unknown as ArrayLike<HTMLElement>);
+              for (const opt of optNodes) {
+                opt.remove?.();
+                selectEl.appendChild(opt);
+              }
+            }
+          }
+        },
+        onComplete: (completedAll) => {
+          this.progressiveHandle = null;
+          if (completedAll && !this.destroyed) {
+            this.progressiveComplete = true;
+            this.renderedDomKey = this.computeDomKey();
+          }
+        },
+      });
+    } else {
+      this.progressiveComplete = true;
+      this.renderedDomKey = this.computeDomKey();
+    }
+  }
+
+  private setupThumbHydrator(listEl: HTMLElement): void {
+    this.thumbHydrator?.disconnect();
+    this.thumbHydrator = createLazyMediaHydrator({
+      root: listEl,
+      batchPerFrame: 5,
+      idleBatch: 2,
+      hydrate: (slotEl) => {
+        if (this.destroyed) return;
+        const idx = parseInt(slotEl.dataset.thumbIdx || '-1', 10);
+        const proj = idx >= 0 ? this.store.workspace.projects[idx] : undefined;
+        if (!proj) return;
+        const url = blockThumbCache.renderProjectThumb(proj);
+        if (!url) return;
+        if (url.startsWith('blob:')) this.createdBlobUrls.push(url);
+        const rowEl = slotEl.closest?.('.blk-row-item') as HTMLElement | null;
+        if (rowEl) {
+          this.applyRowThumbUrl(rowEl, url);
+        }
+      },
+    });
+    listEl.querySelectorAll<HTMLElement>('.blk-thumb-slot').forEach((slot) => {
+      this.thumbHydrator?.observe(slot);
+    });
   }
 
   private renderSpecializedSection(project: any, blockType: string): string {
@@ -699,7 +959,26 @@ export class BlocksPanel {
     return bank;
   }
 
-  private mountSubComponents(project: any, blockJson: BlockJSON): void {
+  private mountLivePreviewNow(project: StudioProject, blockJson: BlockJSON): void {
+    const previewContainer = this.container.querySelector('#blk-preview-container') as HTMLElement | null;
+    if (!previewContainer) return;
+    if (this.blockPreview && this.blockPreview.isDisposed) this.blockPreview = null; // released while the section was hidden
+    if (this.blockPreview) this.blockPreview.attachTo(previewContainer);
+    else this.blockPreview = new BlockPreview(previewContainer, { autoRotate: this.isAutoRotate });
+    this.blockPreview.setInactiveState(this.isPreviewInactive);
+    this.blockPreview.setBlock(
+      blockJson,
+      this.buildTextureBank(),
+      typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined,
+      project,
+      this.store.entities.emissionTextures,
+    );
+    if (this.isWireframe) {
+      this.blockPreview.setWireframe(true);
+    }
+  }
+
+  private mountSubComponents(project: StudioProject, blockJson: BlockJSON, deferPreview = false): void {
     const layoutRoot = this.container.querySelector('#blk-layout-root') as HTMLElement | null;
     const leftPane = this.container.querySelector('#blk-left-pane') as HTMLElement | null;
     const rightPane = this.container.querySelector('#blk-right-pane') as HTMLElement | null;
@@ -728,45 +1007,32 @@ export class BlocksPanel {
       });
     }
 
-    const previewContainer = this.container.querySelector('#blk-preview-container') as HTMLElement | null;
-    if (previewContainer) {
-      if (this.blockPreview && this.blockPreview.isDisposed) this.blockPreview = null; // released while the section was hidden
-      if (this.blockPreview) this.blockPreview.attachTo(previewContainer);
-      else this.blockPreview = new BlockPreview(previewContainer, { autoRotate: this.isAutoRotate });
-      this.blockPreview.setInactiveState(this.isPreviewInactive);
-      this.blockPreview.setBlock(
-        blockJson,
-        this.buildTextureBank(),
-        typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined,
-        project,
-        this.store.entities.emissionTextures,
-      );
-      if (this.isWireframe) {
-        this.blockPreview.setWireframe(true);
-      }
+    if (!deferPreview) {
+      this.mountLivePreviewNow(project, blockJson);
     }
 
     const dynContainer = this.container.querySelector('#blk-dynamic-params-container') as HTMLElement | null;
     if (dynContainer) {
-      if (!project.meta.customParams) project.meta.customParams = {};
+      const metaWithCustom = project.meta as StudioProject['meta'] & { customParams?: Record<string, unknown> };
+      if (!metaWithCustom.customParams) metaWithCustom.customParams = {};
       this.dynamicParamsEditor = new DynamicParamsEditor({
-      schema: { registry: this.store.fieldSchema, type: 'BlockJSON' },
+        schema: { registry: this.store.fieldSchema, type: 'BlockJSON' },
         container: dynContainer,
-        record: project.meta.customParams,
+        record: metaWithCustom.customParams,
         knownKeys: [
           'ID', 'Name', 'Category', 'Type', 'Mass', 'Durability', 'PowerToDrill',
           'Drop', 'DropQuantity', 'Size', 'Textures', 'Cannon', 'Explosive', 'Generator', 'StorageSize',
         ],
         suggestions: ['IsTransparent', 'LightColor', 'LightRadius', 'Sound', 'MaxSpeed', 'ThrustForce', 'PowerUsage'],
         onChange: (updated) => {
-          project.meta.customParams = updated;
+          metaWithCustom.customParams = updated;
           this.touch(project);
         },
       });
     }
   }
 
-  private attachEvents(project: any, blockJson: BlockJSON): void {
+  private attachEvents(project: StudioProject, blockJson: BlockJSON): void {
     const projects = this.store.workspace.projects;
 
     // Search input
@@ -776,17 +1042,19 @@ export class BlocksPanel {
       this.render();
     });
 
-    // Outliner rows click
-    this.container.querySelectorAll<HTMLElement>('.blk-row-item').forEach((row) => {
-      row.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement | null)?.closest?.('a.dcc-wiki-link')) return;
-        const idx = parseInt(row.dataset.idx || '0', 10);
-        if (!Number.isNaN(idx)) {
-          this.selectedIndex = idx;
-          this.store.activeBlockIndex = idx;
-          this.render();
-        }
-      });
+    // Delegated outliner rows click (handles both initial batch and progressively appended rows)
+    const outlinerList = this.container.querySelector('#blk-outliner-list') as HTMLElement | null;
+    outlinerList?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || target.closest?.('a.dcc-wiki-link')) return;
+      const row = target.closest?.('.blk-row-item') as HTMLElement | null;
+      if (!row) return;
+      const idx = parseInt(row.dataset.idx || '0', 10);
+      if (!Number.isNaN(idx)) {
+        this.selectedIndex = idx;
+        this.store.activeBlockIndex = idx;
+        this.render();
+      }
     });
 
     // Block selector (kept for programmatic / unit test selection)
@@ -951,10 +1219,18 @@ export class BlocksPanel {
         const state = (inputEl.dataset.state || 'Active') as 'Active' | 'Inactive';
 
         if (!project.meta.textures) project.meta.textures = { Active: {}, Inactive: {} };
-        if (!project.meta.textures[state]) project.meta.textures[state] = {};
-        project.meta.textures[state][face] = inputEl.value;
+        const texStateMap = project.meta.textures as Record<
+          'Active' | 'Inactive',
+          Partial<Record<CubeFace, string>> | undefined
+        >;
+        let faceMap = texStateMap[state];
+        if (!faceMap) {
+          faceMap = {};
+          texStateMap[state] = faceMap;
+        }
+        faceMap[face] = inputEl.value;
 
-        blockJson.Textures = project.meta.textures;
+        blockJson.Textures = project.meta.textures as BlockJSON['Textures'];
         this.blockPreview?.setBlock(
           blockJson,
           this.buildTextureBank(),
@@ -1050,7 +1326,7 @@ export class BlocksPanel {
     // Type Selector switching
     const typeSelect = this.container.querySelector('#blk-type-select') as HTMLSelectElement | null;
     typeSelect?.addEventListener('change', () => {
-      project.meta.type = typeSelect.value;
+      project.meta.type = typeSelect.value as StudioProject['meta']['type'];
       this.render();
       this.touch(project);
     });
@@ -1150,7 +1426,7 @@ export class BlocksPanel {
             if (p.Name) project.meta.name = p.Name;
             if (p.Category) project.meta.category = p.Category;
             if (p.Type) {
-              project.meta.type = p.Type;
+              project.meta.type = p.Type as StudioProject['meta']['type'];
               project.meta.rawType = p.Type;
             }
             if (p.Mass !== undefined) project.meta.mass = p.Mass;
@@ -1193,6 +1469,11 @@ export class BlocksPanel {
   unmount(): void {
     this.destroyed = true;
     this.mounted = false;
+    this.renderedDomKey = '';
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.thumbHydrator?.disconnect();
+    this.thumbHydrator = null;
     this.cancelPendingHeavyTasks();
     this.revokeBlobUrls();
     if (this.unsubProgress) {

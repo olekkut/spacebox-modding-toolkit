@@ -6,7 +6,16 @@ import { chunkedLoop, globalProgress } from '../../core/async-progress';
 import { decodePngToRgba } from '../../core/model-studio';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { iconSvg } from '../components/icons';
-import { mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
+import {
+  createLazyMediaHydrator,
+  isRealBrowserDom,
+  mountInlineProgress,
+  runProgressiveBatches,
+  uiFrameScheduler,
+  uiFrameYield,
+  type LazyMediaHydrator,
+  type ProgressiveBatchHandle,
+} from '../components/progress-bar';
 import { Splitter } from '../components/splitter';
 
 export interface DecodedTilePixels {
@@ -14,6 +23,7 @@ export interface DecodedTilePixels {
   height: number;
   rgba: Uint8Array;
   thumbUrl?: string;
+  tileCanvas?: HTMLCanvasElement;
 }
 
 export function fastTileChecksum(bytes: Uint8Array): number {
@@ -134,14 +144,21 @@ export function blitTilePixelsToCanvas(
 ): void {
   try {
     if (typeof ctx.createImageData === 'function' && typeof ctx.drawImage === 'function') {
-      const off = document.createElement('canvas');
-      off.width = pix.width;
-      off.height = pix.height;
-      const offCtx = off.getContext('2d');
-      if (offCtx && typeof offCtx.createImageData === 'function' && typeof offCtx.putImageData === 'function') {
-        const imgData = offCtx.createImageData(pix.width, pix.height);
-        imgData.data.set(pix.rgba.subarray(0, imgData.data.length));
-        offCtx.putImageData(imgData, 0, 0);
+      let off = pix.tileCanvas;
+      if (!off || off.width !== pix.width || off.height !== pix.height) {
+        const created = document.createElement('canvas');
+        created.width = pix.width;
+        created.height = pix.height;
+        const offCtx = created.getContext('2d');
+        if (offCtx && typeof offCtx.createImageData === 'function' && typeof offCtx.putImageData === 'function') {
+          const imgData = offCtx.createImageData(pix.width, pix.height);
+          imgData.data.set(pix.rgba.subarray(0, imgData.data.length));
+          offCtx.putImageData(imgData, 0, 0);
+          pix.tileCanvas = created;
+          off = created;
+        }
+      }
+      if (off) {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(off, dx, dy, dw, dh);
         return;
@@ -155,6 +172,8 @@ export function blitTilePixelsToCanvas(
 }
 
 const ASYNC_TILE_THRESHOLD = 32;
+const INITIAL_TILE_BATCH = 56;
+const TILE_CHUNK_SIZE = 64;
 
 interface RawAtlasInput {
   cacheKey: string;
@@ -180,15 +199,29 @@ export class AtlasesPanel {
   private tilePixels: Map<string, DecodedTilePixels> = new Map();
   private leftSplitter: Splitter | null = null;
   private needsRecompile = false;
+  private needsAsyncInitialCompile = false;
+  private isCompilingAsync = false;
+  private compileRev = 0;
+  private tileBatchJob: ProgressiveBatchHandle | null = null;
+  private lazyHydrator: LazyMediaHydrator | null = null;
+  private progressiveComplete = true;
+  private renderedDomKey: string | null = null;
+  private baseCanvasCache: { key: string; canvas: HTMLCanvasElement } | null = null;
   private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
     this.store = store;
     this.callbacks = callbacks;
-    this.recompileAll();
+    if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD && isRealBrowserDom(container)) {
+      this.needsAsyncInitialCompile = true;
+    } else {
+      this.recompileAll();
+    }
     this.unsub = this.store.subscribe((kind) => {
       if (kind === 'paint' || kind === 'block' || kind === 'workspace' || kind === 'saved') {
+        this.renderedDomKey = null;
+        this.baseCanvasCache = null;
         if (this.container.dataset?.hubHidden === '1') {
           this.needsRecompile = true;
           return;
@@ -286,9 +319,14 @@ export class AtlasesPanel {
     for (const target of targets) {
       this.packedAtlases.set(target, this.compileTarget(target));
     }
+    this.compileRev++;
+    this.baseCanvasCache = null;
+    this.renderedDomKey = null;
   }
 
   public async recompileAllAsync(): Promise<void> {
+    if (this.isCompilingAsync) return;
+    this.isCompilingAsync = true;
     const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
     const allWork: Array<{ target: AtlasTarget; item: RawAtlasInput }> = [];
     const grouped = new Map<AtlasTarget, Array<{ id: string; name: string; width: number; height: number; bytes: Uint8Array }>>();
@@ -299,40 +337,54 @@ export class AtlasesPanel {
       }
     }
 
-    await globalProgress.runTask(
-      {
-        id: 'atlases-panel-compile',
-        label: 'Compiling texture atlases',
-        scope: 'panel',
-        targetId: 'mh-sec-atlases',
-        progress: 0,
-        cancellable: true,
-      },
-      async (reporter) => {
-        await chunkedLoop(
-          allWork,
-          16,
-          ({ target, item }) => {
-            const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
-            this.tilePixels.set(`${target}:${item.name}`, decoded);
-            grouped.get(target)!.push({
-              id: item.name,
-              name: item.name,
-              width: decoded.width,
-              height: decoded.height,
-              bytes: decoded.rgba,
-            });
-          },
-          { reporter, labelPrefix: 'Decoding tiles', scheduler: uiFrameScheduler },
-        );
-        if (reporter.isCancelled() || this.destroyed) return;
-        for (const t of targets) {
-          this.packedAtlases.set(t, packAtlas(grouped.get(t)!, t));
-        }
-      },
-    );
+    let compiledOk = false;
+    try {
+      await globalProgress.runTask(
+        {
+          id: 'atlases-panel-compile',
+          label: 'Compiling texture atlases',
+          scope: 'panel',
+          targetId: 'mh-sec-atlases',
+          progress: 5,
+          cancellable: true,
+        },
+        async (reporter) => {
+          if (isRealBrowserDom(this.container)) {
+            await uiFrameYield();
+          }
+          if (reporter.isCancelled() || this.destroyed) return;
+          await chunkedLoop(
+            allWork,
+            16,
+            ({ target, item }) => {
+              const decoded = getCachedDecodedTile(item.cacheKey, item.bytes, item.defaultW, item.defaultH);
+              this.tilePixels.set(`${target}:${item.name}`, decoded);
+              grouped.get(target)!.push({
+                id: item.name,
+                name: item.name,
+                width: decoded.width,
+                height: decoded.height,
+                bytes: decoded.rgba,
+              });
+            },
+            { reporter, labelPrefix: 'Decoding tiles', scheduler: uiFrameScheduler },
+          );
+          if (reporter.isCancelled() || this.destroyed) return;
+          for (const t of targets) {
+            this.packedAtlases.set(t, packAtlas(grouped.get(t)!, t));
+          }
+          this.needsAsyncInitialCompile = false;
+          this.compileRev++;
+          this.baseCanvasCache = null;
+          this.renderedDomKey = null;
+          compiledOk = true;
+        },
+      );
+    } finally {
+      this.isCompilingAsync = false;
+    }
 
-    if (!this.destroyed && this.container.dataset?.hubHidden !== '1') {
+    if (compiledOk && !this.destroyed && this.container.dataset?.hubHidden !== '1') {
       this.render();
     }
   }
@@ -354,15 +406,85 @@ export class AtlasesPanel {
     return packAtlas(inputTextures, target);
   }
 
+  private computeDomKey(): string {
+    return [
+      this.compileRev,
+      this.activeTarget,
+      this.zoomPercent,
+      this.searchQuery,
+      this.showGrid ? 1 : 0,
+      this.selectedTileName || '',
+    ].join('|');
+  }
+
+  /** Fast revision-checked revisit path (<2 ms when unchanged). */
+  activateCached(): boolean {
+    if (
+      this.destroyed ||
+      this.needsRecompile ||
+      this.needsAsyncInitialCompile ||
+      this.isCompilingAsync ||
+      !this.progressiveComplete ||
+      this.container.children.length === 0
+    ) {
+      return false;
+    }
+    return this.renderedDomKey === this.computeDomKey();
+  }
+
+  private cancelProgressiveWork(): void {
+    if (this.tileBatchJob) {
+      this.tileBatchJob.cancel();
+      this.tileBatchJob = null;
+    }
+    if (this.lazyHydrator) {
+      this.lazyHydrator.disconnect();
+      this.lazyHydrator = null;
+    }
+  }
+
+  private renderTileRowHtml(tile: AtlasTile, realBrowser: boolean): string {
+    const pixKey = `${this.activeTarget}:${tile.name}`;
+    const pix = this.tilePixels.get(pixKey);
+    const thumbUrl = pix ? (realBrowser ? pix.thumbUrl ?? '' : renderRgbaThumbDataUrl(pix)) : '';
+    const isSel = this.selectedTileName === tile.name;
+    const needsLazy = Boolean(realBrowser && pix && pix.thumbUrl === undefined);
+    return `
+      <div class="atl-tile-item dcc-outliner-row ${isSel ? 'sel' : ''}" data-name="${escapeHtml(tile.name)}">
+        ${
+          thumbUrl
+            ? `<img src="${thumbUrl}" alt="" style="width:20px;height:20px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;" />`
+            : `<span ${needsLazy ? `class="atl-thumb-slot" data-pix-key="${escapeHtml(pixKey)}"` : ''} style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
+        }
+        <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;">${escapeHtml(tile.name)}</span>
+        <span class="mono" style="font-size:10px;color:var(--dim);flex-shrink:0;">${tile.width}×${tile.height}</span>
+      </div>
+    `;
+  }
+
+  private observeLazyTileThumbs(scope: HTMLElement): void {
+    const hydrator = this.lazyHydrator;
+    if (!hydrator) return;
+    scope.querySelectorAll<HTMLElement>('.atl-thumb-slot').forEach((slot) => {
+      hydrator.observe(slot);
+    });
+  }
+
   mount(): void {
     this.destroyed = false;
     this.render();
   }
 
   render(): void {
+    this.cancelProgressiveWork();
+    const realBrowser = isRealBrowserDom(this.container);
     if (this.needsRecompile) {
       this.needsRecompile = false;
-      this.recompileAll();
+      if (this.estimateTotalTiles() >= ASYNC_TILE_THRESHOLD && realBrowser) {
+        this.needsAsyncInitialCompile = true;
+      } else {
+        this.recompileAll();
+      }
     }
     if (this.leftSplitter) {
       this.leftSplitter.destroy();
@@ -370,11 +492,23 @@ export class AtlasesPanel {
     }
 
     const targets: AtlasTarget[] = ['Blocks', 'Blocks emission', 'Items', 'Items emission'];
-    const currentAtlas = this.packedAtlases.get(this.activeTarget) || this.compileTarget(this.activeTarget);
+    const pendingInitialAsync = this.needsAsyncInitialCompile && !this.packedAtlases.has(this.activeTarget);
+    const currentAtlas: PackedAtlas = pendingInitialAsync
+      ? { target: this.activeTarget, width: 64, height: 64, tiles: [], textureCount: 0 }
+      : this.packedAtlases.get(this.activeTarget) || this.compileTarget(this.activeTarget);
+    const qLower = this.searchQuery.trim().toLowerCase();
     const filteredTiles = currentAtlas.tiles.filter((t) => {
-      if (!this.searchQuery.trim()) return true;
-      return t.name.toLowerCase().includes(this.searchQuery.toLowerCase());
+      if (!qLower) return true;
+      return t.name.toLowerCase().includes(qLower);
     });
+
+    const needsChunking = filteredTiles.length > INITIAL_TILE_BATCH;
+    const initialTiles = needsChunking ? filteredTiles.slice(0, INITIAL_TILE_BATCH) : filteredTiles;
+    let extraSelectedTile: AtlasTile | null = null;
+    if (needsChunking && this.selectedTileName && !initialTiles.some((t) => t.name === this.selectedTileName)) {
+      extraSelectedTile = filteredTiles.find((t) => t.name === this.selectedTileName) ?? null;
+    }
+    const rowsNow = extraSelectedTile ? [...initialTiles, extraSelectedTile] : initialTiles;
 
     this.container.innerHTML = `
       <div id="atl-layout-root" class="atlases-panel" style="display:grid;grid-template-columns:var(--atl-left, 240px) minmax(0, 1fr);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
@@ -388,24 +522,7 @@ export class AtlasesPanel {
             <input type="text" id="atl-search-input" class="dcc-input" placeholder="Search texture tiles..." value="${escapeHtml(this.searchQuery)}" />
           </div>
           <div id="atl-tiles-list" class="dcc-outliner">
-            ${filteredTiles
-              .map((tile) => {
-                const pix = this.tilePixels.get(`${this.activeTarget}:${tile.name}`);
-                const thumbUrl = pix ? renderRgbaThumbDataUrl(pix) : '';
-                const isSel = this.selectedTileName === tile.name;
-                return `
-                  <div class="atl-tile-item dcc-outliner-row ${isSel ? 'sel' : ''}" data-name="${escapeHtml(tile.name)}">
-                    ${
-                      thumbUrl
-                        ? `<img src="${thumbUrl}" alt="" style="width:20px;height:20px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;" />`
-                        : `<span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
-                    }
-                    <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;">${escapeHtml(tile.name)}</span>
-                    <span class="mono" style="font-size:10px;color:var(--dim);flex-shrink:0;">${tile.width}×${tile.height}</span>
-                  </div>
-                `;
-              })
-              .join('')}
+            ${rowsNow.map((tile) => this.renderTileRowHtml(tile, realBrowser)).join('')}
           </div>
         </aside>
 
@@ -473,17 +590,83 @@ export class AtlasesPanel {
     this.unsubProgress?.();
     this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-atlases');
 
+    const tilesListEl = this.container.querySelector('#atl-tiles-list') as HTMLElement | null;
+    if (realBrowser && tilesListEl) {
+      this.lazyHydrator = createLazyMediaHydrator({
+        root: tilesListEl,
+        batchPerFrame: 12,
+        idleBatch: 8,
+        hydrate: (slot) => {
+          const pixKey = slot.dataset.pixKey || '';
+          const pix = this.tilePixels.get(pixKey);
+          if (!pix) return;
+          const url = renderRgbaThumbDataUrl(pix);
+          if (!url) return;
+          slot.innerHTML = `<img src="${url}" alt="" style="width:100%;height:100%;display:block;image-rendering:pixelated;" />`;
+        },
+      });
+      this.observeLazyTileThumbs(tilesListEl);
+    }
+
+    if (needsChunking && tilesListEl) {
+      this.progressiveComplete = false;
+      this.tileBatchJob = runProgressiveBatches({
+        items: filteredTiles,
+        startIndex: INITIAL_TILE_BATCH,
+        chunkSize: TILE_CHUNK_SIZE,
+        taskId: 'atlases-panel-tiles',
+        label: 'Indexing packed atlas tiles',
+        targetId: 'mh-sec-atlases',
+        unitLabel: 'tiles',
+        onBatch: (slice) => {
+          if (this.destroyed || !tilesListEl) return;
+          if (extraSelectedTile) {
+            const dup = tilesListEl.querySelector<HTMLElement>(
+              `.atl-tile-item[data-name="${CSS?.escape ? CSS.escape(extraSelectedTile.name) : extraSelectedTile.name.replace(/"/g, '\\"')}"]`,
+            );
+            if (dup && slice.some((t) => t.name === extraSelectedTile!.name)) {
+              dup.remove();
+              extraSelectedTile = null;
+            }
+          }
+          const scratch = tilesListEl.ownerDocument
+            ? tilesListEl.ownerDocument.createElement('div')
+            : document.createElement('div');
+          scratch.innerHTML = slice.map((tile) => this.renderTileRowHtml(tile, realBrowser)).join('');
+          const created = Array.from(scratch.children) as HTMLElement[];
+          for (const node of created) {
+            node.remove?.();
+            tilesListEl.appendChild(node);
+          }
+          if (realBrowser) {
+            for (const node of created) {
+              const slot = node.querySelector<HTMLElement>('.atl-thumb-slot');
+              if (slot) this.lazyHydrator?.observe(slot);
+            }
+          }
+        },
+        onComplete: (done) => {
+          this.tileBatchJob = null;
+          if (done) {
+            this.progressiveComplete = true;
+            this.renderedDomKey = this.computeDomKey();
+          }
+        },
+      });
+    } else {
+      this.progressiveComplete = !this.needsAsyncInitialCompile;
+      this.renderedDomKey = this.needsAsyncInitialCompile ? null : this.computeDomKey();
+    }
+
     this.mountCanvas(currentAtlas);
     this.attachEvents(currentAtlas);
+
+    if (this.needsAsyncInitialCompile && !this.isCompilingAsync) {
+      void this.recompileAllAsync();
+    }
   }
 
-  private mountCanvas(atlas: PackedAtlas): void {
-    const canvas = this.container.querySelector('#atl-canvas') as HTMLCanvasElement | null;
-    if (!canvas || typeof canvas.getContext !== 'function') return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
+  private renderBaseAtlasLayer(ctx: CanvasRenderingContext2D, atlas: PackedAtlas): void {
     ctx.imageSmoothingEnabled = false;
 
     // Subtle dark checkerboard background
@@ -516,20 +699,62 @@ export class AtlasesPanel {
         ctx.fillRect(tile.x, tile.y, tile.width, tile.height);
       }
 
-      const isHovered = this.hoveredTile?.name === tile.name;
-      const isSelected = this.selectedTileName === tile.name;
-
       if (this.showGrid) {
         ctx.strokeStyle = 'rgba(220, 220, 224, 0.22)';
         ctx.lineWidth = 1;
         ctx.strokeRect(tile.x + 0.5, tile.y + 0.5, Math.max(1, tile.width - 1), Math.max(1, tile.height - 1));
       }
+    }
+  }
 
-      if (isHovered || isSelected) {
-        ctx.strokeStyle = '#d9822b';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(tile.x + 0.5, tile.y + 0.5, Math.max(1, tile.width - 1), Math.max(1, tile.height - 1));
+  private mountCanvas(atlas: PackedAtlas): void {
+    const canvas = this.container.querySelector('#atl-canvas') as HTMLCanvasElement | null;
+    if (!canvas || typeof canvas.getContext !== 'function') return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.imageSmoothingEnabled = false;
+    const baseKey = `${this.compileRev}|${this.activeTarget}|${atlas.width}x${atlas.height}|${this.searchQuery.trim().toLowerCase()}|${this.showGrid ? 1 : 0}`;
+    let drewCachedBase = false;
+    if (isRealBrowserDom(this.container) && typeof ctx.drawImage === 'function') {
+      if (!this.baseCanvasCache || this.baseCanvasCache.key !== baseKey) {
+        try {
+          const baseCanvas = document.createElement('canvas');
+          baseCanvas.width = atlas.width;
+          baseCanvas.height = atlas.height;
+          const baseCtx = baseCanvas.getContext('2d');
+          if (baseCtx) {
+            this.renderBaseAtlasLayer(baseCtx, atlas);
+            this.baseCanvasCache = { key: baseKey, canvas: baseCanvas };
+          }
+        } catch {
+          this.baseCanvasCache = null;
+        }
       }
+      if (this.baseCanvasCache && this.baseCanvasCache.key === baseKey) {
+        ctx.drawImage(this.baseCanvasCache.canvas, 0, 0);
+        drewCachedBase = true;
+      }
+    }
+
+    if (!drewCachedBase) {
+      this.renderBaseAtlasLayer(ctx, atlas);
+    }
+
+    const strokeActiveTile = (tile: AtlasTile | null | undefined) => {
+      if (!tile) return;
+      ctx.strokeStyle = '#d9822b';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(tile.x + 0.5, tile.y + 0.5, Math.max(1, tile.width - 1), Math.max(1, tile.height - 1));
+    };
+
+    if (this.selectedTileName) {
+      const sel = atlas.tiles.find((t) => t.name === this.selectedTileName);
+      strokeActiveTile(sel);
+    }
+    if (this.hoveredTile && this.hoveredTile.name !== this.selectedTileName) {
+      strokeActiveTile(this.hoveredTile);
     }
   }
 
@@ -552,6 +777,7 @@ export class AtlasesPanel {
     const canvas = this.container.querySelector('#atl-canvas') as HTMLCanvasElement | null;
     zoomSlider?.addEventListener('input', () => {
       this.zoomPercent = parseInt(zoomSlider.value, 10) || 100;
+      this.renderedDomKey = this.progressiveComplete ? this.computeDomKey() : null;
       if (zoomDisplay) zoomDisplay.textContent = `${this.zoomPercent}%`;
       if (canvas) {
         canvas.style.width = `${Math.round((atlas.width * this.zoomPercent) / 100)}px`;
@@ -570,6 +796,7 @@ export class AtlasesPanel {
     const gridToggle = this.container.querySelector('#atl-grid-toggle') as HTMLInputElement | null;
     gridToggle?.addEventListener('change', () => {
       this.showGrid = gridToggle.checked;
+      this.renderedDomKey = this.progressiveComplete ? this.computeDomKey() : null;
       this.mountCanvas(atlas);
     });
 
@@ -618,23 +845,37 @@ export class AtlasesPanel {
       const y = Math.floor((e.offsetY || 0) / scale);
       const tile = hitTestAtlasTile(atlas, x, y);
       this.selectedTileName = tile ? tile.name : null;
+      this.renderedDomKey = this.progressiveComplete ? this.computeDomKey() : null;
       this.mountCanvas(atlas);
     });
 
-    // Tile list click
-    this.container.querySelectorAll<HTMLElement>('.atl-tile-item').forEach((el) => {
-      el.addEventListener('click', () => {
-        const name = el.dataset.name || '';
-        const found = atlas.tiles.find((t) => t.name === name) || null;
-        this.hoveredTile = found;
-        this.selectedTileName = found ? found.name : null;
-        this.render();
-      });
+    // Delegated tile list click (handles initial and progressively appended rows)
+    const tilesListEl = this.container.querySelector('#atl-tiles-list') as HTMLElement | null;
+    tilesListEl?.addEventListener('click', (e: Event) => {
+      const row = (e.target as HTMLElement | null)?.closest?.('.atl-tile-item') as HTMLElement | null;
+      if (!row) return;
+      const name = row.dataset.name || '';
+      const found = atlas.tiles.find((t) => t.name === name) || null;
+      this.hoveredTile = found;
+      this.selectedTileName = found ? found.name : null;
+      tilesListEl.querySelectorAll<HTMLElement>('.atl-tile-item').forEach((el) => el.classList.remove('sel'));
+      if (found) row.classList.add('sel');
+      const hoverInfo = this.container.querySelector('#atl-hover-info');
+      if (hoverInfo) {
+        hoverInfo.textContent = found
+          ? `Tile: ${found.name} | (${found.x}, ${found.y}) | ${found.width}×${found.height}px`
+          : 'Hover or click any tile on the atlas canvas to inspect coordinates';
+      }
+      this.renderedDomKey = this.progressiveComplete ? this.computeDomKey() : null;
+      this.mountCanvas(atlas);
     });
   }
 
   unmount(): void {
     this.destroyed = true;
+    this.renderedDomKey = null;
+    this.baseCanvasCache = null;
+    this.cancelProgressiveWork();
     if (this.unsubProgress) {
       this.unsubProgress();
       this.unsubProgress = null;

@@ -10,12 +10,12 @@ import {
 import { AsteroidPreview } from '../preview/asteroid-preview';
 import { generateAsteroidBlocks, type AsteroidBlocksResult, type AsteroidVoxelJson } from '../../core/asteroid-voxels';
 import { rollAsteroidShape, type AsteroidShapeSettings } from '../../core/asteroid-shape';
-import { globalProgress } from '../../core/async-progress';
+import { globalProgress, type ProgressReporter } from '../../core/async-progress';
 import { refChipHtml } from '../components/ref-chip';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { preserveRender } from '../components/render-preserve';
 import { installFieldTooltips } from '../components/field-help-tooltip';
-import { mountInlineProgress } from '../components/progress-bar';
+import { isRealBrowserDom, mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 
@@ -41,6 +41,11 @@ export class GenerationPanel {
   private generated: { key: string; result: AsteroidBlocksResult } | null = null;
   /** Preview radius from the Radius slider; null means the middle of the asteroid's Min/Max radius. */
   private previewRadius: number | null = null;
+  private storeRev = 0;
+  private renderedDomKey: string | null = null;
+  private activeRegenReporter: ProgressReporter | null = null;
+  private regenFrameToken = 0;
+  private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, callbacks?: ModHubCallbacks) {
     this.container = container;
@@ -52,6 +57,10 @@ export class GenerationPanel {
       if (kind === 'workspace') {
         this.ensureInitialData();
       }
+      if (kind === 'generation' || kind === 'workspace' || kind === 'saved' || kind === 'block') {
+        this.storeRev++;
+        this.renderedDomKey = null;
+      }
       if (kind === 'generation' || kind === 'workspace' || kind === 'saved') {
         if (detail?.entityId) {
           if (detail.entityId.startsWith('biome:')) {
@@ -61,13 +70,43 @@ export class GenerationPanel {
             this.selectedAsteroidId = detail.entityId;
           }
         }
+        if (this.container.dataset?.hubHidden === '1') return;
         this.render();
       }
     });
   }
 
+  private computeDomKey(): string {
+    return [
+      this.storeRev,
+      this.activeSubTab,
+      this.selectedAsteroidId || '',
+      this.selectedBiomeId || '',
+      this.selectedLayerIndex,
+    ].join('|');
+  }
+
+  /** Fast revision-checked revisit path (<2 ms when unchanged; re-attaches AsteroidPreview on next frame if disposed). */
+  activateCached(): boolean {
+    if (this.destroyed || this.container.children.length === 0) return false;
+    if (this.renderedDomKey !== this.computeDomKey()) return false;
+    if (this.activeSubTab === 'asteroids' && (!this.asteroidPreview || this.asteroidPreview.isDisposed)) {
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1' || this.activeSubTab !== 'asteroids') return;
+        const previewContainer = this.container.querySelector('#gen-ast-preview-container') as HTMLElement | null;
+        const ast = this.selectedAsteroidId ? this.store.entities.asteroids.get(this.selectedAsteroidId) : undefined;
+        if (!previewContainer || !ast) return;
+        this.asteroidPreview = new AsteroidPreview(previewContainer, { autoRotate: true });
+        const cached = this.generatedFor(ast);
+        if (cached) this.asteroidPreview.setBlocks(cached);
+        else this.scheduleAsteroidRegen(0);
+      });
+    }
+    return true;
+  }
 
   mount(container?: HTMLElement): void {
+    this.destroyed = false;
     if (container && container !== this.container) {
       this.container = container;
       preserveRender(this, this.container);
@@ -221,6 +260,7 @@ export class GenerationPanel {
             ? 'GeneratorJSON'
             : 'AsteroidJSON'),
     );
+    this.renderedDomKey = this.computeDomKey();
   }
 
   private renderSubTabContent(): string {
@@ -671,23 +711,56 @@ export class GenerationPanel {
                 </div>`).join('');
   }
 
+  private cancelPendingRegen(): void {
+    this.regenFrameToken++;
+    this.store.cancelBackground('asteroid-regen');
+    if (this.activeRegenReporter) {
+      this.activeRegenReporter.finish();
+      this.activeRegenReporter = null;
+    }
+  }
+
   /**
    * Regenerates the selected asteroid with the game's generator after `delayMs` of quiet (edits coalesce), then
    * updates the 3D preview, the shape line and the composition card from the same result.
+   * When `delayMs === 0`, begins the progress task synchronously on Frame 0 and yields a paint frame before
+   * computing voxel chunks so the inline spinner and global progress bar display immediately.
    */
   private scheduleAsteroidRegen(delayMs = 300): void {
-    this.store.scheduleBackground('asteroid-regen', delayMs, () => {
-      const ast = this.selectedAsteroidId ? this.store.entities.asteroids.get(this.selectedAsteroidId) : undefined;
-      if (!ast || this.activeSubTab !== 'asteroids') return;
-      const radius = this.previewRadiusFor(ast);
-      const reporter = globalProgress.beginTask({
-        id: 'generation-asteroid-voxels',
-        label: `Generating ${ast.Id} (r=${radius})`,
-        progress: 10,
-        scope: 'panel',
-        targetId: 'mh-sec-generation',
+    this.cancelPendingRegen();
+    if (delayMs > 0) {
+      this.store.scheduleBackground('asteroid-regen', delayMs, () => {
+        if (this.destroyed) return;
+        this.scheduleAsteroidRegen(0);
       });
+      return;
+    }
+
+    const astNow = this.selectedAsteroidId ? this.store.entities.asteroids.get(this.selectedAsteroidId) : undefined;
+    if (!astNow || this.activeSubTab !== 'asteroids' || this.destroyed) return;
+    const radiusNow = this.previewRadiusFor(astNow);
+    const token = ++this.regenFrameToken;
+    const reporter = globalProgress.beginTask({
+      id: 'generation-asteroid-voxels',
+      label: `Generating ${astNow.Id} (r=${radiusNow})`,
+      progress: 12,
+      scope: 'panel',
+      targetId: 'mh-sec-generation',
+    });
+    this.activeRegenReporter = reporter;
+
+    const run = () => {
+      if (token !== this.regenFrameToken || this.destroyed) {
+        if (this.activeRegenReporter === reporter) {
+          this.activeRegenReporter = null;
+        }
+        reporter.finish();
+        return;
+      }
       try {
+        const ast = this.selectedAsteroidId ? this.store.entities.asteroids.get(this.selectedAsteroidId) : undefined;
+        if (!ast || this.activeSubTab !== 'asteroids') return;
+        const radius = this.previewRadiusFor(ast);
         const key = this.generationKey(ast);
         if (!this.generated || this.generated.key !== key) {
           const a = ast as unknown as AsteroidVoxelJson;
@@ -706,9 +779,18 @@ export class GenerationPanel {
         if (note) note.textContent = this.compositionNote();
         reporter.update(100, 'Done');
       } finally {
+        if (this.activeRegenReporter === reporter) {
+          this.activeRegenReporter = null;
+        }
         reporter.finish();
       }
-    });
+    };
+
+    if (isRealBrowserDom(this.container) && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(run, 0));
+    } else {
+      this.store.scheduleBackground('asteroid-regen', 0, run);
+    }
   }
 
   private saveAsteroidChange(id: string, description: string): void {
@@ -1457,7 +1539,9 @@ export class GenerationPanel {
   }
 
   unmount(): void {
-    this.store.cancelBackground('asteroid-regen');
+    this.destroyed = true;
+    this.renderedDomKey = null;
+    this.cancelPendingRegen();
     if (this.unsubProgress) {
       this.unsubProgress();
       this.unsubProgress = null;
