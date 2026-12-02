@@ -198,6 +198,8 @@ export function createWorkspaceShell(opts: {
   }
 
   function updateWorkspaceHeader(): void {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    if (!document.getElementById('ctx-mod-btn')) return;
     const ws = studioStore.workspace;
     renderDocTabs();
     ribbon?.setWorkspace(activeWs);
@@ -524,6 +526,7 @@ export function createWorkspaceShell(opts: {
   }
 
   studioStore.onWorkChange((working, label) => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const dot = document.getElementById('app-state-dot');
     const text = document.getElementById('app-state-text');
     const pill = document.getElementById('app-state-pill');
@@ -539,12 +542,14 @@ export function createWorkspaceShell(opts: {
   });
 
   studioStore.onAutosave(() => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     if (studioStore.isWorking()) return;
     const text = document.getElementById('app-state-text');
     if (text) text.textContent = 'Autosaved · Ready';
   });
 
   studioStore.subscribe((kind) => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     updateWorkspaceHeader();
     ships.updateGameSetBadge();
     if (kind !== 'saved' && kind !== 'block') {
@@ -555,6 +560,7 @@ export function createWorkspaceShell(opts: {
   });
 
   const syncStatusTargetVersion = (): void => {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const el = document.getElementById('status-target-ver');
     if (el) el.textContent = `Target: ${getVersionProfile(studioStore.targetVersion).label}`;
   };
