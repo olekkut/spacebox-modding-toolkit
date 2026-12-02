@@ -1,12 +1,14 @@
 // Per-block 3D Studio undo/redo, workspace block-list undo/redo, and multi-entity JSON undo/redo
 // with baseline diffing for StudioStore.
 
+import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
 import {
   cloneTextureSlots,
   type StudioElement,
   type StudioProject,
   type TextureLayer,
 } from '../../core/model-studio';
+import { createFieldSchemaRegistry } from '../../core/spacebox-help';
 import type { StudioWorkspace } from '../../core/studio-workspace';
 import type { GameMode, PlayerSpawnParameters } from '../../core/player';
 import type { ItemJSON } from '../../core/items';
@@ -18,16 +20,21 @@ import type { MobJSON } from '../../core/mobs';
 import type { AsteroidConfig, BiomeConfig, GeneratorSettings } from '../../core/generation';
 import type { TutorialJSON } from '../../core/tutorials';
 import type { PackConfig } from '../../core/texture-pack';
+import { DEFAULT_VERSION_ID, type SpaceboxVersionId } from '../../schema/versions';
+import { loadCachedFieldHelpForVersion } from '../install-resources-cache';
 import {
   cloneProjectSnapshot,
   cloneStudioProject,
   type EntityHistoryEntry,
   type GameSetEntities,
+  type MigrationStoreSnapshot,
   type ProjectSnapshot,
   type StudioChangeDetail,
   type StudioChangeKind,
   type WorkspaceSnapshot,
 } from './store-types-and-autosave';
+
+export const MIGRATION_HISTORY_ENTITY_ID = '__migration__';
 
 export interface HistoryStoreHost {
   workspace: StudioWorkspace;
@@ -43,6 +50,12 @@ export interface HistoryStoreHost {
   entityRedo: EntityHistoryEntry[];
   entityBaseline: Map<string, string>;
   dirtyFiles: Set<string>;
+  targetVersion?: SpaceboxVersionId;
+  versionNotice?: string | null;
+  fieldSchema?: FieldSchemaRegistry;
+  fieldHelpLoadedFromInstall?: boolean;
+  _globalDirty?: boolean;
+  sessionListeners?: Set<() => void>;
   pulseActivity(label?: string): void;
   scheduleAutosave(): void;
   markDirty(filePath: string, notifyKind?: StudioChangeKind): void;
@@ -375,10 +388,137 @@ export function redoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   return true;
 }
 
+export function captureMigrationStoreSnapshotOnHost(host: HistoryStoreHost): MigrationStoreSnapshot {
+  const ws = host.workspace;
+  return {
+    targetVersion: host.targetVersion ?? ws.targetVersion ?? DEFAULT_VERSION_ID,
+    versionNotice: host.versionNotice ?? ws.versionNotice ?? null,
+    workspaceVersion: ws.version,
+    config: ws.config && typeof ws.config === 'object' ? (JSON.parse(JSON.stringify(ws.config)) as Record<string, unknown>) : {},
+    projects: ws.projects.map((p) => ({
+      blockId: p.meta.blockId,
+      rawBlockJson:
+        p.meta.rawBlockJson && typeof p.meta.rawBlockJson === 'object'
+          ? (JSON.parse(JSON.stringify(p.meta.rawBlockJson)) as Record<string, unknown>)
+          : undefined,
+      door:
+        p.meta.door && typeof p.meta.door === 'object'
+          ? (JSON.parse(JSON.stringify(p.meta.door)) as Record<string, unknown>)
+          : undefined,
+      drop: p.meta.drop,
+      ingredients: p.meta.ingredients.map((g) => ({ ...g })),
+    })),
+    items: Array.from(host.entities.items.entries()).map(([id, raw]) => [
+      id,
+      JSON.parse(JSON.stringify(raw)) as ItemJSON,
+    ]),
+    itemOrder: host.entities.itemOrder.slice(),
+    itemSpriteByItem: { ...host.entities.itemSpriteByItem },
+    blueprints: Array.from(host.entities.blueprints.entries()).map(([id, bp]) => [
+      id,
+      JSON.parse(JSON.stringify(bp)) as BlueprintJSON,
+    ]),
+    lootTables: Array.from(host.entities.lootTables.entries()).map(([id, lt]) => [
+      id,
+      JSON.parse(JSON.stringify(lt)) as LootTable,
+    ]),
+    disassemblyConfig: host.entities.disassemblyConfig
+      ? (JSON.parse(JSON.stringify(host.entities.disassemblyConfig)) as DisassemblyConfig)
+      : null,
+    disassemblyItems: Array.from(host.entities.disassemblyItems.entries()).map(([id, it]) => [
+      id,
+      JSON.parse(JSON.stringify(it)) as DisassemblyItemJSON,
+    ]),
+    dirtyFiles: Array.from(host.dirtyFiles),
+    globalDirty: Boolean(host._globalDirty),
+  };
+}
+
+export function restoreMigrationStoreSnapshotOnHost(host: HistoryStoreHost, snap: MigrationStoreSnapshot): void {
+  const ws = host.workspace;
+  host.targetVersion = snap.targetVersion;
+  host.versionNotice = snap.versionNotice;
+  ws.targetVersion = snap.targetVersion;
+  ws.versionNotice = snap.versionNotice ?? undefined;
+  ws.version = snap.workspaceVersion;
+  ws.config = JSON.parse(JSON.stringify(snap.config)) as Record<string, unknown>;
+
+  const count = Math.min(ws.projects.length, snap.projects.length);
+  for (let i = 0; i < count; i++) {
+    const proj = ws.projects[i]!;
+    const pSnap = snap.projects[i]!;
+    if (proj.meta.blockId !== pSnap.blockId) {
+      const prevId = proj.meta.blockId;
+      renameProjectBlockIdOnHost(host, proj, pSnap.blockId);
+      host.invalidateIcon(prevId);
+      host.invalidateIcon(pSnap.blockId);
+    }
+    proj.meta.rawBlockJson = pSnap.rawBlockJson
+      ? (JSON.parse(JSON.stringify(pSnap.rawBlockJson)) as Record<string, unknown>)
+      : undefined;
+    proj.meta.door = pSnap.door ? (JSON.parse(JSON.stringify(pSnap.door)) as Record<string, unknown>) : undefined;
+    proj.meta.drop = pSnap.drop;
+    proj.meta.ingredients = pSnap.ingredients.map((g) => ({ ...g }));
+    proj.meta.version = snap.workspaceVersion;
+  }
+
+  for (const oldId of host.entities.items.keys()) host.invalidateIcon(oldId);
+  host.entities.items = new Map(
+    snap.items.map(([id, raw]) => [id, JSON.parse(JSON.stringify(raw)) as ItemJSON]),
+  );
+  for (const newId of host.entities.items.keys()) host.invalidateIcon(newId);
+  host.entities.itemOrder = snap.itemOrder.slice();
+  host.entities.itemSpriteByItem = { ...snap.itemSpriteByItem };
+
+  host.entities.blueprints = new Map(
+    snap.blueprints.map(([id, bp]) => [id, JSON.parse(JSON.stringify(bp)) as BlueprintJSON]),
+  );
+  host.entities.lootTables = new Map(
+    snap.lootTables.map(([id, lt]) => [id, JSON.parse(JSON.stringify(lt)) as LootTable]),
+  );
+  host.entities.disassemblyConfig = snap.disassemblyConfig
+    ? (JSON.parse(JSON.stringify(snap.disassemblyConfig)) as DisassemblyConfig)
+    : null;
+  host.entities.disassemblyItems = new Map(
+    snap.disassemblyItems.map(([id, it]) => [id, JSON.parse(JSON.stringify(it)) as DisassemblyItemJSON]),
+  );
+
+  if ('fieldSchema' in host) {
+    host.fieldSchema = createFieldSchemaRegistry();
+    host.fieldHelpLoadedFromInstall = false;
+    const ver = snap.targetVersion;
+    void loadCachedFieldHelpForVersion(ver)
+      .then((bytes) => {
+        if (!bytes || host.targetVersion !== ver) return;
+        host.entities.installResources.set('Resources/Editor/field-help.json', bytes);
+        host.workspace.installResources = host.entities.installResources;
+        host.fieldSchema = createFieldSchemaRegistry(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+        host.fieldHelpLoadedFromInstall = true;
+        host.notify('resources');
+      })
+      .catch(() => {});
+  }
+
+  populateEntityBaselines(host, true);
+  host.notify('workspace', { entityId: MIGRATION_HISTORY_ENTITY_ID, action: 'update' });
+  host.notify('meta', { filePath: 'config.json', action: 'update' });
+  host.dirtyFiles = new Set(snap.dirtyFiles);
+  if ('_globalDirty' in host) {
+    host._globalDirty = snap.globalDirty;
+  }
+  if (host.sessionListeners) {
+    for (const fn of host.sessionListeners) fn();
+  }
+}
+
 export function undoEntityOnHost(host: HistoryStoreHost): boolean {
   const entry = host.entityUndo.pop();
   if (!entry) return false;
   host.entityRedo.push(entry);
+  if (entry.kind === 'workspace' && entry.entityId === MIGRATION_HISTORY_ENTITY_ID) {
+    restoreMigrationStoreSnapshotOnHost(host, entry.before as MigrationStoreSnapshot);
+    return true;
+  }
   if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
     const prevOrderIdx = entry.kind === 'item' ? host.entities.itemOrder.indexOf(entry.entityId) : -1;
     if (entry.kind === 'item' && Object.prototype.hasOwnProperty.call(host.entities.itemSpriteByItem, entry.entityId)) {
@@ -417,6 +557,10 @@ export function redoEntityOnHost(host: HistoryStoreHost): boolean {
   const entry = host.entityRedo.pop();
   if (!entry) return false;
   host.entityUndo.push(entry);
+  if (entry.kind === 'workspace' && entry.entityId === MIGRATION_HISTORY_ENTITY_ID) {
+    restoreMigrationStoreSnapshotOnHost(host, entry.after as MigrationStoreSnapshot);
+    return true;
+  }
   if (entry.previousEntityId && entry.previousEntityId !== entry.entityId) {
     const prevOrderIdx = entry.kind === 'item' ? host.entities.itemOrder.indexOf(entry.previousEntityId) : -1;
     if (entry.kind === 'item' && Object.prototype.hasOwnProperty.call(host.entities.itemSpriteByItem, entry.previousEntityId)) {

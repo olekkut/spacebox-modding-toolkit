@@ -11,12 +11,22 @@ import {
 import { createFieldSchemaRegistry } from '../../core/spacebox-help';
 import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
 import { parseLooseJson } from '../../core/gameset';
+import type { DisassemblyConfig } from '../../core/disassembly';
 import type { ItemJSON } from '../../core/items';
+import type { LootTable } from '../../core/loot';
+import type { BlueprintJSON } from '../../core/recipes';
 import {
   DEFAULT_VERSION_ID,
   detectTargetVersionFromWorkspace,
   type SpaceboxVersionId,
 } from '../../schema/versions';
+import {
+  applyMigration,
+  previewMigration,
+  type MigrationChange,
+  type MigrationPreview,
+  type MigrationWorkspaceInput,
+} from '../../schema/migrator';
 import type { WorkspaceValidationInput } from '../../schema/validator';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { loadCachedFieldHelpForVersion } from '../install-resources-cache';
@@ -28,7 +38,14 @@ import {
   type StudioSessionTab,
   type WorkspaceTabId,
 } from './store-types-and-autosave';
-import { pushWorkspaceUndoOnHost, type HistoryStoreHost } from './undo-history';
+import {
+  MIGRATION_HISTORY_ENTITY_ID,
+  captureMigrationStoreSnapshotOnHost,
+  populateEntityBaselines,
+  pushWorkspaceUndoOnHost,
+  renameProjectBlockIdOnHost,
+  type HistoryStoreHost,
+} from './undo-history';
 
 export interface SessionStoreHost extends HistoryStoreHost {
   targetVersion: SpaceboxVersionId;
@@ -453,6 +470,7 @@ export function buildValidationInputOnHost(
       Name: m.name,
       Type: m.rawType ?? m.type,
       ...(m.door ? { Door: m.door } : {}),
+      ...(m.drop !== undefined ? { Drop: m.drop } : {}),
     };
     return { id: m.blockId, raw };
   });
@@ -468,7 +486,309 @@ export function buildValidationInputOnHost(
     id,
     raw: raw as unknown as Record<string, unknown>,
   }));
-  return { config: cfg, blocks, items, projectiles, mobs };
+  const generator = host.entities.generatorSettings
+    ? (host.entities.generatorSettings as unknown as Record<string, unknown>)
+    : null;
+  const disassembly = host.entities.disassemblyConfig
+    ? (host.entities.disassemblyConfig as unknown as Record<string, unknown>)
+    : null;
+  let ships: Record<string, unknown> | null = null;
+  const shipsBytes = host.entities.rawFiles.get('ships.json');
+  if (shipsBytes && shipsBytes.byteLength > 0) {
+    try {
+      const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        ships = parsed as Record<string, unknown>;
+      }
+    } catch {}
+  }
+  const lootTables = Array.from(host.entities.lootTables.entries()).map(([id, entries]) => ({
+    id,
+    entries,
+  }));
+  const tutorials = Array.from(host.entities.tutorials.entries()).map(([id, raw]) => ({
+    id,
+    raw: raw as unknown as Record<string, unknown>,
+  }));
+  const gameModes = host.entities.gameModes.map((gm, idx) => ({
+    id: gm.Key || String(idx),
+    raw: gm as unknown as Record<string, unknown>,
+  }));
+  return {
+    config: cfg,
+    blocks,
+    items,
+    projectiles,
+    mobs,
+    generator,
+    ships,
+    disassembly,
+    lootTables,
+    tutorials,
+    gameModes,
+  };
+}
+
+function buildMigrationInputOnHost(host: Pick<SessionStoreHost, 'workspace' | 'entities' | 'targetVersion'>): {
+  input: MigrationWorkspaceInput;
+  realBpKeys: string[];
+  projectBpIndices: number[];
+} {
+  const ws = host.workspace;
+  const cfg: Record<string, unknown> = {
+    ...(ws.config && typeof ws.config === 'object'
+      ? (JSON.parse(JSON.stringify(ws.config)) as Record<string, unknown>)
+      : {}),
+    ...(ws.modId ? { ModId: ws.modId } : {}),
+    ...(ws.modName ? { ModName: ws.modName } : {}),
+    ...(ws.version ? { Version: ws.version } : {}),
+    ...(ws.extendsMod ? { Extends: ws.extendsMod } : {}),
+  };
+  const blocks = ws.projects.map((p) => {
+    const m = p.meta;
+    const raw: Record<string, unknown> =
+      m.rawBlockJson && typeof m.rawBlockJson === 'object'
+        ? {
+            ...(JSON.parse(JSON.stringify(m.rawBlockJson)) as Record<string, unknown>),
+            ID: m.blockId,
+            ...(m.door ? { Door: JSON.parse(JSON.stringify(m.door)) as Record<string, unknown> } : {}),
+            ...(m.drop !== undefined ? { Drop: m.drop } : {}),
+          }
+        : {
+            ID: m.blockId,
+            Name: m.name,
+            Type: m.rawType ?? m.type,
+            ...(m.door ? { Door: JSON.parse(JSON.stringify(m.door)) as Record<string, unknown> } : {}),
+            ...(m.drop !== undefined ? { Drop: m.drop } : {}),
+          };
+    return { id: m.blockId, raw };
+  });
+  const items = Array.from(host.entities.items.entries()).map(([id, raw]) => ({
+    id,
+    raw: JSON.parse(JSON.stringify(raw)) as Record<string, unknown>,
+  }));
+  const realBpKeys = Array.from(host.entities.blueprints.keys());
+  const blueprints: Array<{ id: string; raw: Record<string, unknown> }> = realBpKeys.map((id) => ({
+    id,
+    raw: JSON.parse(JSON.stringify(host.entities.blueprints.get(id)!)) as Record<string, unknown>,
+  }));
+  const projectBpIndices: number[] = [];
+  for (let i = 0; i < ws.projects.length; i++) {
+    const p = ws.projects[i]!;
+    if (!p.meta.isPatch && !host.entities.blueprints.has(p.meta.blockId) && p.meta.ingredients.length > 0) {
+      projectBpIndices.push(i);
+      blueprints.push({
+        id: p.meta.blockId,
+        raw: {
+          Product: { Item: p.meta.blockId, Quantity: p.meta.makes },
+          Ingredients: p.meta.ingredients.map((g) => ({ Item: g.item, Quantity: g.qty })),
+        },
+      });
+    }
+  }
+  const lootTables = Array.from(host.entities.lootTables.entries()).map(([id, entries]) => ({
+    id,
+    entries: JSON.parse(JSON.stringify(entries)) as unknown,
+  }));
+  const disassembly = host.entities.disassemblyConfig
+    ? (JSON.parse(JSON.stringify(host.entities.disassemblyConfig)) as Record<string, unknown>)
+    : null;
+
+  return {
+    input: {
+      targetVersion: host.targetVersion,
+      config: cfg,
+      blocks,
+      items,
+      blueprints,
+      lootTables,
+      disassembly,
+    },
+    realBpKeys,
+    projectBpIndices,
+  };
+}
+
+export function previewActiveMigrationOnHost(
+  host: Pick<SessionStoreHost, 'workspace' | 'entities' | 'targetVersion'>,
+  toVersion: SpaceboxVersionId = '0.1.6',
+): MigrationPreview {
+  const { input } = buildMigrationInputOnHost(host);
+  return previewMigration(input, host.targetVersion, toVersion);
+}
+
+export function applyActiveMigrationOnHost(
+  host: SessionStoreHost,
+  toVersion: SpaceboxVersionId = '0.1.6',
+): { applied: boolean; changes: MigrationChange[]; warnings: string[] } {
+  const fromVersion = host.targetVersion;
+  const { input, realBpKeys, projectBpIndices } = buildMigrationInputOnHost(host);
+  const res = applyMigration(input, fromVersion, toVersion);
+  if (!res.supported || !res.applied) {
+    return { applied: false, changes: res.changes, warnings: res.warnings };
+  }
+
+  const beforeSnap = captureMigrationStoreSnapshotOnHost(host);
+  const ws = host.workspace;
+
+  ws.config =
+    res.workspace.config && typeof res.workspace.config === 'object'
+      ? (JSON.parse(JSON.stringify(res.workspace.config)) as Record<string, unknown>)
+      : {};
+  if (typeof ws.config.Version === 'string' && ws.config.Version.trim()) {
+    ws.version = ws.config.Version;
+  }
+
+  host.targetVersion = toVersion;
+  ws.targetVersion = toVersion;
+  host.versionNotice = null;
+  ws.versionNotice = undefined;
+
+  for (let i = 0; i < ws.projects.length; i++) {
+    const proj = ws.projects[i]!;
+    const migBlock = res.workspace.blocks?.[i];
+    if (!migBlock) continue;
+    const prevId = proj.meta.blockId;
+    if (migBlock.id !== prevId) {
+      renameProjectBlockIdOnHost(host, proj, migBlock.id);
+      host.invalidateIcon(prevId);
+      host.invalidateIcon(migBlock.id);
+      const blockDir = proj.meta.isPatch ? `Blocks/Patches/${migBlock.id}` : `Blocks/Custom/${migBlock.id}`;
+      host.dirtyFiles.add(`${blockDir}/${migBlock.id}.json`);
+    }
+    const nextRaw = JSON.parse(JSON.stringify(migBlock.raw)) as Record<string, unknown>;
+    proj.meta.rawBlockJson = nextRaw;
+    const doorVal = nextRaw.Door ?? nextRaw.door;
+    if (doorVal && typeof doorVal === 'object' && !Array.isArray(doorVal)) {
+      proj.meta.door = JSON.parse(JSON.stringify(doorVal)) as Record<string, unknown>;
+    } else {
+      proj.meta.door = undefined;
+    }
+    const dropVal = nextRaw.Drop ?? nextRaw.drop;
+    if (typeof dropVal === 'string') {
+      proj.meta.drop = dropVal;
+    }
+    proj.meta.version = ws.version;
+  }
+
+  for (let k = 0; k < projectBpIndices.length; k++) {
+    const projIdx = projectBpIndices[k]!;
+    const migBp = res.workspace.blueprints?.[realBpKeys.length + k];
+    const ings = migBp?.raw?.Ingredients;
+    if (Array.isArray(ings)) {
+      const curMeta = ws.projects[projIdx]!.meta;
+      curMeta.ingredients = ings.map((ing: unknown, idx: number) => {
+        const rec = ing && typeof ing === 'object' ? (ing as Record<string, unknown>) : {};
+        return {
+          item: typeof rec.Item === 'string' ? rec.Item : curMeta.ingredients[idx]?.item ?? 'iron_panels',
+          qty: typeof rec.Quantity === 'number' ? rec.Quantity : curMeta.ingredients[idx]?.qty ?? 1,
+        };
+      });
+    }
+  }
+
+  const origItemKeys = Array.from(host.entities.items.keys());
+  const nextItems = new Map<string, ItemJSON>();
+  const nextOrder = host.entities.itemOrder.slice();
+  const nextSprites: Record<string, string> = { ...host.entities.itemSpriteByItem };
+  for (let i = 0; i < origItemKeys.length; i++) {
+    const oldId = origItemKeys[i]!;
+    const migItem = res.workspace.items?.[i];
+    if (!migItem) continue;
+    const nextRaw = JSON.parse(JSON.stringify(migItem.raw)) as unknown as ItemJSON;
+    nextItems.set(migItem.id, nextRaw);
+    if (migItem.id !== oldId) {
+      const ordIdx = nextOrder.indexOf(oldId);
+      if (ordIdx >= 0) nextOrder[ordIdx] = migItem.id;
+      if (Object.prototype.hasOwnProperty.call(nextSprites, oldId)) {
+        nextSprites[migItem.id] = nextSprites[oldId]!;
+        delete nextSprites[oldId];
+      }
+      host.invalidateIcon(oldId);
+      host.invalidateIcon(migItem.id);
+      const cat = nextRaw.Category || 'Materials';
+      host.dirtyFiles.add(`Items/${cat}/${migItem.id}/${migItem.id}.json`);
+    }
+  }
+  host.entities.items = nextItems;
+  host.entities.itemOrder = nextOrder;
+  host.entities.itemSpriteByItem = nextSprites;
+
+  const nextBlueprints = new Map<string, BlueprintJSON>();
+  for (let i = 0; i < realBpKeys.length; i++) {
+    const migBp = res.workspace.blueprints?.[i];
+    if (!migBp) continue;
+    nextBlueprints.set(migBp.id, JSON.parse(JSON.stringify(migBp.raw)) as unknown as BlueprintJSON);
+  }
+  host.entities.blueprints = nextBlueprints;
+
+  const nextLoot = new Map<string, LootTable>();
+  for (const lt of res.workspace.lootTables ?? []) {
+    if (Array.isArray(lt.entries)) {
+      nextLoot.set(lt.id, JSON.parse(JSON.stringify(lt.entries)) as LootTable);
+    }
+  }
+  host.entities.lootTables = nextLoot;
+
+  if (res.workspace.disassembly && typeof res.workspace.disassembly === 'object') {
+    const dCfg = JSON.parse(JSON.stringify(res.workspace.disassembly)) as unknown as DisassemblyConfig;
+    host.entities.disassemblyConfig = dCfg;
+    host.entities.disassemblyItems.clear();
+    for (const it of dCfg.Items ?? []) {
+      if (it && typeof it.Item === 'string' && it.Item) {
+        host.entities.disassemblyItems.set(it.Item, it);
+      }
+    }
+  }
+
+  host.fieldSchema = createFieldSchemaRegistry();
+  host.fieldHelpLoadedFromInstall = false;
+  void loadCachedFieldHelpForVersion(toVersion)
+    .then((bytes) => {
+      if (!bytes || host.targetVersion !== toVersion) return;
+      host.entities.installResources.set('Resources/Editor/field-help.json', bytes);
+      host.workspace.installResources = host.entities.installResources;
+      host.fieldSchema = createFieldSchemaRegistry(parseFieldHelpFile(new TextDecoder().decode(bytes)));
+      host.fieldHelpLoadedFromInstall = true;
+      host.notify('resources');
+    })
+    .catch(() => {});
+
+  host.dirtyFiles.add('config.json');
+  for (const c of res.changes) {
+    if (c.entityType === 'block') {
+      const targetId = c.kind === 'rename-id' && typeof c.toValue === 'string' ? c.toValue : c.entityId;
+      host.dirtyFiles.add(`block/${targetId}`);
+    } else if (c.entityType === 'loot') {
+      host.dirtyFiles.add(`Generation/Loot/${c.entityId}.json`);
+    } else if (c.entityType === 'disassembly') {
+      host.dirtyFiles.add('disassembly.json');
+    }
+  }
+  host._globalDirty = true;
+
+  populateEntityBaselines(host, true);
+  const afterSnap = captureMigrationStoreSnapshotOnHost(host);
+
+  host.entityUndo.push({
+    kind: 'workspace',
+    entityId: MIGRATION_HISTORY_ENTITY_ID,
+    filePath: 'config.json',
+    description: `Migrate workspace from Spacebox ${fromVersion} to ${toVersion}`,
+    before: beforeSnap,
+    after: afterSnap,
+    timestamp: Date.now(),
+  });
+  if (host.entityUndo.length > 50) host.entityUndo.shift();
+  host.entityRedo = [];
+
+  host.pulseActivity('migrate');
+  host.scheduleAutosave();
+  host.notify('workspace', { entityId: MIGRATION_HISTORY_ENTITY_ID, action: 'update' });
+  host.notify('meta', { filePath: 'config.json', action: 'update' });
+  emitSessionListeners(host);
+
+  return { applied: true, changes: res.changes, warnings: res.warnings };
 }
 
 export function replaceWorkspaceOnHost(
