@@ -14,11 +14,10 @@ export interface MobVectorJSON {
   x?: number;
   y?: number;
   z?: number;
-  [key: string]: unknown;
 }
 
 export interface MobPartJSON {
-  Model: string;
+  Model?: string;
   Pivot?: MobVectorJSON;
   Rotation?: MobVectorJSON;
   Trigger?: string;
@@ -27,7 +26,6 @@ export interface MobPartJSON {
   FoldedOffset?: MobVectorJSON;
   FoldedRotation?: MobVectorJSON;
   Sway?: number;
-  [key: string]: unknown;
 }
 
 export interface MobVariantJSON {
@@ -35,7 +33,6 @@ export interface MobVariantJSON {
   Texture?: string;
   Weight?: number;
   Parts?: MobPartJSON[];
-  [key: string]: unknown;
 }
 
 export interface MobGunJSON {
