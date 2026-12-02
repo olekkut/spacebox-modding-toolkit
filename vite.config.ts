@@ -151,6 +151,8 @@ export default defineConfig({
             { name: 'three-core', test: /node_modules[\\/]three[\\/]build/ },
             { name: 'three-controls', test: /node_modules[\\/]three[\\/]examples/ },
             { name: 'vendor-codecs', test: /node_modules[\\/](?:fflate|fast-png|nucleation)/ },
+            { name: 'schema-rules', test: /src[\\/]schema[\\/]/ },
+            { name: 'field-help', test: /src[\\/]core[\\/](?:spacebox-help|field-schema)/ },
             { name: 'schema-core', test: /src[\\/](?:core|schema)[\\/]/ },
             { name: 'ui-previews', test: /src[\\/]ui[\\/](?:preview[\\/]|block-thumb-renderer)/ },
             {
