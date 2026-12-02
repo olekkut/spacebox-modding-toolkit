@@ -12,10 +12,23 @@ import {
 
 export type DiagnosticSeverity = 'error' | 'warning' | 'deprecated';
 
+export type SchemaEntityType =
+  | 'config'
+  | 'block'
+  | 'item'
+  | 'projectile'
+  | 'mob'
+  | 'loot'
+  | 'ships'
+  | 'disassembly'
+  | 'tutorial'
+  | 'generator'
+  | 'gamemode';
+
 export interface SchemaDiagnostic {
   severity: DiagnosticSeverity;
   code: string;
-  entityType: 'config' | 'block' | 'item' | 'projectile' | 'mob';
+  entityType: SchemaEntityType;
   entityId: string;
   field?: string;
   message: string;
@@ -28,6 +41,12 @@ export interface WorkspaceValidationInput {
   items?: Array<{ id: string; raw: Record<string, unknown> }>;
   projectiles?: Array<{ id: string; raw: Record<string, unknown> }>;
   mobs?: Array<{ id: string; raw: Record<string, unknown> }>;
+  generator?: Record<string, unknown> | null;
+  ships?: Record<string, unknown> | null;
+  disassembly?: Record<string, unknown> | null;
+  lootTables?: Array<{ id: string; entries: unknown }>;
+  tutorials?: Array<{ id: string; raw: Record<string, unknown> }>;
+  gameModes?: Array<{ id: string; raw: Record<string, unknown> }>;
 }
 
 export interface WorkspaceValidationResult {
@@ -94,6 +113,29 @@ function getNestedCi(obj: Record<string, unknown>, dottedPath: string): { presen
   return { present: cur !== undefined, value: cur };
 }
 
+const DOOR_V016_KEYS = [
+  'AutoCloseMode',
+  'PowerUsage',
+  'SlideDirections',
+  'OpenInPlace',
+  'Key',
+  'NeedsPower',
+  'Split',
+] as const;
+
+/**
+ * Returns true if `block.Door` already uses 0.1.6-native door properties (in which case
+ * `"AutoClose": false` intentionally selects 0.1.6 powered-only auto-close rather than legacy 0.1.5 never-close).
+ */
+export function hasNative016DoorSemantics(block: Record<string, unknown>): boolean {
+  const doorHit = getNestedCi(block, 'Door');
+  if (!isPlainObject(doorHit.value)) return false;
+  for (const key of DOOR_V016_KEYS) {
+    if (getNestedCi(doorHit.value, key).present) return true;
+  }
+  return false;
+}
+
 function checkDeclaredFields(
   raw: Record<string, unknown>,
   entityType: SchemaDiagnostic['entityType'],
@@ -136,10 +178,9 @@ function checkDeclaredFields(
 
     // 3. Field deprecated in current target version
     if (meta.deprecatedIn && compareVersions(meta.deprecatedIn, versionId) <= 0) {
-      // Special precision for Door.AutoClose: only misleading/deprecated when explicitly false without AutoCloseMode
+      // Door.AutoClose: false only warns on legacy 0.1.5 doors lacking 0.1.6 Door properties
       if (meta.name === 'Door.AutoClose') {
-        const hasNewMode = getNestedCi(raw, 'Door.AutoCloseMode').present;
-        if (hit.value === false && !hasNewMode) {
+        if (hit.value === false && !hasNative016DoorSemantics(raw)) {
           out.push({
             severity: 'deprecated',
             code: 'FIELD_DEPRECATED',
@@ -461,6 +502,169 @@ export function validateMobForVersion(
   return out;
 }
 
+export function validateGeneratorForVersion(
+  generator: Record<string, unknown>,
+  versionId: SpaceboxVersionId,
+): SchemaDiagnostic[] {
+  if (!isPlainObject(generator)) return [invalidRootDiagnostic('generator', 'Generation/generator.json')];
+  const out: SchemaDiagnostic[] = [];
+  checkDeclaredFields(generator, 'generator', 'Generation/generator.json', versionId, out);
+  return out;
+}
+
+export function validateShipsForVersion(
+  ships: Record<string, unknown>,
+  versionId: SpaceboxVersionId,
+): SchemaDiagnostic[] {
+  if (!isPlainObject(ships)) return [invalidRootDiagnostic('ships', 'ships.json')];
+  const out: SchemaDiagnostic[] = [];
+  checkDeclaredFields(ships, 'ships', 'ships.json', versionId, out);
+  return out;
+}
+
+export function validateDisassemblyForVersion(
+  disassembly: Record<string, unknown>,
+  versionId: SpaceboxVersionId,
+): SchemaDiagnostic[] {
+  if (!isPlainObject(disassembly)) return [invalidRootDiagnostic('disassembly', 'disassembly.json')];
+  const out: SchemaDiagnostic[] = [];
+  checkDeclaredFields(disassembly, 'disassembly', 'disassembly.json', versionId, out);
+  return out;
+}
+
+export function validateLootTableForVersion(
+  entries: unknown,
+  versionId: SpaceboxVersionId,
+  tableId = 'loot',
+): SchemaDiagnostic[] {
+  if (!Array.isArray(entries)) {
+    return [
+      {
+        severity: 'error',
+        code: 'INVALID_ENTITY_ROOT',
+        entityType: 'loot',
+        entityId: tableId,
+        message: 'loot table root must be a JSON array.',
+      },
+    ];
+  }
+  const out: SchemaDiagnostic[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!isPlainObject(entry)) {
+      out.push(invalidRootDiagnostic('loot', `${tableId}[${i}]`));
+      continue;
+    }
+    checkDeclaredFields(entry, 'loot', `${tableId}[${i}]`, versionId, out);
+    const pickHit = getNestedCi(entry, 'Pick');
+    if (Array.isArray(pickHit.value)) {
+      for (let j = 0; j < pickHit.value.length; j++) {
+        const sub = pickHit.value[j];
+        if (!isPlainObject(sub)) {
+          out.push(invalidRootDiagnostic('loot', `${tableId}[${i}].Pick[${j}]`));
+          continue;
+        }
+        checkDeclaredFields(sub, 'loot', `${tableId}[${i}].Pick[${j}]`, versionId, out);
+      }
+    }
+  }
+  return out;
+}
+
+export function validateTutorialForVersion(
+  tutorial: Record<string, unknown>,
+  versionId: SpaceboxVersionId,
+  fallbackId = 'tutorial',
+): SchemaDiagnostic[] {
+  if (!isPlainObject(tutorial)) return [invalidRootDiagnostic('tutorial', fallbackId)];
+  const out: SchemaDiagnostic[] = [];
+  const profile = getVersionProfile(versionId);
+  const allowedTasks = new Set(profile.tutorialTasks);
+  const allowed016Tasks = new Set(getVersionProfile('0.1.6').tutorialTasks);
+  const idHit = getNestedCi(tutorial, 'Id');
+  const entityId = typeof idHit.value === 'string' && idHit.value.trim() ? idHit.value.trim() : fallbackId;
+
+  checkDeclaredFields(tutorial, 'tutorial', entityId, versionId, out);
+
+  const checkTaskNode = (node: unknown, pathLabel: string): void => {
+    if (!isPlainObject(node)) return;
+    const tHit = getNestedCi(node, 'Type');
+    if (tHit.present) {
+      if (typeof tHit.value !== 'string') {
+        out.push({
+          severity: 'error',
+          code: 'INVALID_FIELD_TYPE',
+          entityType: 'tutorial',
+          entityId,
+          field: pathLabel,
+          message: `Tutorial task "${pathLabel}.Type" must be of type string.`,
+        });
+      } else if (tHit.value.trim()) {
+        const taskType = tHit.value.trim().toLowerCase();
+        if (!allowedTasks.has(taskType)) {
+          const in016 = allowed016Tasks.has(taskType);
+          out.push({
+            severity: 'error',
+            code: in016 ? 'TUTORIAL_TASK_REQUIRES_NEWER_VERSION' : 'UNKNOWN_TUTORIAL_TASK',
+            entityType: 'tutorial',
+            entityId,
+            field: `${pathLabel}.Type`,
+            message: in016
+              ? `Tutorial task "${tHit.value}" requires Spacebox 0.1.6+ (current target is ${versionId}).`
+              : `Unknown tutorial task type "${tHit.value}" for Spacebox ${versionId}.`,
+            suggestion: in016 ? 'Switch workspace target version to Spacebox 0.1.6.' : undefined,
+          });
+        }
+      }
+    }
+    const subTasks = getNestedCi(node, 'Tasks');
+    if (Array.isArray(subTasks.value)) {
+      for (let k = 0; k < subTasks.value.length; k++) {
+        checkTaskNode(subTasks.value[k], `${pathLabel}.Tasks[${k}]`);
+      }
+    }
+  };
+
+  const chaptersHit = getNestedCi(tutorial, 'Chapters');
+  if (Array.isArray(chaptersHit.value)) {
+    for (let ci = 0; ci < chaptersHit.value.length; ci++) {
+      const chap = chaptersHit.value[ci];
+      if (!isPlainObject(chap)) continue;
+      const stepsHit = getNestedCi(chap, 'Steps');
+      if (!Array.isArray(stepsHit.value)) continue;
+      for (let si = 0; si < stepsHit.value.length; si++) {
+        const step = stepsHit.value[si];
+        if (!isPlainObject(step)) continue;
+        const singleTask = getNestedCi(step, 'Task');
+        if (singleTask.present) checkTaskNode(singleTask.value, `Chapters[${ci}].Steps[${si}].Task`);
+        const multiTasks = getNestedCi(step, 'Tasks');
+        if (Array.isArray(multiTasks.value)) {
+          for (let ti = 0; ti < multiTasks.value.length; ti++) {
+            checkTaskNode(multiTasks.value[ti], `Chapters[${ci}].Steps[${si}].Tasks[${ti}]`);
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
+export function validateGameModeForVersion(
+  mode: Record<string, unknown>,
+  versionId: SpaceboxVersionId,
+  fallbackId = 'gamemode',
+): SchemaDiagnostic[] {
+  if (!isPlainObject(mode)) return [invalidRootDiagnostic('gamemode', fallbackId)];
+  const out: SchemaDiagnostic[] = [];
+  const keyHit = getNestedCi(mode, 'Key');
+  const entityId = typeof keyHit.value === 'string' && keyHit.value.trim() ? keyHit.value.trim() : fallbackId;
+  const rulesHit = getNestedCi(mode, 'Rules');
+  const target = isPlainObject(rulesHit.value) ? rulesHit.value : mode;
+  checkDeclaredFields(target, 'gamemode', entityId, versionId, out);
+  return out;
+}
+
 export function validateWorkspaceForVersion(
   input: WorkspaceValidationInput,
   versionId: SpaceboxVersionId,
@@ -494,6 +698,33 @@ export function validateWorkspaceForVersion(
   for (const m of Array.isArray(input.mobs) ? input.mobs : []) {
     if (!m || typeof m !== 'object') continue;
     diagnostics.push(...validateMobForVersion(m.raw, versionId, typeof m.id === 'string' && m.id ? m.id : 'mob'));
+  }
+  if (input.generator !== undefined && input.generator !== null) {
+    diagnostics.push(...validateGeneratorForVersion(input.generator, versionId));
+  }
+  if (input.ships !== undefined && input.ships !== null) {
+    diagnostics.push(...validateShipsForVersion(input.ships, versionId));
+  }
+  if (input.disassembly !== undefined && input.disassembly !== null) {
+    diagnostics.push(...validateDisassemblyForVersion(input.disassembly, versionId));
+  }
+  for (const lt of Array.isArray(input.lootTables) ? input.lootTables : []) {
+    if (!lt || typeof lt !== 'object') continue;
+    diagnostics.push(
+      ...validateLootTableForVersion(lt.entries, versionId, typeof lt.id === 'string' && lt.id ? lt.id : 'loot'),
+    );
+  }
+  for (const tut of Array.isArray(input.tutorials) ? input.tutorials : []) {
+    if (!tut || typeof tut !== 'object') continue;
+    diagnostics.push(
+      ...validateTutorialForVersion(tut.raw, versionId, typeof tut.id === 'string' && tut.id ? tut.id : 'tutorial'),
+    );
+  }
+  for (const gm of Array.isArray(input.gameModes) ? input.gameModes : []) {
+    if (!gm || typeof gm !== 'object') continue;
+    diagnostics.push(
+      ...validateGameModeForVersion(gm.raw, versionId, typeof gm.id === 'string' && gm.id ? gm.id : 'gamemode'),
+    );
   }
 
   const counts = { error: 0, warning: 0, deprecated: 0 };
