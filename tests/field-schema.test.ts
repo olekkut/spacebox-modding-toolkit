@@ -15,6 +15,15 @@ describe('field schema registry', () => {
     expect(d.default).toBeUndefined();
     expect(d.min).toBeUndefined();
     expect(parseFieldHelp('C', 'Damage', 'Damage 0-255.')).toMatchObject({ min: 0, max: 255, optional: false });
+    expect(parseFieldHelp('B', 'Type', 'Behavior class. Default: "block".')).toMatchObject({ default: 'block', optional: true });
+    expect(parseFieldHelp('B', 'Size', 'Grid footprint 1-16 (default 1x1x1).')).toMatchObject({ min: 1, max: 16 });
+    expect(parseFieldHelp('B', 'Size', 'Grid footprint 1-16 (default 1x1x1).').default).toBeUndefined();
+    expect(parseFieldHelp('SeatJSON', 'Offset', 'Forward shift -0.5 to 0.5. Default 0.')).toMatchObject({
+      default: 0,
+      min: -0.5,
+      max: 0.5,
+      optional: true,
+    });
   });
 
   it('lets a loaded help file override built-ins and clamps to ranges', () => {

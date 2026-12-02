@@ -1,7 +1,12 @@
 // Compact DCC "?" field-help badges & popover tooltips backed by FieldSchemaRegistry
-// (surfaces official Resources/Editor/field-help.json when loaded, with BUILTIN_FIELD_HELP fallback).
+// (surfaces official Resources/Editor/field-help.json when loaded, with BUILTIN_FIELD_HELP fallback,
+// including nested Spacebox 0.1.6 section paths like BlockJSON -> Gravity.BlackHole.Power).
 
-import type { FieldSchema, FieldSchemaRegistry } from '../../core/field-schema';
+import {
+  resolveNestedSchemaType,
+  type FieldSchema,
+  type FieldSchemaRegistry,
+} from '../../core/field-schema';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { fieldNameFromLabel } from './field-menu';
 
@@ -13,7 +18,11 @@ export interface ResolvedFieldHelp {
 }
 
 const SECTION_FALLBACKS: Record<string, readonly string[]> = {
-  ModConfig: ['ModConfig', 'Modlighting', 'ShipPhysicsSettings'],
+  ModConfig: ['ModConfig', 'Modlighting', 'ShipPhysicsSettings', 'StartPresetJSON', 'WorldRulesData', 'ServerRules'],
+  ShipPhysicsSettings: ['ShipPhysicsSettings', 'ModConfig'],
+  StartPresetJSON: ['StartPresetJSON', 'WorldRulesData', 'ServerRules', 'GameModeJSON', 'GameModeRulesJSON', 'DefaultItem'],
+  WorldRulesData: ['WorldRulesData', 'ServerRules', 'StartPresetJSON'],
+  ServerRules: ['ServerRules', 'WorldRulesData', 'StartPresetJSON'],
   BlockJSON: [
     'BlockJSON',
     'CannonJSON',
@@ -21,42 +30,89 @@ const SECTION_FALLBACKS: Record<string, readonly string[]> = {
     'PowerGeneratorJSON',
     'ThrusterJSON',
     'DoorJSON',
+    'AirlockJSON',
+    'SeatJSON',
     'SignJSON',
+    'NeonSignJSON',
     'PictureFrameJSON',
+    'ChargerJSON',
     'PipeJSON',
+    'SorterJSON',
     'GravityGeneratorJSON',
+    'GravityBlackHoleJSON',
+    'GravityPresetJSON',
+    'FallDamageJSON',
     'OxygenGeneratorJSON',
     'DnaReconstructorJSON',
+    'DnaReconstructorSoundsJSON',
     'DisassemblerJSON',
+    'AssemblerJSON',
+    'RepairBenchJSON',
+    'DispenserJSON',
     'ProcessingJSON',
     'ConsumerJSON',
     'ShipConsoleJSON',
     'ShipCameraJSON',
+    'GyroscopeJSON',
+    'SpotlightJSON',
+    'TankJSON',
+    'FuelPortJSON',
+    'RepellentJSON',
     'CableJSON',
     'SoundGroup',
     'FaceTextures',
     'TextureGroup',
+    'BlockTypes',
+    'BlockComponents',
   ],
   ItemJSON: [
     'ItemJSON',
     'WeaponItemJSON',
+    'WeaponChargeJSON',
+    'WeaponHomingJSON',
+    'ChargeRangeJSON',
     'DrillItemJSON',
     'ConsumableItemJSON',
+    'BoostJSON',
     'EquipmentJSON',
     'MobSpawnerItemJSON',
     'RepairToolItemJSON',
+    'RepairMaterialJSON',
     'PictureItemJSON',
+    'LocatorItemJSON',
+    'MeleeItemJSON',
     'FlashlightSettings',
     'RadarSettings',
+    'ItemTypes',
   ],
-  ProjectileJSON: ['ProjectileJSON'],
-  MobJSON: ['MobJSON', 'MobSoundsJSON', 'MobDeathParticlesJSON', 'MobSpawnJSON'],
+  ProjectileJSON: ['ProjectileJSON', 'ProjectileEmpJSON'],
+  MobJSON: [
+    'MobJSON',
+    'MobGunJSON',
+    'MobCombatJSON',
+    'MobBeamJSON',
+    'MobGlowJSON',
+    'MobLauncherJSON',
+    'MobHomingJSON',
+    'MobPartJSON',
+    'MobVariantJSON',
+    'MobVectorJSON',
+    'MobSoundsJSON',
+    'MobDeathParticlesJSON',
+    'MobSpawnJSON',
+    'MobBehaviours',
+  ],
   PlayerSpawnJSON: ['PlayerSpawnJSON', 'SpawnParametersJSON', 'DefaultItem', 'GameModeJSON', 'GameModeRulesJSON'],
-  GameModeJSON: ['GameModeJSON', 'GameModeRulesJSON', 'PlayerSpawnJSON'],
-  GameModeRulesJSON: ['GameModeRulesJSON', 'GameModeJSON'],
+  GameModeJSON: ['GameModeJSON', 'GameModeRulesJSON', 'PlayerSpawnJSON', 'ServerRules'],
+  GameModeRulesJSON: ['GameModeRulesJSON', 'GameModeJSON', 'ServerRules'],
   AsteroidJSON: [
     'AsteroidJSON',
     'AsteroidShapeJSON',
+    'AsteroidLobesJSON',
+    'AsteroidDoubleJSON',
+    'AsteroidTorusJSON',
+    'AsteroidBiteJSON',
+    'AsteroidCratersJSON',
     'AsteroidLayerJSON',
     'AsteroidVeinJSON',
     'AsteroidCavitiesJSON',
@@ -64,32 +120,58 @@ const SECTION_FALLBACKS: Record<string, readonly string[]> = {
     'WormSettingsJSON',
     'BiomeJSON',
     'GeneratorJSON',
+    'SpacerSpawnJSON',
+    'StructureRuleJSON',
+    'StructureFogJSON',
   ],
   AsteroidVeinJSON: ['AsteroidVeinJSON', 'AsteroidLayerJSON', 'AsteroidJSON'],
-  BiomeJSON: ['BiomeJSON', 'GeneratorJSON', 'AsteroidJSON', 'WormSettingsJSON'],
-  GeneratorJSON: ['GeneratorJSON', 'BiomeJSON', 'AsteroidJSON', 'PlayerSpawnJSON'],
-  RecipeJSON: ['RecipeJSON', 'BlueprintJSON', 'CraftingCategory', 'CraftingJSON', 'RecipesJSON', 'ingredient', 'ingridient', 'product'],
+  BiomeJSON: ['BiomeJSON', 'GeneratorJSON', 'AsteroidJSON', 'WormSettingsJSON', 'StructureRuleJSON'],
+  GeneratorJSON: [
+    'GeneratorJSON',
+    'SpacerSpawnJSON',
+    'StructureRuleJSON',
+    'StructureFogJSON',
+    'BiomeJSON',
+    'AsteroidJSON',
+    'PlayerSpawnJSON',
+  ],
+  StructureJSON: [
+    'StructureJSON',
+    'StructurePaletteJSON',
+    'StructureSlotJSON',
+    'StructurePoolJSON',
+    'StructurePoolPieceJSON',
+    'StructureRuleJSON',
+    'StructureFogJSON',
+  ],
+  StructureRuleJSON: ['StructureRuleJSON', 'StructureFogJSON', 'StructureJSON', 'GeneratorJSON'],
+  RecipeJSON: ['RecipeJSON', 'BlueprintJSON', 'CraftingCategory', 'CraftingJSON', 'RecipesJSON', 'RecipejSONType', 'ingredient', 'ingridient', 'product'],
   BlueprintJSON: ['BlueprintJSON', 'RecipeJSON', 'CraftingCategory', 'CraftingJSON', 'ingridient', 'ingredient', 'product'],
   CraftingCategory: ['CraftingCategory', 'CraftingJSON', 'BlueprintJSON', 'RecipeJSON'],
   DisassemblyItemJSON: ['DisassemblyItemJSON', 'DisassemblyJSON', 'DisassemblyProductJSON'],
   DisassemblyJSON: ['DisassemblyJSON', 'DisassemblyItemJSON', 'DisassemblyProductJSON'],
   LootEntry: ['LootEntry'],
-  TutorialJSON: ['TutorialJSON', 'TutorialChapterJSON', 'TutorialStepJSON', 'TutorialTaskJSON', 'TutorialRewardJSON'],
+  TutorialJSON: ['TutorialJSON', 'TutorialChapterJSON', 'TutorialStepJSON', 'TutorialTaskJSON', 'TutorialRewardJSON', 'TutorialTasks'],
   TutorialChapterJSON: ['TutorialChapterJSON', 'TutorialJSON', 'TutorialStepJSON', 'TutorialRewardJSON'],
-  TutorialStepJSON: ['TutorialStepJSON', 'TutorialTaskJSON', 'TutorialChapterJSON', 'TutorialJSON', 'TutorialRewardJSON'],
+  TutorialStepJSON: ['TutorialStepJSON', 'TutorialTaskJSON', 'TutorialChapterJSON', 'TutorialJSON', 'TutorialRewardJSON', 'TutorialTasks'],
   TexturePackInfo: ['TexturePackInfo'],
 };
 
 const FIELD_ALIASES: Record<string, readonly string[]> = {
   OxygenInterval: ['OxygenConsumeInterval'],
+  OptionalMods: ['OptionalIncludes'],
   BlockID: ['ID', 'BlockId', 'Id'],
   BlockType: ['Type'],
   DropItemID: ['Drop'],
   DoorAutoCloseMode: ['AutoCloseMode', 'AutoClose'],
+  Singularity: ['BlackHole'],
   ProjectileID: ['Projectile', 'ID'],
   BlastRadius: ['Radius'],
   PowerOutput: ['Power'],
   ColumnsRows: ['StorageSize'],
+  CraftDuration: ['CraftTime'],
+  FuelCapacity: ['Capacity'],
+  UnitsItem: ['UnitsPerItem'],
   ItemType: ['Type'],
   SpriteKeyPath: ['Sprite'],
   AmmoItem: ['Ammo'],
@@ -100,6 +182,7 @@ const FIELD_ALIASES: Record<string, readonly string[]> = {
   EntityDamage: ['Damage'],
   MaxBlocksDestroy: ['MaximumBlocksCanDestroy'],
   ImpactRadius: ['ImpactExplosionRadius'],
+  EmpSettings: ['Emp'],
   MobID: ['Id', 'ID'],
   DisplayName: ['Name'],
   WanderSpeed: ['Speed'],
@@ -160,6 +243,9 @@ const STAGE_SECTION_TYPES: Record<string, string> = {
   disassembly: 'DisassemblyItemJSON',
   loot: 'LootEntry',
   generation: 'AsteroidJSON',
+  structures: 'StructureJSON',
+  ships: 'ShipPhysicsSettings',
+  presets: 'StartPresetJSON',
   tutorials: 'TutorialJSON',
   pack: 'TexturePackInfo',
 };
@@ -174,7 +260,11 @@ function normalizeLabelToField(rawLabel: string): string {
   return fieldNameFromLabel(withoutBrackets);
 }
 
-/** Resolves a field's schema description across primary type, section aliases, and UI label aliases. */
+/**
+ * Resolves a field's schema description across nested 0.1.6 section paths
+ * (e.g. `BlockJSON` + `Gravity.BlackHole.Power` or `BlockJSON.Airlock` + `PullSeconds`),
+ * primary type, section fallbacks, and UI label aliases.
+ */
 export function resolveFieldHelp(
   registry: FieldSchemaRegistry,
   primaryType: string,
@@ -186,9 +276,59 @@ export function resolveFieldHelp(
     return fallback ? { type: primaryType, field: rawField, description: fallback } : null;
   }
 
-  const candidateTypes = SECTION_FALLBACKS[primaryType] ?? (primaryType ? [primaryType] : []);
-  const aliasFields = FIELD_ALIASES[cleaned] ?? [];
-  const candidateFields = [cleaned, ...aliasFields.filter((f) => f !== cleaned)];
+  let effectivePrimary = primaryType.trim();
+  let effectiveField = cleaned;
+
+  // Resolve dotted nested paths (e.g. BlockJSON + "Gravity.BlackHole.Power" or "BlockJSON.Door" + "SlideDirections")
+  if (effectivePrimary.includes('.') || effectiveField.includes('.')) {
+    const directNested = registry.resolvePath(effectivePrimary, effectiveField);
+    if (directNested && directNested.description) {
+      return {
+        type: directNested.type,
+        field: directNested.field,
+        description: directNested.description,
+        schema: directNested,
+      };
+    }
+
+    const typeParts = effectivePrimary
+      .split('.')
+      .map((s) => s.replace(/\[\d*\]/g, '').trim())
+      .filter(Boolean);
+    const fieldParts = effectiveField
+      .split('.')
+      .map((s) => s.replace(/\[\d*\]/g, '').trim())
+      .filter(Boolean);
+
+    if (fieldParts.length > 0) {
+      const leaf = fieldParts[fieldParts.length - 1]!;
+      const sectionChain = [
+        ...(typeParts.length > 1 ? typeParts.slice(1) : []),
+        ...fieldParts.slice(0, -1),
+      ];
+      const known = new Set(registry.types());
+      const narrowedType = resolveNestedSchemaType(typeParts[0] ?? '', sectionChain, known);
+      if (narrowedType) {
+        effectivePrimary = narrowedType;
+      }
+      effectiveField = leaf;
+
+      // Retry nested path with field aliases on the leaf segment (e.g. "Gravity.BlackHole.BlastRadius" -> "Radius")
+      const leafAliases = FIELD_ALIASES[leaf] ?? [];
+      for (const alias of leafAliases) {
+        const hit = registry.get(effectivePrimary, alias);
+        if (hit && hit.description) {
+          return { type: effectivePrimary, field: alias, description: hit.description, schema: hit };
+        }
+      }
+    }
+  } else {
+    effectiveField = effectiveField.replace(/\[\d*\]/g, '');
+  }
+
+  const candidateTypes = SECTION_FALLBACKS[effectivePrimary] ?? (effectivePrimary ? [effectivePrimary] : []);
+  const aliasFields = FIELD_ALIASES[effectiveField] ?? [];
+  const candidateFields = [effectiveField, ...aliasFields.filter((f) => f !== effectiveField)];
 
   for (const t of candidateTypes) {
     for (const f of candidateFields) {
@@ -218,7 +358,7 @@ export function resolveFieldHelp(
   }
 
   if (fallback) {
-    return { type: primaryType || 'Schema', field: cleaned, description: fallback };
+    return { type: effectivePrimary || 'Schema', field: effectiveField, description: fallback };
   }
   return null;
 }
@@ -346,25 +486,66 @@ function bindPopoverDelegation(root: HTMLElement): void {
   });
 }
 
+function collectAncestorSectionContext(
+  row: HTMLElement,
+  stopRoot: HTMLElement,
+): { ancestorType: string; sectionChain: string[] } {
+  let ancestorType = '';
+  const sections: string[] = [];
+  let cur: HTMLElement | null = row.parentElement;
+  while (cur) {
+    const sec = cur.dataset?.helpSection;
+    if (sec) {
+      sections.unshift(sec);
+    }
+    if (!ancestorType && cur.dataset?.helpType) {
+      ancestorType = cur.dataset.helpType;
+    }
+    if (cur === stopRoot || cur.classList?.contains('mh-stage')) {
+      break;
+    }
+    cur = cur.parentElement;
+  }
+  return { ancestorType, sectionChain: sections };
+}
+
 function inferRowType(
   row: HTMLElement,
   labelEl: HTMLElement,
+  stopRoot: HTMLElement,
   defaultType: string | ((row: HTMLElement) => string),
 ): string {
   const explicit = labelEl.dataset.helpType || row.dataset.helpType;
-  if (explicit) return explicit;
-  if (typeof defaultType === 'function') {
-    const resolved = defaultType(row);
-    if (resolved) return resolved;
-  } else if (defaultType) {
-    return defaultType;
+  const rowSection = labelEl.dataset.helpSection || row.dataset.helpSection || '';
+  if (explicit) {
+    return rowSection ? `${explicit}.${rowSection}` : explicit;
   }
-  const stage = typeof row.closest === 'function' ? row.closest('.mh-stage') : null;
-  if (stage && stage.id.startsWith('mh-sec-')) {
-    const sec = stage.id.slice('mh-sec-'.length);
-    return STAGE_SECTION_TYPES[sec] ?? '';
+
+  const { ancestorType, sectionChain } = collectAncestorSectionContext(row, stopRoot);
+  if (rowSection) {
+    sectionChain.push(rowSection);
   }
-  return '';
+
+  let base = ancestorType;
+  if (!base) {
+    if (typeof defaultType === 'function') {
+      base = defaultType(row) || '';
+    } else if (defaultType) {
+      base = defaultType;
+    }
+  }
+  if (!base) {
+    const stage = typeof row.closest === 'function' ? row.closest('.mh-stage') : null;
+    if (stage && stage.id.startsWith('mh-sec-')) {
+      const sec = stage.id.slice('mh-sec-'.length);
+      base = STAGE_SECTION_TYPES[sec] ?? '';
+    }
+  }
+
+  if (sectionChain.length > 0) {
+    return base ? `${base}.${sectionChain.join('.')}` : sectionChain.join('.');
+  }
+  return base;
 }
 
 /**
@@ -402,7 +583,7 @@ export function installFieldTooltips(
     const fieldCandidate = explicitField || normalizeLabelToField(rawLabel);
     if (!fieldCandidate) return;
 
-    const primaryType = inferRowType(row, labelEl, defaultType);
+    const primaryType = inferRowType(row, labelEl, root, defaultType);
     const resolved = resolveFieldHelp(schema, primaryType, fieldCandidate);
     if (!resolved || !resolved.description) return;
 
