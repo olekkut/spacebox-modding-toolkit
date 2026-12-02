@@ -68,36 +68,63 @@ test('Journey 7: Hybrid Tiling & Floating Window Manager keyboard ergonomics, in
   await page.keyboard.press('Alt+F');
   await expect(blocksPanel).toHaveClass(/\bdock-floating\b/);
 
-  const floatRadius = await blocksPanel.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-  expect(floatRadius).toBe('8px');
-
-  // Drag floating window near top of 3D viewport -> must NOT show ruler crosshairs or hijack top half of viewport
-  const vpBox = await page.locator('#ws-studio #st-vp-wrap').boundingBox();
-  const barBox = await blocksPanel.locator(':scope > .dock-titlebar').boundingBox();
-  expect(vpBox).not.toBeNull();
-  expect(barBox).not.toBeNull();
-
-  await page.mouse.move(barBox!.x + 60, barBox!.y + 12);
-  await page.mouse.down();
-  await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + 10, { steps: 6 });
-  await expect(page.locator('#ws-studio .dock-snap-guide')).toHaveCount(0);
-  await expect(page.locator('#ws-studio .dock-snap-preview')).toBeHidden();
-
-  // Approach actual left dock edge -> verify calm studio drop indicator (8px radius, 1px subtle border, discreet badge)
-  const stageBox = await page.locator('#ws-studio').boundingBox();
-  await page.mouse.move(stageBox!.x + 8, stageBox!.y + stageBox!.height * 0.5, { steps: 6 });
-  const snapPreview = page.locator('#ws-studio .dock-snap-preview');
-  await expect(snapPreview).toBeVisible();
-  const dropStyle = await snapPreview.evaluate((el) => {
+  const floatVisuals = await blocksPanel.evaluate((el) => {
     const cs = getComputedStyle(el);
     return {
       radius: cs.borderTopLeftRadius,
       borderWidth: cs.borderTopWidth,
+      shadow: cs.boxShadow,
+    };
+  });
+  expect(floatVisuals.radius).toBe('8px');
+  expect(floatVisuals.borderWidth).toBe('1px');
+  expect(floatVisuals.shadow).not.toBe('none');
+
+  // Drag floating window over 3D viewport center AND near top of 3D viewport -> must NOT show orange ruler crosshairs (`showSnapGuides: false`) or hijack top half of viewport
+  const vpBox = await page.locator('#ws-studio #st-vp-wrap').boundingBox();
+  const barBox = await blocksPanel.locator(':scope > .dock-titlebar').boundingBox();
+  const texBarBox = await texturesPanel.locator(':scope > .dock-titlebar').boundingBox();
+  expect(vpBox).not.toBeNull();
+  expect(barBox).not.toBeNull();
+  expect(texBarBox).not.toBeNull();
+
+  await page.mouse.move(barBox!.x + 60, barBox!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + vpBox!.height * 0.45, { steps: 6 });
+  await expect(page.locator('#ws-studio .dock-snap-guide')).toHaveCount(0);
+  await expect(page.locator('#ws-studio .dock-snap-preview')).toBeHidden();
+
+  await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + 10, { steps: 6 });
+  await expect(page.locator('#ws-studio .dock-snap-guide')).toHaveCount(0);
+  await expect(page.locator('#ws-studio .dock-snap-preview')).toBeHidden();
+
+  // Approach docked panel header -> verify calm drop indicator triggers on intentional header hover without loud orange banner
+  await page.mouse.move(texBarBox!.x + 48, texBarBox!.y + 10, { steps: 6 });
+  const snapPreview = page.locator('#ws-studio .dock-snap-preview');
+  await expect(snapPreview).toBeVisible();
+  await expect(page.locator('#ws-studio .dock-snap-guide')).toHaveCount(0);
+
+  // Approach actual left dock edge -> verify calm studio drop indicator (8px radius, 1px subtle border, discreet pill badge, zero giant orange banner)
+  const stageBox = await page.locator('#ws-studio').boundingBox();
+  await page.mouse.move(stageBox!.x + 8, stageBox!.y + stageBox!.height * 0.5, { steps: 6 });
+  await expect(snapPreview).toBeVisible();
+  const dropStyle = await snapPreview.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const badge = el.querySelector<HTMLElement>('.dock-snap-badge');
+    const badgeRect = badge?.getBoundingClientRect();
+    return {
+      radius: cs.borderTopLeftRadius,
+      borderWidth: cs.borderTopWidth,
       bg: cs.backgroundColor,
+      badgeText: badge?.textContent ?? '',
+      badgeHeight: badgeRect ? Math.round(badgeRect.height) : 0,
     };
   });
   expect(dropStyle.radius).toBe('8px');
   expect(dropStyle.borderWidth).toBe('1px');
+  expect(dropStyle.bg).not.toContain('217, 130, 43');
+  expect(dropStyle.badgeText).not.toMatch(/Snap Top Half|Split Tile Top/i);
+  expect(dropStyle.badgeHeight).toBeLessThanOrEqual(30);
   // Return to viewport center so window stays floating cleanly, then re-dock via Alt+F
   await page.mouse.move(vpBox!.x + 180, vpBox!.y + 120, { steps: 4 });
   await page.mouse.up();
