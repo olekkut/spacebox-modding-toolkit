@@ -2,15 +2,21 @@ import type {
   ItemJSON,
   ItemType,
   EquipmentSlot,
-  RGBColor,
   WeaponItemJSON,
+  MeleeItemJSON,
   DrillItemJSON,
   ConsumableItemJSON,
   EquipmentItemJSON,
   RepairToolItemJSON,
   MobSpawnerItemJSON,
   PictureItemJSON,
+  LocatorItemJSON,
+  WeaponChargeJSON,
+  WeaponHomingJSON,
+  BoostJSON,
+  ChargeRangeJSON,
 } from '../../core/items';
+import { getVersionProfile } from '../../schema/versions';
 import { iconSvg } from '../components/icons';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
@@ -120,14 +126,14 @@ export class ItemsPanel {
       let lastPluginSig = this.computePluginSig();
 
       this.unsub = this.store.subscribe((kind, detail) => {
-        if (kind === 'item' || kind === 'workspace' || kind === 'paint' || kind === 'resources') {
+        if (kind === 'item' || kind === 'workspace' || kind === 'meta' || kind === 'paint' || kind === 'resources') {
           this.storeRev++;
         }
         if (kind === 'workspace') {
           this.ensureInitialData();
         }
-        if (kind === 'item' || kind === 'workspace') {
-          if (detail?.entityId && detail.entityId !== 'order') {
+        if (kind === 'item' || kind === 'workspace' || kind === 'meta') {
+          if (detail?.entityId && detail.entityId !== 'order' && kind === 'item') {
             this.selectedId = detail.entityId;
           }
           if (this.container.dataset?.hubHidden === '1') {
@@ -172,6 +178,7 @@ export class ItemsPanel {
       this.selectedId ?? '',
       cur?.Name ?? '',
       cur?.Type ?? '',
+      this.store.targetVersion,
       this.filterText,
       this.filterType,
       this.computePluginSig(),
@@ -256,12 +263,18 @@ export class ItemsPanel {
   }
 
   private renderInner(): void {
+    this.store.seedMissingEntityBaselines();
     if (!this.selectedId || !this.store.entities.items.has(this.selectedId)) {
       this.selectedId = this.store.entities.itemOrder[0] ?? Array.from(this.store.entities.items.keys())[0] ?? null;
     }
 
     syncRegistryWithStore(this.store);
     const selectedItem = this.selectedId ? this.store.entities.items.get(this.selectedId) : null;
+    const allowedFilterTypes = new Set<string>(getVersionProfile(this.store.targetVersion).itemTypes);
+    for (const it of this.store.entities.items.values()) {
+      if (it.Type) allowedFilterTypes.add(it.Type);
+    }
+    const filterTypeOpts = Array.from(allowedFilterTypes);
     const itemPluginActionsHtml =
       selectedItem && this.selectedId
         ? renderEntityPluginActionsHtml(
@@ -292,15 +305,8 @@ export class ItemsPanel {
               <input type="text" id="it-search-in" class="dcc-input" value="${escapeHtml(this.filterText)}" placeholder="Search items..." />
               <div style="display:flex;gap:4px;">
                 <select id="it-type-filter-sel" class="dcc-input" style="flex:1;">
-                  <option value="all">All Types</option>
-                  <option value="item">item</option>
-                  <option value="weapon">weapon</option>
-                  <option value="drill">drill</option>
-                  <option value="consumable">consumable</option>
-                  <option value="mob_spawner">mob_spawner</option>
-                  <option value="equipment">equipment</option>
-                  <option value="repair_tool">repair_tool</option>
-                  <option value="picture">picture</option>
+                  <option value="all" ${this.filterType === 'all' ? 'selected' : ''}>All Types</option>
+                  ${filterTypeOpts.map((t) => `<option value="${escapeHtml(t)}" ${this.filterType === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
                 </select>
                 <button type="button" id="it-new-item-btn" style="padding:2px 8px;">+ New</button>
               </div>
@@ -535,48 +541,70 @@ export class ItemsPanel {
     }
 
     const typeStr = item.Type || 'item';
+    const allowedItemTypes = getVersionProfile(this.store.targetVersion).itemTypes;
+    const typeOptions = allowedItemTypes.includes(typeStr) ? allowedItemTypes : [typeStr, ...allowedItemTypes];
     const glow = item.GlowColor ?? { r: 0, g: 0, b: 0 };
     const glowHex = `#${[glow.r, glow.g, glow.b].map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`;
+    const repMats = Array.isArray(item.RepairMaterials) ? item.RepairMaterials : [];
+    const repMatsHtml = repMats
+      .map(
+        (rm, idx) => `
+        <div class="it-repmat-row" style="display:flex;gap:4px;align-items:center;width:100%;">
+          <input type="text" class="it-repmat-item dcc-input mono" data-idx="${idx}" value="${escapeHtml(rm.Item ?? '')}" placeholder="item_id" style="flex:1;" />
+          <input type="number" class="it-repmat-qty dcc-input" data-idx="${idx}" min="1" max="255" value="${rm.Quantity ?? 1}" style="width:54px;" />
+          <button type="button" class="it-repmat-pick dcc-icon-btn" data-idx="${idx}" title="Pick Item" style="padding:0 5px;">...</button>
+          <button type="button" class="it-repmat-del dcc-icon-btn btn-danger" data-idx="${idx}" title="Remove" style="padding:0 5px;">x</button>
+        </div>`,
+      )
+      .join('');
 
     return `
       <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Common Item Properties</span></div>
       <div class="dcc-sec-body dcc-prop-grid">
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="ID">
           <div class="dcc-prop-label">ID (Identifier)</div>
           <div class="dcc-prop-val"><input type="text" id="it-id-in" class="dcc-input mono" value="${escapeHtml(item.ID)}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Name">
           <div class="dcc-prop-label">Name (Display)</div>
           <div class="dcc-prop-val"><input type="text" id="it-name-in" class="dcc-input" value="${escapeHtml(item.Name)}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Category">
           <div class="dcc-prop-label">Category</div>
           <div class="dcc-prop-val"><input type="text" id="it-cat-in" class="dcc-input" value="${escapeHtml(item.Category ?? 'Materials')}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Type">
           <div class="dcc-prop-label">Item Type</div>
           <div class="dcc-prop-val">
-            <select id="it-type-sel" class="dcc-input">
-              <option value="item" ${typeStr === 'item' ? 'selected' : ''}>item</option>
-              <option value="weapon" ${typeStr === 'weapon' ? 'selected' : ''}>weapon</option>
-              <option value="drill" ${typeStr === 'drill' ? 'selected' : ''}>drill</option>
-              <option value="consumable" ${typeStr === 'consumable' ? 'selected' : ''}>consumable</option>
-              <option value="mob_spawner" ${typeStr === 'mob_spawner' ? 'selected' : ''}>mob_spawner</option>
-              <option value="equipment" ${typeStr === 'equipment' ? 'selected' : ''}>equipment</option>
-              <option value="repair_tool" ${typeStr === 'repair_tool' ? 'selected' : ''}>repair_tool</option>
-              <option value="picture" ${typeStr === 'picture' ? 'selected' : ''}>picture</option>
+            <select id="it-type-sel" class="dcc-input" value="${escapeHtml(typeStr)}">
+              ${typeOptions.map((t) => `<option value="${escapeHtml(t)}" ${typeStr === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
             </select>
           </div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="MaxStack">
           <div class="dcc-prop-label">MaxStack</div>
           <div class="dcc-prop-val"><input type="number" id="it-maxstack-in" class="dcc-input" min="1" max="255" value="${item.MaxStack ?? 64}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Durability">
+          <div class="dcc-prop-label">Durability (0.1.6)</div>
+          <div class="dcc-prop-val"><input type="number" id="it-durability-in" class="dcc-input" min="0" value="${item.Durability ?? 0}" placeholder="0 = indestructible" /></div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="BindsToOwner">
+          <div class="dcc-prop-label">BindsToOwner (0.1.6)</div>
+          <div class="dcc-prop-val"><input type="checkbox" id="it-binds-chk" ${item.BindsToOwner ? 'checked' : ''} /></div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="RepairMaterials" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
+          <div class="dcc-prop-label">RepairMaterials [ ${repMats.length} ]</div>
+          <div class="dcc-prop-val" style="flex-direction:column;align-items:flex-start;gap:4px;">
+            ${repMatsHtml}
+            <button type="button" id="it-repmat-add-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10.5px;">${iconSvg('plus', 10)} Add Material</button>
+          </div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="ModelDepth">
           <div class="dcc-prop-label">ModelDepth</div>
           <div class="dcc-prop-val"><input type="number" id="it-depth-in" class="dcc-input" step="0.05" min="0.05" max="5" value="${item.ModelDepth ?? 1.0}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="GlowColor">
           <div class="dcc-prop-label">GlowColor</div>
           <div class="dcc-prop-val">
             <input type="color" id="it-glow-picker" value="${glowHex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
@@ -587,11 +615,11 @@ export class ItemsPanel {
             </div>
           </div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Sprite">
           <div class="dcc-prop-label">Sprite Key / Path</div>
           <div class="dcc-prop-val"><input type="text" id="it-sprite-in" class="dcc-input mono" value="${escapeHtml(item.Sprite ?? '')}" placeholder="e.g. iron_plate_sprite" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Description">
           <div class="dcc-prop-label">Description</div>
           <div class="dcc-prop-val"><input type="text" id="it-desc-in" class="dcc-input" value="${escapeHtml(item.Description ?? '')}" placeholder="Item flavor text or utility..." /></div>
         </div>
@@ -687,51 +715,140 @@ export class ItemsPanel {
     switch (type) {
       case 'weapon': {
         const w = item as WeaponItemJSON;
+        const charge = w.Charge;
+        const homing = w.Homing;
+        const chargeRanges = ['Power', 'Damage', 'BlockDamage', 'Speed', 'Recoil', 'Pitch'] as const;
+        const chargeHtml = charge
+          ? `<div class="dcc-prop-grid" data-help-section="Charge" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
+              <div class="dcc-prop-row" data-help-field="MaxTime"><div class="dcc-prop-label">Charge.MaxTime</div><div class="dcc-prop-val"><input type="number" id="it-wc-maxtime-in" class="dcc-input" step="0.1" min="0.05" value="${charge.MaxTime ?? 1.5}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="MinCharge"><div class="dcc-prop-label">Charge.MinCharge</div><div class="dcc-prop-val"><input type="number" id="it-wc-mincharge-in" class="dcc-input" step="0.05" min="0" value="${charge.MinCharge ?? 0.3}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="DrainPerSecond"><div class="dcc-prop-label">Charge.DrainPerSecond</div><div class="dcc-prop-val"><input type="number" id="it-wc-drain-in" class="dcc-input" step="1" min="0" value="${charge.DrainPerSecond ?? 25}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="ChargeSound"><div class="dcc-prop-label">Charge.ChargeSound</div><div class="dcc-prop-val"><input type="text" id="it-wc-csnd-in" class="dcc-input mono" value="${escapeHtml(charge.ChargeSound ?? '')}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="FizzleSound"><div class="dcc-prop-label">Charge.FizzleSound</div><div class="dcc-prop-val"><input type="text" id="it-wc-fsnd-in" class="dcc-input mono" value="${escapeHtml(charge.FizzleSound ?? '')}" /></div></div>
+              ${chargeRanges
+                .map((rk) => {
+                  const rg = charge[rk] as ChargeRangeJSON | undefined;
+                  return `<div class="dcc-prop-row" data-help-field="${rk}">
+                    <div class="dcc-prop-label">Charge.${rk}</div>
+                    <div class="dcc-prop-val">
+                      <div class="dcc-vec2" style="flex:1;">
+                        <label class="st-axis ax"><span>Min</span><input type="number" id="it-wc-${rk}-Min" class="it-wc-range" data-rkey="${rk}" data-bound="Min" step="0.05" value="${rg?.Min ?? 0}" /></label>
+                        <label class="st-axis ay"><span>Max</span><input type="number" id="it-wc-${rk}-Max" class="it-wc-range" data-rkey="${rk}" data-bound="Max" step="0.05" value="${rg?.Max ?? 1}" /></label>
+                      </div>
+                    </div>
+                  </div>`;
+                })
+                .join('')}
+            </div>`
+          : '';
+        const homingHtml = homing
+          ? `<div class="dcc-prop-grid" data-help-section="Homing" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
+              <div class="dcc-prop-row" data-help-field="Speed"><div class="dcc-prop-label">Homing.Speed</div><div class="dcc-prop-val"><input type="number" id="it-wh-speed-in" class="dcc-input" step="0.5" min="0" value="${homing.Speed ?? 10}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="TurnRate"><div class="dcc-prop-label">Homing.TurnRate</div><div class="dcc-prop-val"><input type="number" id="it-wh-turn-in" class="dcc-input" step="5" min="0" value="${homing.TurnRate ?? 160}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Cone"><div class="dcc-prop-label">Homing.Cone</div><div class="dcc-prop-val"><input type="number" id="it-wh-cone-in" class="dcc-input" step="1" min="0" max="180" value="${homing.Cone ?? 22}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Range"><div class="dcc-prop-label">Homing.Range</div><div class="dcc-prop-val"><input type="number" id="it-wh-range-in" class="dcc-input" step="1" min="0" value="${homing.Range ?? 40}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="LifeTime"><div class="dcc-prop-label">Homing.LifeTime</div><div class="dcc-prop-val"><input type="number" id="it-wh-life-in" class="dcc-input" step="0.5" min="0" value="${homing.LifeTime ?? 5}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Health"><div class="dcc-prop-label">Homing.Health</div><div class="dcc-prop-val"><input type="number" id="it-wh-hp-in" class="dcc-input" step="1" min="0" value="${homing.Health ?? 1}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Look"><div class="dcc-prop-label">Homing.Look</div><div class="dcc-prop-val"><input type="text" id="it-wh-look-in" class="dcc-input mono" value="${escapeHtml(homing.Look ?? '')}" placeholder="optional mesh" /></div></div>
+              <div class="dcc-prop-row" data-help-field="LookScale"><div class="dcc-prop-label">Homing.LookScale</div><div class="dcc-prop-val"><input type="number" id="it-wh-lookscale-in" class="dcc-input" step="0.05" min="0.05" value="${homing.LookScale ?? 1}" /></div></div>
+            </div>`
+          : '';
         return `
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Projectile">
             <div class="dcc-prop-label">Projectile ID</div>
             <div class="dcc-prop-val">
               <input type="text" id="it-w-proj-in" class="dcc-input mono" value="${escapeHtml(w.Projectile ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-proj-pick" style="padding:1px 6px;">Browse...</button>
             </div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="ReloadTime">
             <div class="dcc-prop-label">ReloadTime (s)</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-reload-in" class="dcc-input" step="0.05" min="0.05" value="${w.ReloadTime ?? 0.35}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="PowerUsage">
             <div class="dcc-prop-label">PowerUsage</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-power-in" class="dcc-input" min="0" max="255" value="${w.PowerUsage ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Ammo">
             <div class="dcc-prop-label">Ammo Item</div>
             <div class="dcc-prop-val">
               <input type="text" id="it-w-ammo-in" class="dcc-input mono" value="${escapeHtml(w.Ammo ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-ammo-pick" style="padding:1px 6px;">Pick...</button>
             </div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Spread">
             <div class="dcc-prop-label">Spread (0-255)</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-spread-in" class="dcc-input" min="0" max="255" value="${w.Spread ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Recoil">
             <div class="dcc-prop-label">Recoil (0-255)</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-recoil-in" class="dcc-input" min="0" max="255" value="${w.Recoil ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="AnimationPushback">
             <div class="dcc-prop-label">AnimationPushback</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-push-in" class="dcc-input" step="0.05" min="0" max="255" value="${w.AnimationPushback ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="AnimationSpeed">
             <div class="dcc-prop-label">AnimationSpeed</div>
             <div class="dcc-prop-val"><input type="number" id="it-w-aspeed-in" class="dcc-input" step="0.05" min="0" value="${w.AnimationSpeed ?? 1}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="ShotSound">
             <div class="dcc-prop-label">ShotSound</div>
             <div class="dcc-prop-val">
               <input type="text" id="it-w-sound-in" class="dcc-input mono" value="${escapeHtml(w.ShotSound ?? '')}" style="flex:1;" />
               <button type="button" id="it-w-sound-pick" style="padding:1px 6px;">Sound...</button>
             </div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="ClickToFire">
+            <div class="dcc-prop-label">ClickToFire (0.1.6)</div>
+            <div class="dcc-prop-val"><input type="checkbox" id="it-w-clickfire-chk" ${w.ClickToFire ? 'checked' : ''} /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="ClickFireRateBonus">
+            <div class="dcc-prop-label">ClickFireRateBonus</div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-clickbonus-in" class="dcc-input" min="0" step="1" value="${w.ClickFireRateBonus ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Silent">
+            <div class="dcc-prop-label">Silent (0.1.6)</div>
+            <div class="dcc-prop-val"><input type="checkbox" id="it-w-silent-chk" ${w.Silent ? 'checked' : ''} /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Charge">
+            <div class="dcc-prop-label">Charge Mechanic</div>
+            <div class="dcc-prop-val"><label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;"><input type="checkbox" id="it-w-charge-chk" ${charge ? 'checked' : ''} /> Hold-to-charge</label></div>
+          </div>
+          ${chargeHtml}
+          <div class="dcc-prop-row" data-help-field="Homing">
+            <div class="dcc-prop-label">Homing Guidance</div>
+            <div class="dcc-prop-val"><label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;"><input type="checkbox" id="it-w-homing-chk" ${homing ? 'checked' : ''} /> Target seeking</label></div>
+          </div>
+          ${homingHtml}
+        `;
+      }
+      case 'melee': {
+        const ml = item as MeleeItemJSON;
+        return `
+          <div class="dcc-prop-row" data-help-field="Damage">
+            <div class="dcc-prop-label">Damage</div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-damage-in" class="dcc-input" min="0" step="1" value="${ml.Damage ?? 14}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Range">
+            <div class="dcc-prop-label">Range</div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-range-in" class="dcc-input" min="0.5" step="0.1" value="${ml.Range ?? 2.4}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Cooldown">
+            <div class="dcc-prop-label">Cooldown (s)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-cd-in" class="dcc-input" min="0.05" step="0.05" value="${ml.Cooldown ?? 0.45}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="PowerUsage">
+            <div class="dcc-prop-label">PowerUsage</div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-power-in" class="dcc-input" min="0" value="${ml.PowerUsage ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="SwingSound">
+            <div class="dcc-prop-label">SwingSound</div>
+            <div class="dcc-prop-val"><input type="text" id="it-mel-swing-in" class="dcc-input mono" value="${escapeHtml(ml.SwingSound ?? '')}" placeholder="knifeSwing" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="HitSound">
+            <div class="dcc-prop-label">HitSound</div>
+            <div class="dcc-prop-val"><input type="text" id="it-mel-hit-in" class="dcc-input mono" value="${escapeHtml(ml.HitSound ?? '')}" placeholder="knifeHit" /></div>
           </div>
         `;
       }
@@ -776,37 +893,55 @@ export class ItemsPanel {
       }
       case 'consumable': {
         const c = item as ConsumableItemJSON;
+        const boost = c.Boost;
+        const boostHtml = boost
+          ? `<div class="dcc-prop-grid" data-help-section="Boost" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
+              <div class="dcc-prop-row" data-help-field="Type"><div class="dcc-prop-label">Boost.Type</div><div class="dcc-prop-val"><input type="text" id="it-cb-type-in" class="dcc-input mono" value="${escapeHtml(boost.Type ?? 'ore_sense')}" placeholder="ore_sense, regen, night_vision" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Seconds"><div class="dcc-prop-label">Boost.Seconds</div><div class="dcc-prop-val"><input type="number" id="it-cb-sec-in" class="dcc-input" min="0" step="1" value="${boost.Seconds ?? 20}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Amount"><div class="dcc-prop-label">Boost.Amount</div><div class="dcc-prop-val"><input type="number" id="it-cb-amt-in" class="dcc-input" step="0.5" value="${boost.Amount ?? 1}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Blocks"><div class="dcc-prop-label">Boost.Blocks</div><div class="dcc-prop-val"><input type="text" id="it-cb-blocks-in" class="dcc-input mono" value="${escapeHtml((boost.Blocks ?? []).join(', '))}" placeholder="iron_ore, uranium_ore" /></div></div>
+            </div>`
+          : '';
         return `
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="HealAmount">
             <div class="dcc-prop-label">HealAmount</div>
             <div class="dcc-prop-val"><input type="number" id="it-c-heal-in" class="dcc-input" min="0" max="255" value="${c.HealAmount ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="PowerAmount">
             <div class="dcc-prop-label">PowerAmount</div>
             <div class="dcc-prop-val"><input type="number" id="it-c-power-in" class="dcc-input" min="0" max="255" value="${c.PowerAmount ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="OxygenAmount">
             <div class="dcc-prop-label">OxygenAmount</div>
             <div class="dcc-prop-val"><input type="number" id="it-c-oxygen-in" class="dcc-input" min="0" max="255" value="${c.OxygenAmount ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="UseCooldown">
             <div class="dcc-prop-label">UseCooldown (s)</div>
             <div class="dcc-prop-val"><input type="number" id="it-c-cd-in" class="dcc-input" step="0.5" value="${c.UseCooldown ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Sound">
             <div class="dcc-prop-label">Sound</div>
             <div class="dcc-prop-val">
               <input type="text" id="it-c-sound-in" class="dcc-input mono" value="${escapeHtml(c.Sound ?? '')}" style="flex:1;" />
               <button type="button" id="it-c-sound-pick" style="padding:1px 6px;">Sound...</button>
             </div>
           </div>
+          <div class="dcc-prop-row" data-help-field="SoundVolume">
+            <div class="dcc-prop-label">SoundVolume (0.1.6)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-vol-in" class="dcc-input" step="0.05" min="0" max="2" value="${c.SoundVolume ?? 1}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Boost">
+            <div class="dcc-prop-label">Boost Buff (0.1.6)</div>
+            <div class="dcc-prop-val"><label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;"><input type="checkbox" id="it-c-boost-chk" ${boost ? 'checked' : ''} /> Timed buff</label></div>
+          </div>
+          ${boostHtml}
         `;
       }
       case 'equipment': {
         const eq = item as EquipmentItemJSON;
         const validSlots: EquipmentSlot[] = ['Helmet', 'Shoulders', 'Chest', 'Arms', 'Legs', 'Boots', 'PowerGenerator', 'Flashlight', 'Scanner'];
         return `
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Slot">
             <div class="dcc-prop-label">Slot</div>
             <div class="dcc-prop-val">
               <select id="it-eq-slot-sel" class="dcc-input">
@@ -814,35 +949,39 @@ export class ItemsPanel {
               </select>
             </div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Health">
             <div class="dcc-prop-label">Health Bonus</div>
             <div class="dcc-prop-val"><input type="number" id="it-eq-hp-in" class="dcc-input" value="${eq.Health ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Power">
             <div class="dcc-prop-label">Power Bonus</div>
             <div class="dcc-prop-val"><input type="number" id="it-eq-power-in" class="dcc-input" value="${eq.Power ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="ExplosionProtection">
             <div class="dcc-prop-label">ExplosionProtection</div>
             <div class="dcc-prop-val"><input type="number" id="it-eq-prot-in" class="dcc-input" min="0" max="100" value="${eq.ExplosionProtection ?? 0}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="ShotProtection">
+            <div class="dcc-prop-label">ShotProtection (0.1.6)</div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-shotprot-in" class="dcc-input" min="0" max="100" value="${eq.ShotProtection ?? 0}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="ArmorModel">
             <div class="dcc-prop-label">ArmorModel</div>
             <div class="dcc-prop-val"><input type="text" id="it-eq-model-in" class="dcc-input mono" value="${escapeHtml(eq.ArmorModel ?? '')}" placeholder="models/suits/eva_suit.obj" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="EquipSound">
             <div class="dcc-prop-label">EquipSound</div>
             <div class="dcc-prop-val"><input type="text" id="it-eq-sound-in" class="dcc-input mono" value="${escapeHtml(String((eq as Record<string, unknown>).EquipSound ?? ''))}" /></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Flashlight">
             <div class="dcc-prop-label">Flashlight (JSON)</div>
             <div class="dcc-prop-val"><textarea id="it-eq-flash-in" class="dcc-input mono" rows="2" placeholder="{ }">${escapeHtml(this.jsonText((eq as Record<string, unknown>).Flashlight))}</textarea></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="Radar">
             <div class="dcc-prop-label">Radar (JSON)</div>
             <div class="dcc-prop-val"><textarea id="it-eq-radar-in" class="dcc-input mono" rows="2" placeholder="{ }">${escapeHtml(this.jsonText((eq as Record<string, unknown>).Radar))}</textarea></div>
           </div>
-          <div class="dcc-prop-row">
+          <div class="dcc-prop-row" data-help-field="ArmorTexture">
             <div class="dcc-prop-label">ArmorTexture</div>
             <div class="dcc-prop-val"><input type="text" id="it-eq-tex-in" class="dcc-input mono" value="${escapeHtml(eq.ArmorTexture ?? '')}" placeholder="textures/suits/eva_suit.png" /></div>
           </div>
@@ -895,6 +1034,24 @@ export class ItemsPanel {
           </div>
         `;
       }
+      case 'locator': {
+        const loc = item as LocatorItemJSON;
+        return `
+          <div class="dcc-prop-row" data-help-field="Range">
+            <div class="dcc-prop-label">Range</div>
+            <div class="dcc-prop-val"><input type="number" id="it-loc-range-in" class="dcc-input" min="1" step="100" value="${loc.Range ?? 12000}" /></div>
+          </div>
+          <div class="dcc-prop-row" data-help-field="Sound">
+            <div class="dcc-prop-label">Sound</div>
+            <div class="dcc-prop-val">
+              <input type="text" id="it-loc-sound-in" class="dcc-input mono" value="${escapeHtml(loc.Sound ?? '')}" placeholder="locatorPing" style="flex:1;" />
+              <button type="button" id="it-loc-sound-pick" style="padding:1px 6px;">Sound...</button>
+            </div>
+          </div>
+        `;
+      }
+      case 'death_beacon':
+        return `<div style="padding:6px 8px;font-size:11px;color:var(--dim);">Spacebox 0.1.6 Death Beacon: consumed on death to place a waypoint marker at the death coordinates.</div>`;
       default:
         return `<div style="padding:6px 8px;font-size:11px;color:var(--dim);">Standard item. No extra parameters required.</div>`;
     }
@@ -928,11 +1085,14 @@ export class ItemsPanel {
     if (!item) return;
 
     const baseKeys = [
-      'ID', 'Name', 'Description', 'Category', 'Type', 'Sprite', 'MaxStack', 'ModelDepth', 'GlowColor',
+      'ID', 'Name', 'Description', 'Category', 'Type', 'Sprite', 'MaxStack', 'Durability', 'RepairMaterials', 'BindsToOwner',
+      'ModelDepth', 'GlowColor',
       'Projectile', 'ReloadTime', 'PowerUsage', 'Ammo', 'Spread', 'Recoil', 'AnimationPushback', 'AnimationSpeed', 'ShotSound',
-      'Tier', 'Range', 'Damage', 'DrillColor', 'Sound', 'HealAmount', 'PowerAmount', 'OxygenAmount', 'UseCooldown',
-      'Slot', 'Health', 'Power', 'ExplosionProtection', 'ArmorModel', 'ArmorTexture', 'EquipSound', 'Flashlight', 'Radar',
-      'Mob', 'Picture', 'Width', 'Height', 'RepairTime', 'PowerPerSecond'
+      'ClickToFire', 'ClickFireRateBonus', 'Silent', 'Charge', 'Homing',
+      'Tier', 'Range', 'Damage', 'Cooldown', 'SwingSound', 'HitSound', 'DrillColor', 'Sound', 'SoundVolume',
+      'HealAmount', 'PowerAmount', 'OxygenAmount', 'UseCooldown', 'Boost',
+      'Slot', 'Health', 'Power', 'ExplosionProtection', 'ShotProtection', 'ArmorModel', 'ArmorTexture', 'EquipSound', 'Flashlight', 'Radar',
+      'Mob', 'Picture', 'Width', 'Height', 'RepairTime', 'PowerPerSecond',
     ];
 
     this.dynamicParams = new DynamicParamsEditor({
@@ -1254,6 +1414,68 @@ export class ItemsPanel {
       this.saveItemChanges('Update MaxStack');
     });
 
+    // Durability (0.1.6)
+    const duraIn = this.container.querySelector('#it-durability-in') as HTMLInputElement | null;
+    duraIn?.addEventListener('change', () => {
+      const v = Math.round(Number(duraIn.value) || 0);
+      if (v > 0) item.Durability = v;
+      else delete item.Durability;
+      this.saveItemChanges('Update Durability');
+    });
+
+    // BindsToOwner (0.1.6)
+    const bindsChk = this.container.querySelector('#it-binds-chk') as HTMLInputElement | null;
+    bindsChk?.addEventListener('change', () => {
+      if (bindsChk.checked) item.BindsToOwner = true;
+      else delete item.BindsToOwner;
+      this.saveItemChanges('Toggle BindsToOwner');
+    });
+
+    // RepairMaterials (0.1.6)
+    this.container.querySelector('#it-repmat-add-btn')?.addEventListener('click', () => {
+      item.RepairMaterials = [...(item.RepairMaterials ?? []), { Item: 'iron_plate', Quantity: 1 }];
+      this.saveItemChanges('Add RepairMaterial');
+      this.render();
+    });
+    this.container.querySelectorAll<HTMLInputElement>('.it-repmat-item').forEach((el) => {
+      el.addEventListener('change', () => {
+        const entry = item.RepairMaterials?.[Number(el.dataset.idx)];
+        if (!entry) return;
+        entry.Item = el.value.trim();
+        this.saveItemChanges('Update RepairMaterial Item');
+      });
+    });
+    this.container.querySelectorAll<HTMLInputElement>('.it-repmat-qty').forEach((el) => {
+      el.addEventListener('change', () => {
+        const entry = item.RepairMaterials?.[Number(el.dataset.idx)];
+        if (!entry) return;
+        entry.Quantity = Math.min(255, Math.max(1, Math.round(Number(el.value) || 1)));
+        this.saveItemChanges('Update RepairMaterial Quantity');
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('.it-repmat-pick').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.idx);
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'item' });
+        if (picked && item.RepairMaterials?.[idx]) {
+          item.RepairMaterials[idx]!.Item = picked;
+          this.saveItemChanges(`Pick RepairMaterial ${picked}`);
+          this.render();
+        }
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('.it-repmat-del').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        if (item.RepairMaterials && idx >= 0 && idx < item.RepairMaterials.length) {
+          item.RepairMaterials.splice(idx, 1);
+          if (item.RepairMaterials.length === 0) delete item.RepairMaterials;
+          this.saveItemChanges('Remove RepairMaterial');
+          this.render();
+        }
+      });
+    });
+
     // ModelDepth
     const depthIn = this.container.querySelector('#it-depth-in') as HTMLInputElement | null;
     depthIn?.addEventListener('change', () => {
@@ -1356,6 +1578,144 @@ export class ItemsPanel {
           this.saveItemChanges('Pick Weapon ShotSound');
         }
       });
+
+      const clickFireChk = this.container.querySelector('#it-w-clickfire-chk') as HTMLInputElement | null;
+      clickFireChk?.addEventListener('change', () => {
+        if (clickFireChk.checked) w.ClickToFire = true;
+        else delete w.ClickToFire;
+        this.saveItemChanges('Toggle Weapon ClickToFire');
+      });
+      const clickBonusIn = this.container.querySelector('#it-w-clickbonus-in') as HTMLInputElement | null;
+      clickBonusIn?.addEventListener('change', () => {
+        const v = Number(clickBonusIn.value) || 0;
+        if (v > 0) w.ClickFireRateBonus = v;
+        else delete w.ClickFireRateBonus;
+        this.saveItemChanges('Update Weapon ClickFireRateBonus');
+      });
+      const silentChk = this.container.querySelector('#it-w-silent-chk') as HTMLInputElement | null;
+      silentChk?.addEventListener('change', () => {
+        if (silentChk.checked) w.Silent = true;
+        else delete w.Silent;
+        this.saveItemChanges('Toggle Weapon Silent');
+      });
+
+      // Weapon.Charge (0.1.6)
+      const ensureCharge = (): WeaponChargeJSON => {
+        if (!w.Charge) {
+          w.Charge = {
+            MaxTime: 1.5,
+            MinCharge: 0.3,
+            DrainPerSecond: 25,
+            Damage: { Min: 0, Max: 1.5 },
+            Speed: { Min: 0.3, Max: 1.3 },
+          };
+        }
+        return w.Charge;
+      };
+      const chargeChk = this.container.querySelector('#it-w-charge-chk') as HTMLInputElement | null;
+      chargeChk?.addEventListener('change', () => {
+        if (chargeChk.checked) ensureCharge();
+        else delete w.Charge;
+        this.saveItemChanges(chargeChk.checked ? 'Enable Weapon Charge' : 'Disable Weapon Charge');
+        this.render();
+      });
+      const wcNum = (sel: string, apply: (c: WeaponChargeJSON, v: number) => void) => {
+        const el = this.container.querySelector(sel) as HTMLInputElement | null;
+        el?.addEventListener('change', () => {
+          apply(ensureCharge(), Number(el.value) || 0);
+          this.saveItemChanges(`Update ${sel}`);
+        });
+      };
+      wcNum('#it-wc-maxtime-in', (c, v) => { c.MaxTime = Math.max(0.05, v); });
+      wcNum('#it-wc-mincharge-in', (c, v) => { c.MinCharge = Math.max(0, v); });
+      wcNum('#it-wc-drain-in', (c, v) => { c.DrainPerSecond = Math.max(0, v); });
+      const wcCSnd = this.container.querySelector('#it-wc-csnd-in') as HTMLInputElement | null;
+      wcCSnd?.addEventListener('change', () => {
+        const v = wcCSnd.value.trim();
+        if (v) ensureCharge().ChargeSound = v;
+        else delete ensureCharge().ChargeSound;
+        this.saveItemChanges('Update ChargeSound');
+      });
+      const wcFSnd = this.container.querySelector('#it-wc-fsnd-in') as HTMLInputElement | null;
+      wcFSnd?.addEventListener('change', () => {
+        const v = wcFSnd.value.trim();
+        if (v) ensureCharge().FizzleSound = v;
+        else delete ensureCharge().FizzleSound;
+        this.saveItemChanges('Update FizzleSound');
+      });
+      this.container.querySelectorAll<HTMLInputElement>('.it-wc-range').forEach((el) => {
+        el.addEventListener('change', () => {
+          const rk = el.dataset.rkey as 'Power' | 'Damage' | 'BlockDamage' | 'Speed' | 'Recoil' | 'Pitch' | undefined;
+          const bound = el.dataset.bound as 'Min' | 'Max' | undefined;
+          if (!rk || !bound) return;
+          const chg = ensureCharge();
+          const cur: ChargeRangeJSON = chg[rk] ? { ...chg[rk] } : { Min: 0, Max: 1 };
+          cur[bound] = Number(el.value) || 0;
+          chg[rk] = cur;
+          this.saveItemChanges(`Update Charge.${rk}.${bound}`);
+        });
+      });
+
+      // Weapon.Homing (0.1.6)
+      const ensureHoming = (): WeaponHomingJSON => {
+        if (!w.Homing) {
+          w.Homing = { Speed: 10, TurnRate: 160, Cone: 22, Range: 40, LifeTime: 5, Health: 1 };
+        }
+        return w.Homing;
+      };
+      const homingChk = this.container.querySelector('#it-w-homing-chk') as HTMLInputElement | null;
+      homingChk?.addEventListener('change', () => {
+        if (homingChk.checked) ensureHoming();
+        else delete w.Homing;
+        this.saveItemChanges(homingChk.checked ? 'Enable Weapon Homing' : 'Disable Weapon Homing');
+        this.render();
+      });
+      const whNum = (sel: string, apply: (h: WeaponHomingJSON, v: number) => void) => {
+        const el = this.container.querySelector(sel) as HTMLInputElement | null;
+        el?.addEventListener('change', () => {
+          apply(ensureHoming(), Number(el.value) || 0);
+          this.saveItemChanges(`Update ${sel}`);
+        });
+      };
+      whNum('#it-wh-speed-in', (h, v) => { h.Speed = Math.max(0, v); });
+      whNum('#it-wh-turn-in', (h, v) => { h.TurnRate = Math.max(0, v); });
+      whNum('#it-wh-cone-in', (h, v) => { h.Cone = Math.min(180, Math.max(0, v)); });
+      whNum('#it-wh-range-in', (h, v) => { h.Range = Math.max(0, v); });
+      whNum('#it-wh-life-in', (h, v) => { h.LifeTime = Math.max(0, v); });
+      whNum('#it-wh-hp-in', (h, v) => { h.Health = Math.max(0, Math.round(v)); });
+      whNum('#it-wh-lookscale-in', (h, v) => { if (v > 0) h.LookScale = v; else delete h.LookScale; });
+      const whLook = this.container.querySelector('#it-wh-look-in') as HTMLInputElement | null;
+      whLook?.addEventListener('change', () => {
+        const v = whLook.value.trim();
+        if (v) ensureHoming().Look = v;
+        else delete ensureHoming().Look;
+        this.saveItemChanges('Update Homing.Look');
+      });
+    } else if (type === 'melee') {
+      const ml = item as MeleeItemJSON;
+      const melNum = (sel: string, apply: (v: number) => void) => {
+        const el = this.container.querySelector(sel) as HTMLInputElement | null;
+        el?.addEventListener('change', () => {
+          apply(Number(el.value) || 0);
+          this.saveItemChanges(`Update Melee ${sel}`);
+        });
+      };
+      melNum('#it-mel-damage-in', (v) => { ml.Damage = Math.max(0, v); });
+      melNum('#it-mel-range-in', (v) => { ml.Range = Math.max(0.1, v); });
+      melNum('#it-mel-cd-in', (v) => { ml.Cooldown = Math.max(0.05, v); });
+      melNum('#it-mel-power-in', (v) => { if (v > 0) ml.PowerUsage = v; else delete ml.PowerUsage; });
+      const swingIn = this.container.querySelector('#it-mel-swing-in') as HTMLInputElement | null;
+      swingIn?.addEventListener('change', () => {
+        if (swingIn.value.trim()) ml.SwingSound = swingIn.value.trim();
+        else delete ml.SwingSound;
+        this.saveItemChanges('Update Melee SwingSound');
+      });
+      const hitIn = this.container.querySelector('#it-mel-hit-in') as HTMLInputElement | null;
+      hitIn?.addEventListener('change', () => {
+        if (hitIn.value.trim()) ml.HitSound = hitIn.value.trim();
+        else delete ml.HitSound;
+        this.saveItemChanges('Update Melee HitSound');
+      });
     } else if (type === 'drill') {
       const d = item as DrillItemJSON;
       const tierIn = this.container.querySelector('#it-d-tier-in') as HTMLInputElement | null;
@@ -1427,6 +1787,47 @@ export class ItemsPanel {
           this.saveItemChanges('Pick Consumable Sound');
         }
       });
+      const volIn = this.container.querySelector('#it-c-vol-in') as HTMLInputElement | null;
+      volIn?.addEventListener('change', () => {
+        const v = Number(volIn.value);
+        if (Number.isFinite(v) && v >= 0) c.SoundVolume = v;
+        this.saveItemChanges('Update Consumable SoundVolume');
+      });
+      const ensureBoost = (): BoostJSON => {
+        if (!c.Boost) {
+          c.Boost = { Type: 'ore_sense', Seconds: 20, Amount: 20 };
+        }
+        return c.Boost;
+      };
+      const boostChk = this.container.querySelector('#it-c-boost-chk') as HTMLInputElement | null;
+      boostChk?.addEventListener('change', () => {
+        if (boostChk.checked) ensureBoost();
+        else delete c.Boost;
+        this.saveItemChanges(boostChk.checked ? 'Enable Consumable Boost' : 'Disable Consumable Boost');
+        this.render();
+      });
+      const cbTypeIn = this.container.querySelector('#it-cb-type-in') as HTMLInputElement | null;
+      cbTypeIn?.addEventListener('change', () => {
+        ensureBoost().Type = cbTypeIn.value.trim();
+        this.saveItemChanges('Update Boost.Type');
+      });
+      const cbSecIn = this.container.querySelector('#it-cb-sec-in') as HTMLInputElement | null;
+      cbSecIn?.addEventListener('change', () => {
+        ensureBoost().Seconds = Math.max(0, Number(cbSecIn.value) || 0);
+        this.saveItemChanges('Update Boost.Seconds');
+      });
+      const cbAmtIn = this.container.querySelector('#it-cb-amt-in') as HTMLInputElement | null;
+      cbAmtIn?.addEventListener('change', () => {
+        ensureBoost().Amount = Number(cbAmtIn.value) || 0;
+        this.saveItemChanges('Update Boost.Amount');
+      });
+      const cbBlocksIn = this.container.querySelector('#it-cb-blocks-in') as HTMLInputElement | null;
+      cbBlocksIn?.addEventListener('change', () => {
+        const list = cbBlocksIn.value.split(',').map((s) => s.trim()).filter(Boolean);
+        if (list.length > 0) ensureBoost().Blocks = list;
+        else delete ensureBoost().Blocks;
+        this.saveItemChanges('Update Boost.Blocks');
+      });
     } else if (type === 'equipment') {
       const eq = item as EquipmentItemJSON;
       const slotSel = this.container.querySelector('#it-eq-slot-sel') as HTMLSelectElement | null;
@@ -1448,6 +1849,13 @@ export class ItemsPanel {
       protIn?.addEventListener('change', () => {
         eq.ExplosionProtection = Math.min(100, Math.max(0, Number(protIn.value)));
         this.saveItemChanges('Update Equipment ExplosionProtection');
+      });
+      const shotProtIn = this.container.querySelector('#it-eq-shotprot-in') as HTMLInputElement | null;
+      shotProtIn?.addEventListener('change', () => {
+        const v = Math.min(100, Math.max(0, Number(shotProtIn.value) || 0));
+        if (v > 0) eq.ShotProtection = v;
+        else delete eq.ShotProtection;
+        this.saveItemChanges('Update Equipment ShotProtection');
       });
       const modelIn = this.container.querySelector('#it-eq-model-in') as HTMLInputElement | null;
       modelIn?.addEventListener('change', () => {
@@ -1509,6 +1917,27 @@ export class ItemsPanel {
         hIn.value = String(pic.Height);
         this.saveItemChanges('Update Picture Height');
         this.updatePreviewItem();
+      });
+    } else if (type === 'locator') {
+      const loc = item as LocatorItemJSON;
+      const rangeIn = this.container.querySelector('#it-loc-range-in') as HTMLInputElement | null;
+      rangeIn?.addEventListener('change', () => {
+        loc.Range = Math.max(1, Number(rangeIn.value) || 12000);
+        this.saveItemChanges('Update Locator Range');
+      });
+      const sndIn = this.container.querySelector('#it-loc-sound-in') as HTMLInputElement | null;
+      sndIn?.addEventListener('change', () => {
+        if (sndIn.value.trim()) loc.Sound = sndIn.value.trim();
+        else delete loc.Sound;
+        this.saveItemChanges('Update Locator Sound');
+      });
+      this.container.querySelector('#it-loc-sound-pick')?.addEventListener('click', async () => {
+        const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'sound' });
+        if (picked) {
+          loc.Sound = picked;
+          if (sndIn) sndIn.value = picked;
+          this.saveItemChanges('Pick Locator Sound');
+        }
       });
     }
   }

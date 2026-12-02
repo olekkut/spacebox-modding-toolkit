@@ -26,7 +26,6 @@ export class ProjectilePreview {
   // Visual Meshes
   private projRoot: THREE.Group = new THREE.Group();
   private beamMesh: THREE.Mesh | null = null;
-  private glowEnvelope: THREE.Mesh | null = null;
   private trailLine: THREE.Line | null = null;
   private explosionGroup: THREE.Group = new THREE.Group();
   private explosionSphere: THREE.Mesh | null = null;
@@ -181,7 +180,6 @@ export class ProjectilePreview {
   }
 
   private rebuildProjectileMeshes(): void {
-    // Clear old projectile children
     while (this.projRoot.children.length > 0) {
       const obj = this.projRoot.children[0]!;
       this.projRoot.remove(obj);
@@ -192,7 +190,6 @@ export class ProjectilePreview {
       }
     }
 
-    // Cleanly remove and dispose existing trailLine before allocating a new one
     if (this.trailLine) {
       this.scene.remove(this.trailLine);
       this.trailLine.geometry.dispose();
@@ -205,38 +202,54 @@ export class ProjectilePreview {
     }
 
     const proj: ProjectileJSON = this.currentProj ?? { Speed: 15, MaxTravelDistance: 100, Damage: 20 };
-    const thickness = clampFinite(proj.Thickness, 0.01, 4, 0.2);
-    const length = clampFinite(proj.Length, 0.05, 40, 1.0);
+    const lookName = typeof proj.Look === 'string' ? proj.Look.trim() : '';
+    const lookScale = clampFinite(proj.LookScale, 0.05, 10, 1.0);
+    const thickness = clampFinite(proj.Thickness, 0.01, 4, 0.2) * lookScale;
+    const length = clampFinite(proj.Length, 0.05, 40, 1.0) * lookScale;
     // RicochetAngle is edited as a free number; keep it inside 0..90 so nothing derived from it can become NaN.
     proj.RicochetAngle = clampFinite(proj.RicochetAngle, 0, 90, 0);
-    const radius = thickness / 2;
 
     const r = clampFinite(proj.Color?.r, 0, 255, 0);
     const g = clampFinite(proj.Color?.g, 0, 255, 0);
     const b = clampFinite(proj.Color?.b, 0, 255, 255);
     const color = new THREE.Color(r / 255, g / 255, b / 255);
 
-    // Solid rectangular tracer (Thickness x Thickness x Length) in the projectile colour, no aura.
-    const coreGeo = new THREE.BoxGeometry(thickness, thickness, length);
-    const coreMat = new THREE.MeshBasicMaterial({ color });
-    this.beamMesh = new THREE.Mesh(coreGeo, coreMat);
-    this.projRoot.add(this.beamMesh);
-    this.glowEnvelope = null;
+    if (lookName) {
+      // Custom 0.1.6 Look silhouette (e.g. swarm_needle): tapered crystalline dart oriented along +Z, scaled by LookScale.
+      const dartRadius = Math.max(0.03, thickness * 1.35);
+      const coneGeo = new THREE.ConeGeometry(dartRadius, length, 6);
+      coneGeo.rotateX(Math.PI / 2);
+      const coneMat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color.clone().multiplyScalar(0.35),
+        roughness: 0.35,
+        metalness: 0.25,
+      });
+      this.beamMesh = new THREE.Mesh(coneGeo, coneMat);
+      this.projRoot.add(this.beamMesh);
+    } else {
+      const coreGeo = new THREE.BoxGeometry(thickness, thickness, length);
+      const coreMat = new THREE.MeshBasicMaterial({ color });
+      this.beamMesh = new THREE.Mesh(coreGeo, coreMat);
+      this.projRoot.add(this.beamMesh);
+    }
+    this.projRoot.scale.set(1, 1, 1);
 
     // Trailing wake ribbon
     const trailGeo = new THREE.BufferGeometry();
     const trailPositions = new Float32Array(32 * 3);
     trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
     const trailMat = new THREE.LineBasicMaterial({
-      color: color,
+      color: proj.Emp ? new THREE.Color(0x5ad2ff) : color,
       transparent: true,
-      opacity: 0.6,
+      opacity: 0.65,
     });
     this.trailLine = new THREE.Line(trailGeo, trailMat);
     this.scene.add(this.trailLine);
 
-    // Explosion setup
-    this.rebuildExplosionMeshes(color, clampFinite(proj.ImpactExplosionRadius, 0, 50, 1.5));
+    // Explosion / EMP setup
+    const baseRadius = clampFinite(proj.ImpactExplosionRadius, 0, 50, proj.Emp ? 2.2 : 1.5);
+    this.rebuildExplosionMeshes(color, baseRadius, Boolean(proj.Emp));
 
     this.updateHud(proj);
     this.flightSpeed = Math.max(5, clampFinite(proj.Speed, 0, 2000, 15) * 0.75);
@@ -258,8 +271,6 @@ export class ProjectilePreview {
       return new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
     };
     this.trackLine = mk([0, 0, -1, 0, 0, this.maxDistance], 0x55555f);
-    // Stationary 1-block ruler well to the right of the track, with perpendicular end caps so it reads as a scale
-    // bar and not as a second projectile.
     const rx = 1.8, cap = 0.14;
     this.refLine = mk([rx - cap, 0, 0, rx + cap, 0, 0, rx, 0, 0, rx, 0, 1, rx - cap, 0, 1, rx + cap, 0, 1], 0xffffff);
     this.scene.add(this.trackLine, this.refLine);
@@ -267,7 +278,7 @@ export class ProjectilePreview {
 
   private hudEl: HTMLElement | null = null;
 
-  /** Top HUD line: flight time, damage and block damage, plus the meaning of the white bar. */
+  /** Top HUD line: flight time, damage and block damage, plus Look / EMP tags and 1-block ruler legend. */
   private updateHud(proj: ProjectileJSON): void {
     if (!this.renderer) return;
     if (!this.hudEl) {
@@ -280,10 +291,19 @@ export class ProjectilePreview {
     const speed = clampFinite(proj.Speed, 0.001, 100000, 5);
     const dist = clampFinite(proj.MaxTravelDistance, 0, 1e6, 100);
     const t = dist / speed;
-    this.hudEl.textContent = `Flight time ${t.toFixed(2)}s, damage ${proj.Damage ?? 0} / blocks ${proj.DamageBlocks ?? 0}. White line = 1 block`;
+    const extras: string[] = [];
+    if (proj.Look) {
+      const ls = clampFinite(proj.LookScale, 0.05, 10, 1);
+      extras.push(`Look: ${proj.Look} (${ls}x)`);
+    }
+    if (proj.Emp) {
+      extras.push(`EMP ${proj.Emp.StunSeconds ?? 0}s`);
+    }
+    const extraSuffix = extras.length ? ` [${extras.join(', ')}]` : '';
+    this.hudEl.textContent = `Flight time ${t.toFixed(2)}s, damage ${proj.Damage ?? 0} / blocks ${proj.DamageBlocks ?? 0}${extraSuffix}. White line = 1 block`;
   }
 
-  private rebuildExplosionMeshes(color: THREE.Color, radius: number): void {
+  private rebuildExplosionMeshes(color: THREE.Color, radius: number, isEmp: boolean): void {
     while (this.explosionGroup.children.length > 0) {
       const obj = this.explosionGroup.children[0]!;
       this.explosionGroup.remove(obj);
@@ -299,8 +319,8 @@ export class ProjectilePreview {
     // Expanding flash sphere
     const sphereGeo = new THREE.SphereGeometry(maxR, 20, 20);
     const sphereMat = new THREE.MeshStandardMaterial({
-      color: color,
-      emissive: new THREE.Color(0xffaa22),
+      color: isEmp ? new THREE.Color(0x5ad2ff) : color,
+      emissive: new THREE.Color(isEmp ? 0x2299ff : 0xffaa22),
       emissiveIntensity: 2.5,
       transparent: true,
       opacity: 0.9,
@@ -309,12 +329,12 @@ export class ProjectilePreview {
     this.explosionGroup.add(this.explosionSphere);
 
     // Shockwave ring
-    const ringGeo = new THREE.RingGeometry(0.1, 0.4, 32);
+    const ringGeo = new THREE.RingGeometry(0.1, isEmp ? 0.55 : 0.4, 32);
     ringGeo.rotateX(Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: isEmp ? 0x70e2ff : 0xffffff,
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.85,
       side: THREE.DoubleSide,
     });
     this.shockwaveRing = new THREE.Mesh(ringGeo, ringMat);
@@ -329,7 +349,7 @@ export class ProjectilePreview {
     const particleGeo = new THREE.BufferGeometry();
     particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
     const particleMat = new THREE.PointsMaterial({
-      color: 0xffdd44,
+      color: isEmp ? 0x80ecff : 0xffdd44,
       size: 0.12,
       transparent: true,
       opacity: 0.9,
@@ -373,14 +393,12 @@ export class ProjectilePreview {
       this.flightZ += this.flightSpeed * dt;
       this.projRoot.position.set(0, 0, this.flightZ);
 
-      // Record trail point
       this.trailPositions.unshift(this.projRoot.position.clone());
       if (this.trailPositions.length > 20) {
         this.trailPositions.pop();
       }
       this.updateTrailMesh();
 
-      // Check impact
       if (this.flightZ >= this.maxDistance) {
         this.flightZ = this.maxDistance;
         this.exploding = true;

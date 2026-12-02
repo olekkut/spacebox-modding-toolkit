@@ -1,4 +1,4 @@
-// Pure TypeScript models and schemas for Items in Spacebox.
+// Pure TypeScript models and schemas for Items in Spacebox (0.1.5.1 + 0.1.6).
 // Strictly compliant with R3: 0 DOM and 0 Three.js dependencies.
 
 export type ItemType =
@@ -9,7 +9,10 @@ export type ItemType =
   | 'mob_spawner'
   | 'equipment'
   | 'repair_tool'
-  | 'picture';
+  | 'picture'
+  | 'melee'
+  | 'locator'
+  | 'death_beacon';
 
 export type EquipmentSlot =
   | 'Helmet'
@@ -26,6 +29,53 @@ export interface RGBColor {
   r: number;
   g: number;
   b: number;
+}
+
+export interface RepairMaterialJSON {
+  Item: string;
+  Quantity: number;
+  [key: string]: unknown;
+}
+
+export interface ChargeRangeJSON {
+  Min?: number;
+  Max?: number;
+  [key: string]: unknown;
+}
+
+export interface WeaponChargeJSON {
+  MaxTime?: number;
+  MinCharge?: number;
+  DrainPerSecond?: number;
+  ChargeSound?: string;
+  FizzleSound?: string;
+  Power?: ChargeRangeJSON;
+  Damage?: ChargeRangeJSON;
+  BlockDamage?: ChargeRangeJSON;
+  Speed?: ChargeRangeJSON;
+  Recoil?: ChargeRangeJSON;
+  Pitch?: ChargeRangeJSON;
+  [key: string]: unknown;
+}
+
+export interface WeaponHomingJSON {
+  Speed?: number;
+  TurnRate?: number;
+  Cone?: number;
+  Range?: number;
+  LifeTime?: number;
+  Look?: string;
+  LookScale?: number;
+  Health?: number;
+  [key: string]: unknown;
+}
+
+export interface BoostJSON {
+  Type?: string;
+  Seconds?: number;
+  Amount?: number;
+  Blocks?: string[];
+  [key: string]: unknown;
 }
 
 export interface FlashlightConfig {
@@ -50,6 +100,9 @@ export interface BaseItemJSON {
   Category?: string;
   Sprite?: string;
   MaxStack?: number; // 1-255, default 1
+  Durability?: number;
+  RepairMaterials?: RepairMaterialJSON[];
+  BindsToOwner?: boolean;
   ModelDepth?: number; // default 1
   GlowColor?: RGBColor;
   [key: string]: unknown;
@@ -70,6 +123,21 @@ export interface WeaponItemJSON extends BaseItemJSON {
   Projectile: string; // projectile ID
   ShotSound?: string; // sound key
   Ammo?: string;      // item ID or empty
+  ClickToFire?: boolean;
+  ClickFireRateBonus?: number;
+  Silent?: boolean;
+  Charge?: WeaponChargeJSON;
+  Homing?: WeaponHomingJSON;
+}
+
+export interface MeleeItemJSON extends BaseItemJSON {
+  Type: 'melee';
+  Damage?: number;
+  Range?: number;
+  Cooldown?: number;
+  SwingSound?: string;
+  HitSound?: string;
+  PowerUsage?: number;
 }
 
 export interface DrillItemJSON extends BaseItemJSON {
@@ -89,6 +157,8 @@ export interface ConsumableItemJSON extends BaseItemJSON {
   OxygenAmount?: number; // 0-255, default 0
   UseCooldown?: number;  // default 0
   Sound?: string;
+  SoundVolume?: number;
+  Boost?: BoostJSON;
 }
 
 export interface MobSpawnerItemJSON extends BaseItemJSON {
@@ -103,6 +173,7 @@ export interface EquipmentItemJSON extends BaseItemJSON {
   Health?: number;
   Power?: number;
   ExplosionProtection?: number; // 0-100, max total 75
+  ShotProtection?: number;
   Flashlight?: FlashlightConfig;
   Radar?: RadarConfig;
   ArmorModel?: string;
@@ -124,15 +195,28 @@ export interface PictureItemJSON extends BaseItemJSON {
   Height?: number;  // 1-4
 }
 
+export interface LocatorItemJSON extends BaseItemJSON {
+  Type: 'locator';
+  Range?: number;
+  Sound?: string;
+}
+
+export interface DeathBeaconItemJSON extends BaseItemJSON {
+  Type: 'death_beacon';
+}
+
 export type ItemJSON =
   | PlainItemJSON
   | WeaponItemJSON
+  | MeleeItemJSON
   | DrillItemJSON
   | ConsumableItemJSON
   | MobSpawnerItemJSON
   | EquipmentItemJSON
   | RepairToolItemJSON
-  | PictureItemJSON;
+  | PictureItemJSON
+  | LocatorItemJSON
+  | DeathBeaconItemJSON;
 
 export type ItemCatalog = ItemJSON[];
 export type OrderJSON = string[];
