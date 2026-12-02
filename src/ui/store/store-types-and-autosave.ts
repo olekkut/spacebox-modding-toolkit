@@ -104,6 +104,31 @@ export interface EntityHistoryEntry<T = unknown> {
   timestamp: number;
 }
 
+export interface MigrationProjectMetaSnapshot {
+  blockId: string;
+  rawBlockJson?: Record<string, unknown>;
+  door?: Record<string, unknown>;
+  drop?: string;
+  ingredients: Array<{ item: string; qty: number }>;
+}
+
+export interface MigrationStoreSnapshot {
+  targetVersion: SpaceboxVersionId;
+  versionNotice: string | null;
+  workspaceVersion: string;
+  config: Record<string, unknown>;
+  projects: MigrationProjectMetaSnapshot[];
+  items: Array<[string, ItemJSON]>;
+  itemOrder: string[];
+  itemSpriteByItem: Record<string, string>;
+  blueprints: Array<[string, BlueprintJSON]>;
+  lootTables: Array<[string, LootTable]>;
+  disassemblyConfig: DisassemblyConfig | null;
+  disassemblyItems: Array<[string, DisassemblyItemJSON]>;
+  dirtyFiles: string[];
+  globalDirty: boolean;
+}
+
 export interface DirectoryPickerEntry {
   kind: 'file' | 'directory';
   name: string;

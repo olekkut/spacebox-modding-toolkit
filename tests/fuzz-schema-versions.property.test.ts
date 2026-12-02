@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
+  DEFAULT_ID_RENAMES_016,
   SUPPORTED_VERSIONS,
   compareVersions,
   detectTargetVersionFromConfig,
@@ -16,7 +17,7 @@ import {
   validateWorkspaceForVersion,
   type WorkspaceValidationInput,
 } from '../src/schema/validator';
-import { previewMigration } from '../src/schema/migrator';
+import { applyMigration, previewMigration, type MigrationWorkspaceInput } from '../src/schema/migrator';
 import { dirSource } from '../src/node/fs-source';
 import { parseLooseJson } from '../src/core/json';
 import { local } from './local-paths';
@@ -106,8 +107,121 @@ describe('Property & Fuzz Suite — Multi-Version Schema Profiles, Validator & M
         validateWorkspaceForVersion(wsInput, versionId);
         previewMigration(wsInput, '0.1.5.1', '0.1.6');
         previewMigration(frozen as WorkspaceValidationInput, '0.1.5.1', '0.1.6');
+        applyMigration(wsInput, '0.1.5.1', '0.1.6');
+        applyMigration(frozen as MigrationWorkspaceInput, '0.1.5.1', '0.1.6');
 
         expect(JSON.stringify(frozen)).toBe(snapshot);
+      }),
+      { seed: SEED, numRuns: 100 },
+    );
+  });
+
+  it('satisfies applyMigration idempotency, custom-field preservation, and 0.1.6 validity on generated 0.1.5.1 mods', () => {
+    const renamedBlocks = DEFAULT_ID_RENAMES_016.filter(
+      (r) => (r.kind === 'block' || r.kind === 'block+item') && r.newId !== null,
+    ).map((r) => r.oldId);
+    const renamedItems = DEFAULT_ID_RENAMES_016.filter(
+      (r) => (r.kind === 'item' || r.kind === 'block+item') && r.newId !== null,
+    ).map((r) => r.oldId);
+
+    const customKeyArb = fc.stringMatching(/^x_user_[a-z0-9_]{1,10}$/);
+    const customValArb = fc.oneof(
+      fc.integer({ min: -1000, max: 1000 }),
+      fc.boolean(),
+      fc.string({ maxLength: 16 }),
+      fc.array(fc.string({ maxLength: 8 }), { maxLength: 3 }),
+    );
+    const customPropsArb = fc.dictionary(customKeyArb, customValArb, { maxKeys: 4 });
+
+    const blockArb = fc.record({
+      id: fc.oneof(fc.constantFrom(...renamedBlocks), fc.stringMatching(/^mod_blk_[a-z0-9]{1,8}$/)),
+      autoCloseFalse: fc.boolean(),
+      legacyBlackHole: fc.constantFrom<boolean | undefined>(undefined, true, false),
+      dropId: fc.option(fc.constantFrom(...renamedItems), { nil: undefined }),
+      custom: customPropsArb,
+    });
+
+    const itemArb = fc.record({
+      id: fc.oneof(fc.constantFrom(...renamedItems), fc.stringMatching(/^mod_itm_[a-z0-9]{1,8}$/)),
+      custom: customPropsArb,
+    });
+
+    const wsArb = fc.record({
+      minBase: fc.constantFrom('0.1.5', '0.1.5.1', '0.1.6'),
+      hasMaxBase: fc.boolean(),
+      startItem: fc.constantFrom(...renamedItems),
+      configCustom: customPropsArb,
+      blocks: fc.uniqueArray(blockArb, { selector: (b) => b.id, maxLength: 5 }),
+      items: fc.uniqueArray(itemArb, { selector: (i) => i.id, maxLength: 5 }),
+    });
+
+    fc.assert(
+      fc.property(wsArb, (spec) => {
+        const ws: MigrationWorkspaceInput = {
+          targetVersion: '0.1.5.1',
+          config: {
+            ...spec.configCustom,
+            ModId: 'fuzz_mod',
+            ModName: 'Fuzz Mod',
+            Extends: 'default',
+            MinBaseVersion: spec.minBase,
+            ...(spec.hasMaxBase ? { MaxBaseVersion: '0.1.5.1' } : {}),
+            ItemsOnStart: [spec.startItem],
+          },
+          blocks: spec.blocks.map((b) => ({
+            id: b.id,
+            raw: {
+              ...b.custom,
+              ID: b.id,
+              Name: b.id,
+              Type: b.autoCloseFalse ? 'door' : b.legacyBlackHole !== undefined ? 'gravity' : 'cube',
+              ...(b.autoCloseFalse ? { Door: { AutoClose: false } } : {}),
+              ...(b.legacyBlackHole !== undefined ? { Gravity: { BlackHole: b.legacyBlackHole } } : {}),
+              ...(b.dropId ? { Drop: b.dropId } : {}),
+            },
+          })),
+          items: spec.items.map((it) => ({
+            id: it.id,
+            raw: {
+              ...it.custom,
+              ID: it.id,
+              Name: it.id,
+              Type: 'item',
+            },
+          })),
+        };
+
+        const beforeJson = JSON.stringify(deepFreeze(ws));
+        const res1 = applyMigration(ws, '0.1.5.1', '0.1.6');
+        expect(JSON.stringify(ws)).toBe(beforeJson);
+        expect(res1.supported).toBe(true);
+
+        // Custom user fields are preserved verbatim on config, blocks, and items
+        for (const [k, v] of Object.entries(spec.configCustom)) {
+          expect(res1.workspace.config?.[k]).toEqual(v);
+        }
+        spec.blocks.forEach((b, idx) => {
+          for (const [k, v] of Object.entries(b.custom)) {
+            expect(res1.workspace.blocks?.[idx]?.raw[k]).toEqual(v);
+          }
+        });
+        spec.items.forEach((it, idx) => {
+          for (const [k, v] of Object.entries(it.custom)) {
+            expect(res1.workspace.items?.[idx]?.raw[k]).toEqual(v);
+          }
+        });
+
+        // Migrated workspace validates cleanly against Spacebox 0.1.6 with 0 errors and 0 legacy Door/Rename warnings
+        const v016 = validateWorkspaceForVersion(res1.workspace, '0.1.6');
+        expect(v016.counts.error).toBe(0);
+        expect(v016.diagnostics.filter((d) => d.field === 'Door.AutoClose')).toEqual([]);
+        expect(v016.diagnostics.filter((d) => d.code === 'RENAMED_DEFAULT_ID')).toEqual([]);
+
+        // Second run is strictly idempotent (no-op)
+        const res2 = applyMigration(res1.workspace, '0.1.5.1', '0.1.6');
+        expect(res2.applied).toBe(false);
+        expect(res2.changes).toEqual([]);
+        expect(res2.workspace).toEqual(res1.workspace);
       }),
       { seed: SEED, numRuns: 100 },
     );

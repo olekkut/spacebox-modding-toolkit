@@ -14,6 +14,7 @@ import type { ItemJSON } from '../core/items';
 import type { MobJSON } from '../core/mobs';
 import type { PackConfig } from '../core/texture-pack';
 import { DEFAULT_VERSION_ID, type SpaceboxVersionId } from '../schema/versions';
+import type { MigrationChange, MigrationPreview, MigrationResult } from '../schema/migrator';
 import {
   validateWorkspaceForVersion, type WorkspaceValidationInput, type WorkspaceValidationResult,
 } from '../schema/validator';
@@ -27,11 +28,12 @@ import {
   type WorkspaceTabId,
 } from './store/store-types-and-autosave';
 import {
-  addProjectOnHost, buildValidationInputOnHost, clearIconCacheOnHost, closeSessionTabOnHost,
-  createNewSessionTabOnHost, deleteBlockOnHost, getAvailableBlocksOnHost, getAvailableItemsOnHost,
-  getAvailableProjectilesOnHost, getBlockTextureUrlOnHost, getBlockThumbUrlOnHost,
-  getItemSpriteUrlOnHost, getSessionTabs, getSessionTitle, invalidateIconOnHost, isSessionDirty,
-  replaceWorkspaceOnHost, selectBlockOnHost, setTargetVersionOnHost, switchSessionTabOnHost,
+  addProjectOnHost, applyActiveMigrationOnHost, buildValidationInputOnHost, clearIconCacheOnHost,
+  closeSessionTabOnHost, createNewSessionTabOnHost, deleteBlockOnHost, getAvailableBlocksOnHost,
+  getAvailableItemsOnHost, getAvailableProjectilesOnHost, getBlockTextureUrlOnHost,
+  getBlockThumbUrlOnHost, getItemSpriteUrlOnHost, getSessionTabs, getSessionTitle,
+  invalidateIconOnHost, isSessionDirty, previewActiveMigrationOnHost, replaceWorkspaceOnHost,
+  selectBlockOnHost, setTargetVersionOnHost, switchSessionTabOnHost,
 } from './store/session-tabs';
 import {
   buildHistoryTimeline, canRedoOnHost, canUndoOnHost, historyForCurrentBlock,
@@ -52,9 +54,10 @@ import {
 export {
   AutosaveStorage, cloneProjectSnapshot, cloneStudioProject, createEmptyGameSetEntities,
   downloadBytesBlob, isAutosaveEnabled, setAutosaveEnabled,
-  type DirectoryPickerEntry, type EntityHistoryEntry, type GameSetEntities, type ProjectSnapshot,
-  type ReadableDirectoryHandle, type StoreListener, type StudioChangeDetail, type StudioChangeKind,
-  type StudioSessionTab, type WorkspaceSnapshot, type WorkspaceTabId,
+  type DirectoryPickerEntry, type EntityHistoryEntry, type GameSetEntities, type MigrationChange,
+  type MigrationPreview, type MigrationResult, type ProjectSnapshot, type ReadableDirectoryHandle,
+  type StoreListener, type StudioChangeDetail, type StudioChangeKind, type StudioSessionTab,
+  type WorkspaceSnapshot, type WorkspaceTabId,
 };
 
 export class StudioStore {
@@ -381,6 +384,16 @@ export class StudioStore {
   /** Builds a plain validation snapshot of the active workspace and validates it against `this.targetVersion`. */
   getValidationInput(): WorkspaceValidationInput { return buildValidationInputOnHost(this); }
   validateActiveWorkspace(): WorkspaceValidationResult { return validateWorkspaceForVersion(this.getValidationInput(), this.targetVersion); }
+  /** Generates a pure read-only diff preview of migrating the active workspace to `toVersion` (defaults to `0.1.6`). */
+  previewActiveMigration(toVersion: SpaceboxVersionId = '0.1.6'): MigrationPreview {
+    return previewActiveMigrationOnHost(this, toVersion);
+  }
+  /** Applies an atomic `0.1.5.1 -> 0.1.6` migration onto the active workspace with single-step Undo/Redo support. */
+  applyActiveMigration(
+    toVersion: SpaceboxVersionId = '0.1.6',
+  ): { applied: boolean; changes: MigrationChange[]; warnings: string[] } {
+    return applyActiveMigrationOnHost(this, toVersion);
+  }
 
   loadGameSetContext(entities: GameSetEntities): void {
     this.entities = entities;
