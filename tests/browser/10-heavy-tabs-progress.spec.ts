@@ -234,6 +234,14 @@ test('Journey 10: Heavy Mod IDE tabs (360 blocks, 920+ files) paint non-blocking
       });
       return;
     }
+    if (url.endsWith('/field-help.json')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: '0.1.6', types: {} }),
+      });
+      return;
+    }
     if (url.endsWith('.zip')) {
       await route.fulfill({
         status: 200,
@@ -293,8 +301,14 @@ test('Journey 10: Heavy Mod IDE tabs (360 blocks, 920+ files) paint non-blocking
   await expect(page.locator('#status')).toContainText('360 blocks', { timeout: 30_000 });
   await expect(page.locator('#ov-metric-blocks')).toHaveText('360');
 
-  // 1. Blocks tab (360 blocks): progressive rows + lazy WebGL thumbnails
-  await page.locator('#ws-mod #mh-nav button[data-sec="blocks"]').click();
+  // 1. Blocks tab (360 blocks): immediate non-blocking initial batch + progressive rows + lazy WebGL thumbnails
+  const blocksSwitchSyncMs = await page.evaluate(() => {
+    const btn = document.querySelector<HTMLButtonElement>('#ws-mod #mh-nav button[data-sec="blocks"]')!;
+    const t0 = performance.now();
+    btn.click();
+    return performance.now() - t0;
+  });
+  expect(blocksSwitchSyncMs).toBeLessThan(250);
   await expect(page.locator('#mh-sec-blocks')).toBeVisible();
   await expect(page.locator('#mh-sec-blocks .blk-row-item')).toHaveCount(SYNTH_BLOCK_COUNT, {
     timeout: 15_000,
@@ -312,8 +326,14 @@ test('Journey 10: Heavy Mod IDE tabs (360 blocks, 920+ files) paint non-blocking
     });
   }
 
-  // 2. All files tab (750+ files): verify complete non-blocking tree
-  await page.locator('#ws-mod #mh-nav button[data-sec="files"]').click();
+  // 2. All files tab (750+ files): verify non-blocking switch & complete progressive tree
+  const filesSwitchSyncMs = await page.evaluate(() => {
+    const btn = document.querySelector<HTMLButtonElement>('#ws-mod #mh-nav button[data-sec="files"]')!;
+    const t0 = performance.now();
+    btn.click();
+    return performance.now() - t0;
+  });
+  expect(filesSwitchSyncMs).toBeLessThan(250);
   await expect(page.locator('#mh-sec-files')).toBeVisible();
   await expect
     .poll(async () => page.locator('#mh-sec-files .fil-tree-file').count(), { timeout: 15_000 })
@@ -396,4 +416,7 @@ test('Journey 10: Heavy Mod IDE tabs (360 blocks, 920+ files) paint non-blocking
     return performance.now() - t0;
   });
   expect(filesRevisitMs).toBeLessThan(16);
+  await expect
+    .poll(async () => page.locator('#mh-sec-files .fil-tree-file').count())
+    .toBeGreaterThanOrEqual(750);
 });
