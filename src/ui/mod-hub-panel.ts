@@ -14,6 +14,7 @@ import {
   summarizeWorkspace,
   type StudioWorkspace,
   type WorkspaceFileEntry,
+  type WorkspaceSummary,
 } from '../core/studio-workspace';
 import { escapeHtml } from '../core/syntax-highlight';
 import { StudioStore } from './studio-store';
@@ -77,11 +78,20 @@ export class ModPackHubPanel {
   private texturePackPanel: TexturePackPanel | null = null;
 
   private cachedEntries: WorkspaceFileEntry[] | null = null;
+  private workspaceRev = 0;
+  private cachedSummaryKey = '';
+  private cachedSummary: WorkspaceSummary | null = null;
+  private cachedFastFileCountKey = '';
+  private cachedFastFileCount = 0;
   private iconUrl = '';
   private lastIconBytes: Uint8Array | null = null;
   private lastIconSig = 0;
   private active = true;
   private mounted = false;
+  private sectionEls = new Map<ModHubSection, HTMLElement>();
+  private navButtons: HTMLButtonElement[] = [];
+  private navBadges = new Map<string, HTMLElement>();
+  private headSubEl: HTMLElement | null = null;
   private stopDecorations: (() => void) | null = null;
   private stopFieldMenus: (() => void) | null = null;
   private unsub: (() => void) | null = null;
@@ -94,7 +104,10 @@ export class ModPackHubPanel {
       this.bindEvents();
       this.unsub = this.store.subscribe((kind) => {
         if (kind !== 'saved') {
+          this.workspaceRev++;
           this.cachedEntries = null;
+          this.cachedSummary = null;
+          this.cachedFastFileCountKey = '';
           // Thumbnails are cached by a content signature, so nothing needs wiping here: changed blocks re-render
           // lazily and untouched ones (all the others) are cache hits.
         }
@@ -106,7 +119,7 @@ export class ModPackHubPanel {
           this.renderHeader();
           return;
         }
-        this.syncAll();
+        this.syncAll(false);
       });
       const body = this.root.querySelector<HTMLElement>('.mh-body');
       if (body) {
@@ -117,7 +130,7 @@ export class ModPackHubPanel {
     }
     this.active = true;
     if (section) this.setSection(section);
-    else this.syncAll();
+    else this.syncAll(false);
   }
 
   setActive(visible: boolean, section?: ModHubSection): void {
@@ -132,7 +145,7 @@ export class ModPackHubPanel {
       return;
     }
     if (section) this.section = section;
-    this.syncAll();
+    this.syncAll(true);
   }
 
   setSection(sec: ModHubSection): void {
@@ -141,7 +154,7 @@ export class ModPackHubPanel {
     this.syncSectionVisibility();
     // At most the visible section keeps a WebGL context: free the ones of sections that were just hidden.
     releaseHiddenPreviews();
-    this.syncAll();
+    this.syncAll(true, true);
   }
 
   private q<T extends HTMLElement>(sel: string): T {
@@ -247,6 +260,51 @@ export class ModPackHubPanel {
         </div>
       </div>
     `;
+
+    this.sectionEls.clear();
+    const allSections: ModHubSection[] = [
+      'overview',
+      'player',
+      'blocks',
+      'items',
+      'projectiles',
+      'mobs',
+      'recipes',
+      'disassembly',
+      'loot',
+      'generation',
+      'tutorials',
+      'sounds',
+      'atlases',
+      'files',
+      'pack',
+    ];
+    for (const s of allSections) {
+      const el = this.root.querySelector<HTMLElement>(`#mh-sec-${s}`);
+      if (el) this.sectionEls.set(s, el);
+    }
+    this.navButtons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('#mh-nav button[data-sec]'));
+    this.headSubEl = this.root.querySelector<HTMLElement>('#mh-head-sub');
+    this.navBadges.clear();
+    for (const id of [
+      'mh-nav-blocks',
+      'mh-nav-atlases',
+      'mh-nav-files',
+      'mh-nav-player',
+      'mh-nav-items',
+      'mh-nav-projectiles',
+      'mh-nav-mobs',
+      'mh-nav-recipes',
+      'mh-nav-disassembly',
+      'mh-nav-loot',
+      'mh-nav-tutorials',
+      'mh-nav-generation',
+      'mh-nav-sounds',
+      'mh-nav-pack',
+    ]) {
+      const el = this.root.querySelector<HTMLElement>(`#${id}`);
+      if (el) this.navBadges.set(id, el);
+    }
   }
 
   private bindEvents(): void {
@@ -346,39 +404,65 @@ export class ModPackHubPanel {
   }
 
   private syncSectionVisibility(): void {
-    const sections: ModHubSection[] = [
-      'overview',
-      'player',
-      'blocks',
-      'items',
-      'projectiles',
-      'mobs',
-      'recipes',
-      'disassembly',
-      'loot',
-      'generation',
-      'tutorials',
-      'sounds',
-      'atlases',
-      'files',
-      'pack',
-    ];
-    for (const s of sections) {
-      const el = this.root.querySelector<HTMLElement>(`#mh-sec-${s}`);
-      if (el) {
-        const visible = this.active && this.section === s;
-        el.style.display = visible ? 'block' : 'none';
-        el.dataset.hubHidden = visible ? '0' : '1';
-      }
+    for (const [s, el] of this.sectionEls) {
+      const visible = this.active && this.section === s;
+      el.style.display = visible ? 'block' : 'none';
+      el.dataset.hubHidden = visible ? '0' : '1';
     }
-    this.root.querySelectorAll('#mh-nav button[data-sec]').forEach((b) =>
-      b.classList.toggle('on', (b as HTMLButtonElement).dataset.sec === this.section),
-    );
+    for (const b of this.navButtons) {
+      b.classList.toggle('on', b.dataset.sec === this.section);
+    }
+  }
+
+  private getSummaryCached(): WorkspaceSummary {
+    const ws = this.store.workspace;
+    const key = `${this.workspaceRev}|${ws.modId}|${ws.modName}|${ws.projects.length}`;
+    if (this.cachedSummary && this.cachedSummaryKey === key) {
+      return this.cachedSummary;
+    }
+    const summary = summarizeWorkspace(ws);
+    this.cachedSummaryKey = key;
+    this.cachedSummary = summary;
+    return summary;
+  }
+
+  private getFastFileCount(): number {
+    if (this.allFilesPanel) {
+      return this.allFilesPanel.getFileCount();
+    }
+    if (this.cachedEntries) {
+      return this.cachedEntries.length;
+    }
+    const ws = this.store.workspace;
+    const ent = this.store.entities;
+    const key = [
+      this.workspaceRev,
+      ws.projects.length,
+      ent.rawFiles.size,
+      ent.items.size,
+      ent.projectiles.size,
+      ent.mobs.size,
+      ent.soundFiles.size,
+      ent.asteroids.size,
+      ent.biomes.size,
+      ent.lootTables.size,
+      ent.tutorials.size,
+      ent.machineRecipes.size,
+      ent.blueprints.size,
+    ].join('|');
+    if (this.cachedFastFileCountKey === key) {
+      return this.cachedFastFileCount;
+    }
+    let count = 2 + ws.projects.length * 3 + ent.rawFiles.size + ent.items.size + ent.projectiles.size + ent.mobs.size + ent.soundFiles.size;
+    if (ent.rawFiles.has('config.json')) count = Math.max(1, count - 1);
+    this.cachedFastFileCountKey = key;
+    this.cachedFastFileCount = count;
+    return count;
   }
 
   private renderHeader(): void {
     const ws = this.store.workspace;
-    const summary = summarizeWorkspace(ws);
+    const summary = this.getSummaryCached();
     const nextIcon = ws.iconPng ?? null;
     const nextSig = nextIcon ? computeIconSig(nextIcon) : 0;
     const iconChanged =
@@ -404,67 +488,41 @@ export class ModPackHubPanel {
         }
       }
     }
+    const setBadge = (id: string, text: string): void => {
+      const el = this.navBadges.get(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    };
     const issuesTxt = summary.issueCount > 0 ? `${summary.issueCount} issues` : this.store.dirty ? 'unsaved edits' : 'ready';
-    this.q('#mh-head-sub').textContent = `${summary.blockCount} blocks, ${issuesTxt}`;
+    const subTxt = `${summary.blockCount} blocks, ${issuesTxt}`;
+    if (this.headSubEl && this.headSubEl.textContent !== subTxt) {
+      this.headSubEl.textContent = subTxt;
+    }
 
-    this.q('#mh-nav-blocks').textContent = String(summary.blockCount);
-    this.q('#mh-nav-atlases').textContent = String(summary.activeTexCount + summary.offTexCount + summary.emTexCount);
-    // Building the file list encodes every block texture, so it is only done while the Files section is open;
-    // elsewhere the counter uses the cached list if one exists, else a cheap estimate.
-    const entryCount = this.section === 'files' || this.cachedEntries ? this.getFileEntries().length : 0;
-    this.q('#mh-nav-files').textContent = entryCount > 0 ? String(entryCount) : String(2 + summary.blockCount * 3);
+    setBadge('mh-nav-blocks', String(summary.blockCount));
+    setBadge('mh-nav-atlases', String(summary.activeTexCount + summary.offTexCount + summary.emTexCount));
+    setBadge('mh-nav-files', String(this.getFastFileCount()));
 
-    const pNav = this.root.querySelector('#mh-nav-player');
-    if (pNav) {
-      const spawnCount = this.store.entities.player?.GiveItemsOnStart?.length ?? 0;
-      pNav.textContent = spawnCount > 0 ? `${spawnCount} items` : 'stats';
-    }
-    const iNav = this.root.querySelector('#mh-nav-items');
-    if (iNav) {
-      iNav.textContent = String(this.store.entities.items.size);
-    }
-    const prNav = this.root.querySelector('#mh-nav-projectiles');
-    if (prNav) {
-      prNav.textContent = String(this.store.entities.projectiles.size);
-    }
-    const mNav = this.root.querySelector('#mh-nav-mobs');
-    if (mNav) {
-      mNav.textContent = String(this.store.entities.mobs.size);
-    }
-    const rNav = this.root.querySelector('#mh-nav-recipes');
-    if (rNav) {
-      rNav.textContent = String(this.store.entities.blueprints.size + this.store.entities.machineRecipes.size);
-    }
-    const dNav = this.root.querySelector('#mh-nav-disassembly');
-    if (dNav) {
-      dNav.textContent = String(this.store.entities.disassemblyItems.size);
-    }
-    const lNav = this.root.querySelector('#mh-nav-loot');
-    if (lNav) {
-      lNav.textContent = String(this.store.entities.lootTables.size);
-    }
-    const tNav = this.root.querySelector('#mh-nav-tutorials');
-    if (tNav) {
-      tNav.textContent = String(this.store.entities.tutorials.size);
-    }
-    const gNav = this.root.querySelector('#mh-nav-generation');
-    if (gNav) {
-      gNav.textContent = String(this.store.entities.asteroids.size + this.store.entities.biomes.size);
-    }
-    const sNav = this.root.querySelector('#mh-nav-sounds');
-    if (sNav) {
-      sNav.textContent = String(this.store.entities.soundFiles.size);
-    }
-    const packNav = this.root.querySelector('#mh-nav-pack');
-    if (packNav) {
-      const count = this.store.entities.packOverrides?.size ?? 0;
-      packNav.textContent = String(count);
-    }
+    const spawnCount = this.store.entities.player?.GiveItemsOnStart?.length ?? 0;
+    setBadge('mh-nav-player', spawnCount > 0 ? `${spawnCount} items` : 'stats');
+    setBadge('mh-nav-items', String(this.store.entities.items.size));
+    setBadge('mh-nav-projectiles', String(this.store.entities.projectiles.size));
+    setBadge('mh-nav-mobs', String(this.store.entities.mobs.size));
+    setBadge('mh-nav-recipes', String(this.store.entities.blueprints.size + this.store.entities.machineRecipes.size));
+    setBadge('mh-nav-disassembly', String(this.store.entities.disassemblyItems.size));
+    setBadge('mh-nav-loot', String(this.store.entities.lootTables.size));
+    setBadge('mh-nav-tutorials', String(this.store.entities.tutorials.size));
+    setBadge('mh-nav-generation', String(this.store.entities.asteroids.size + this.store.entities.biomes.size));
+    setBadge('mh-nav-sounds', String(this.store.entities.soundFiles.size));
+    setBadge('mh-nav-pack', String(this.store.entities.packOverrides?.size ?? 0));
   }
 
-  private syncAll(): void {
-    this.syncSectionVisibility();
+  private syncAll(fromTabSwitch = false, skipVisibilitySync = false): void {
+    if (!skipVisibilitySync) {
+      this.syncSectionVisibility();
+    }
     this.renderHeader();
+    let reusedCachedDom = false;
+
     if (this.section === 'overview') {
       if (!this.overviewPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-overview');
@@ -483,17 +541,23 @@ export class ModPackHubPanel {
       }
     } else if (this.section === 'blocks') {
       if (!this.blocksPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-blocks');
+        const wrap = this.sectionEls.get('blocks') ?? this.q<HTMLElement>('#mh-sec-blocks');
         this.blocksPanel = new BlocksPanel(wrap, this.store, this.cb);
         preserveRender(this.blocksPanel as never, wrap);
+        this.blocksPanel.mount();
+      } else if (fromTabSwitch && this.blocksPanel.activateCached()) {
+        reusedCachedDom = true;
+      } else {
+        this.blocksPanel.render();
       }
-      this.blocksPanel.render();
     } else if (this.section === 'items') {
       if (!this.itemsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-items');
         this.itemsPanel = new ItemsPanel(wrap, this.store, this.cb);
         preserveRender(this.itemsPanel as never, wrap);
         this.itemsPanel.mount();
+      } else if (fromTabSwitch && this.itemsPanel.activateCached()) {
+        reusedCachedDom = true;
       } else {
         this.itemsPanel.render();
       }
@@ -521,6 +585,8 @@ export class ModPackHubPanel {
         this.recipesPanel = new RecipesPanel(wrap, this.store, this.cb);
         preserveRender(this.recipesPanel as never, wrap);
         this.recipesPanel.mount();
+      } else if (fromTabSwitch && this.recipesPanel.activateCached()) {
+        reusedCachedDom = true;
       } else {
         this.recipesPanel.render();
       }
@@ -547,8 +613,12 @@ export class ModPackHubPanel {
         const wrap = this.q<HTMLElement>('#mh-sec-generation');
         this.generationPanel = new GenerationPanel(wrap, this.store, this.cb);
         preserveRender(this.generationPanel as never, wrap);
+        this.generationPanel.render();
+      } else if (fromTabSwitch && this.generationPanel.activateCached()) {
+        reusedCachedDom = true;
+      } else {
+        this.generationPanel.render();
       }
-      this.generationPanel.render();
     } else if (this.section === 'tutorials') {
       if (!this.tutorialsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-tutorials');
@@ -570,15 +640,27 @@ export class ModPackHubPanel {
         const wrap = this.q<HTMLElement>('#mh-sec-atlases');
         this.atlasesPanel = new AtlasesPanel(wrap, this.store, this.cb);
         preserveRender(this.atlasesPanel as never, wrap);
+        this.atlasesPanel.render();
+      } else if (fromTabSwitch && this.atlasesPanel.activateCached()) {
+        reusedCachedDom = true;
+      } else {
+        this.atlasesPanel.render();
       }
-      this.atlasesPanel.render();
     } else if (this.section === 'files') {
+      const filesBadge = this.navBadges.get('mh-nav-files');
       if (!this.allFilesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-files');
+        const wrap = this.sectionEls.get('files') ?? this.q<HTMLElement>('#mh-sec-files');
         this.allFilesPanel = new AllFilesPanel(wrap, this.store, this.cb);
         preserveRender(this.allFilesPanel as never, wrap);
+        this.allFilesPanel.render();
+        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
+      } else if (fromTabSwitch && this.allFilesPanel.activateCached()) {
+        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
+        reusedCachedDom = true;
+      } else {
+        this.allFilesPanel.render();
+        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
       }
-      this.allFilesPanel.render();
     } else if (this.section === 'pack') {
       if (!this.texturePackPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-pack');
@@ -588,10 +670,15 @@ export class ModPackHubPanel {
       this.texturePackPanel.render();
     }
 
+    if (reusedCachedDom) {
+      return;
+    }
+
+    const stageEl = this.root.querySelector<HTMLElement>(`#mh-sec-${this.section}`);
     this.postProcessSection();
     this.attachSplitters();
-    attachNumericScrubbing(this.root);
-    attachCollapsibleBoxes(this.root);
+    attachNumericScrubbing(stageEl ?? this.root);
+    attachCollapsibleBoxes(stageEl ?? this.root);
   }
 
   private postProcessSection(): void {

@@ -14,6 +14,15 @@ import type {
 import { iconSvg } from '../components/icons';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
+import {
+  createLazyMediaHydrator,
+  isRealBrowserDom,
+  mountInlineProgress,
+  runProgressiveBatches,
+  uiFrameScheduler,
+  type LazyMediaHydrator,
+  type ProgressiveBatchHandle,
+} from '../components/progress-bar';
 import { globalPluginRegistry } from '../../core/plugins';
 import {
   MEDIAWIKI_PLUGIN_ID,
@@ -34,6 +43,15 @@ import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
+const INITIAL_ITEM_BATCH = 56;
+const ITEM_CHUNK_SIZE = 64;
+
+interface ItemSearchEntry {
+  id: string;
+  type: string;
+  searchBlob: string;
+}
+
 export class ItemsPanel {
   private container: HTMLElement;
   private store: StudioStore;
@@ -47,7 +65,18 @@ export class ItemsPanel {
   private dynamicParams: DynamicParamsEditor | null = null;
   private unsub: (() => void) | null = null;
   private unsubWiki: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
+  private progressiveHandle: ProgressiveBatchHandle | null = null;
+  private spriteHydrator: LazyMediaHydrator | null = null;
+  private storeRev = 0;
+  private cachedSearchKey = '';
+  private cachedSearchIndex: ItemSearchEntry[] = [];
+  private cachedFilteredKey = '';
+  private cachedFilteredIds: string[] = [];
+  private renderedDomKey = '';
+  private progressiveComplete = true;
   private mounted = false;
+  private destroyed = false;
   private isRendering = false;
 
   constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
@@ -60,10 +89,25 @@ export class ItemsPanel {
     if (container) {
       this.container = container;
     }
+    this.destroyed = false;
     this.ensureInitialData();
 
     if (!this.mounted) {
+      ensureBuiltinPluginsRegistered();
+      const computeWikiSig = () => {
+        const wikiPrefs = loadWikiAddonPrefs();
+        const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+        const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+        const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
+        const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
+        return `${wikiActive ? 1 : 0}|${showWikiLinks ? 1 : 0}|${wikiBase}`;
+      };
+      let lastWikiSig = computeWikiSig();
+
       this.unsub = this.store.subscribe((kind, detail) => {
+        if (kind === 'item' || kind === 'workspace' || kind === 'paint' || kind === 'resources') {
+          this.storeRev++;
+        }
         if (kind === 'workspace') {
           this.ensureInitialData();
         }
@@ -71,12 +115,23 @@ export class ItemsPanel {
           if (detail?.entityId && detail.entityId !== 'order') {
             this.selectedId = detail.entityId;
           }
+          if (this.container.dataset?.hubHidden === '1') {
+            this.renderedDomKey = '';
+            return;
+          }
           this.render();
         }
       });
-      ensureBuiltinPluginsRegistered();
       this.unsubWiki = globalPluginRegistry.subscribe(() => {
+        const nextSig = computeWikiSig();
+        if (nextSig === lastWikiSig) return;
+        lastWikiSig = nextSig;
+        this.storeRev++;
         if (!this.mounted || this.isRendering) return;
+        if (this.container.dataset?.hubHidden === '1') {
+          this.renderedDomKey = '';
+          return;
+        }
         this.render();
       });
       this.mounted = true;
@@ -88,7 +143,57 @@ export class ItemsPanel {
     this.render();
   }
 
+  private computeDomKey(): string {
+    const order = this.store.entities.itemOrder;
+    const items = this.store.entities.items;
+    const cur = this.selectedId ? items.get(this.selectedId) : null;
+    const wikiPrefs = loadWikiAddonPrefs();
+    const wikiState = globalPluginRegistry.getState(MEDIAWIKI_PLUGIN_ID);
+    const wikiActive = globalPluginRegistry.isActive(MEDIAWIKI_PLUGIN_ID);
+    const showWikiLinks = wikiActive && Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
+    return [
+      this.storeRev,
+      items.size,
+      order.length,
+      order[0] ?? '',
+      order[order.length - 1] ?? '',
+      this.selectedId ?? '',
+      cur?.Name ?? '',
+      cur?.Type ?? '',
+      this.filterText,
+      this.filterType,
+      wikiActive ? 1 : 0,
+      showWikiLinks ? 1 : 0,
+    ].join('|');
+  }
+
+  activateCached(): boolean {
+    if (this.destroyed || !this.mounted || this.container.children.length === 0 || !this.progressiveComplete) {
+      return false;
+    }
+    if (this.renderedDomKey !== this.computeDomKey()) {
+      return false;
+    }
+    if (!this.preview || this.preview.isDisposed) {
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1') return;
+        this.mountPreview();
+      });
+    }
+    return true;
+  }
+
   unmount(): void {
+    this.destroyed = true;
+    this.renderedDomKey = '';
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.spriteHydrator?.disconnect();
+    this.spriteHydrator = null;
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
@@ -189,9 +294,7 @@ export class ItemsPanel {
                 <button type="button" id="it-new-item-btn" style="padding:2px 8px;">+ New</button>
               </div>
             </div>
-            <div id="it-list-container" class="dcc-outliner">
-              ${this.renderListItemsHtml()}
-            </div>
+            <div id="it-list-container" class="dcc-outliner"></div>
             <div style="padding:6px;border-top:1px solid var(--line);display:flex;gap:4px;background:var(--panel2);">
               <button type="button" id="it-move-up-btn" style="padding:2px 6px;" title="Move Up in order.json">▲</button>
               <button type="button" id="it-move-down-btn" style="padding:2px 6px;" title="Move Down in order.json">▼</button>
@@ -224,29 +327,112 @@ export class ItemsPanel {
       </div>
     `;
 
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-items');
+
+    const listEl = this.container.querySelector('#it-list-container') as HTMLElement | null;
+    if (listEl) {
+      this.populateItemList(listEl);
+    }
+
+    const totalFiltered = this.getFilteredIdsCached().length;
+    const deferHeavyPreview =
+      totalFiltered > INITIAL_ITEM_BATCH &&
+      isRealBrowserDom(this.container) &&
+      (!this.preview || this.preview.isDisposed);
+
     this.bindEvents();
-    this.mountPreview();
+    if (deferHeavyPreview) {
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1') return;
+        this.mountPreview();
+      });
+    } else {
+      this.mountPreview();
+    }
     this.mountDynamicParams();
     installFieldTooltips(this.container, () => this.store.fieldSchema, 'ItemJSON');
   }
 
-  private renderListItemsHtml(): string {
+  private getFilteredIdsCached(): string[] {
     const order = this.store.entities.itemOrder;
     const itemsMap = this.store.entities.items;
-
-    const filtered = order.filter((id) => {
-      const item = itemsMap.get(id);
-      if (!item) return false;
-      if (this.filterType !== 'all' && (item.Type || 'item') !== this.filterType) return false;
-      if (this.filterText) {
-        const query = this.filterText.toLowerCase();
-        return id.toLowerCase().includes(query) || (item.Name || '').toLowerCase().includes(query);
+    const searchKey = `${this.storeRev}|${itemsMap.size}|${order.length}|${order[0] ?? ''}|${order[order.length - 1] ?? ''}`;
+    if (this.cachedSearchKey !== searchKey) {
+      const idxList: ItemSearchEntry[] = [];
+      for (const id of order) {
+        const item = itemsMap.get(id);
+        if (!item) continue;
+        idxList.push({
+          id,
+          type: item.Type || 'item',
+          searchBlob: `${id.toLowerCase()}\n${(item.Name || '').toLowerCase()}`,
+        });
       }
-      return true;
-    });
+      this.cachedSearchIndex = idxList;
+      this.cachedSearchKey = searchKey;
+      this.cachedFilteredKey = '';
+    }
+    const q = this.filterText.toLowerCase();
+    const filterKey = `${searchKey}|${this.filterType}|${q}`;
+    if (this.cachedFilteredKey === filterKey) {
+      return this.cachedFilteredIds;
+    }
+    const filtered: string[] = [];
+    for (const entry of this.cachedSearchIndex) {
+      if (this.filterType !== 'all' && entry.type !== this.filterType) continue;
+      if (q && !entry.searchBlob.includes(q)) continue;
+      filtered.push(entry.id);
+    }
+    this.cachedFilteredKey = filterKey;
+    this.cachedFilteredIds = filtered;
+    return filtered;
+  }
 
+  private renderSingleItemCardHtml(
+    id: string,
+    showWikiLinks: boolean,
+    wikiBase: string,
+    eagerSprite: boolean,
+  ): string {
+    const item = this.store.entities.items.get(id);
+    if (!item) return '';
+    const isSelected = id === this.selectedId;
+    const displayName = item.Name || id;
+    const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
+    const cachedUrl = this.store.iconCache.get(`i:${id}`);
+    const resolvedUrl = cachedUrl !== undefined ? cachedUrl : eagerSprite ? this.store.getItemSpriteUrl(id) : null;
+    return `
+      <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(id)}" style="height:auto;padding:5px 8px;">
+        <div class="it-sprite-box" style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
+          ${
+            resolvedUrl
+              ? `<img src="${escapeHtml(resolvedUrl)}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
+              : resolvedUrl === ''
+                ? iconSvg('items', 12)
+                : `<span class="it-sprite-slot" data-sprite-id="${escapeHtml(id)}" style="display:inline-flex;align-items:center;justify-content:center;">${iconSvg('items', 12)}</span>`
+          }
+        </div>
+        <div style="flex:1;overflow:hidden;">
+          <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${escapeHtml(id)})</span></div>
+        </div>
+        ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
+      </div>
+    `;
+  }
+
+  private populateItemList(listEl: HTMLElement): void {
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.spriteHydrator?.disconnect();
+    this.spriteHydrator = null;
+
+    const filtered = this.getFilteredIdsCached();
     if (filtered.length === 0) {
-      return `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No items match filter.</div>`;
+      listEl.innerHTML = `<div style="padding:12px;text-align:center;color:var(--dim);font-size:11px;">No items match filter.</div>`;
+      this.progressiveComplete = true;
+      this.renderedDomKey = this.computeDomKey();
+      return;
     }
 
     const wikiPrefs = loadWikiAddonPrefs();
@@ -256,30 +442,79 @@ export class ItemsPanel {
       Boolean(wikiState?.settings.showListLinks ?? wikiPrefs.showListLinks);
     const wikiBase = getActiveWikiPreset(wikiPrefs).baseUrl;
 
-    return filtered
-      .map((id) => {
-        const item = itemsMap.get(id)!;
-        const isSelected = id === this.selectedId;
-        const typeStr = item.Type || 'item';
-        const displayName = item.Name || id;
-        const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
-        return `
-          <div class="it-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(id)}" style="height:auto;padding:5px 8px;">
-            <div style="width:22px;height:22px;background:var(--bg);border:1px solid var(--line2);display:flex;align-items:center;justify-content:center;flex:none;">
-              ${
-                this.store.getItemSpriteUrl(id)
-                  ? `<img src="${escapeHtml(this.store.getItemSpriteUrl(id))}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`
-                  : iconSvg('items', 12)
-              }
-            </div>
-            <div style="flex:1;overflow:hidden;">
-              <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${escapeHtml(id)})</span></div>
-            </div>
-            ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
-          </div>
-        `;
-      })
+    const needsChunking = filtered.length > INITIAL_ITEM_BATCH;
+    const eagerSprite = !needsChunking;
+    const initialIds = needsChunking ? filtered.slice(0, INITIAL_ITEM_BATCH) : filtered;
+    let extraSelectedId: string | null = null;
+    if (needsChunking && this.selectedId && !initialIds.includes(this.selectedId) && filtered.includes(this.selectedId)) {
+      extraSelectedId = this.selectedId;
+    }
+    const nowIds = extraSelectedId ? [...initialIds, extraSelectedId] : initialIds;
+    listEl.innerHTML = nowIds
+      .map((id) => this.renderSingleItemCardHtml(id, showWikiLinks, wikiBase, eagerSprite))
       .join('');
+
+    this.spriteHydrator = createLazyMediaHydrator({
+      root: listEl,
+      batchPerFrame: 8,
+      idleBatch: 4,
+      hydrate: (slotEl) => {
+        if (this.destroyed) return;
+        const itemId = slotEl.dataset.spriteId;
+        if (!itemId) return;
+        const url = this.store.getItemSpriteUrl(itemId);
+        if (!url) return;
+        const box = slotEl.parentElement;
+        if (box) {
+          box.innerHTML = `<img src="${escapeHtml(url)}" alt="" width="18" height="18" style="width:18px;height:18px;image-rendering:pixelated;" />`;
+        }
+      },
+    });
+    listEl.querySelectorAll<HTMLElement>('.it-sprite-slot').forEach((slot) => {
+      this.spriteHydrator?.observe(slot);
+    });
+
+    if (needsChunking) {
+      this.progressiveComplete = false;
+      this.progressiveHandle = runProgressiveBatches({
+        items: filtered,
+        startIndex: INITIAL_ITEM_BATCH,
+        chunkSize: ITEM_CHUNK_SIZE,
+        taskId: 'panel-load-items',
+        label: 'Loading items catalog',
+        unitLabel: 'items',
+        targetId: 'mh-sec-items',
+        onBatch: (slice) => {
+          if (this.destroyed) return;
+          const host = this.container.querySelector('#it-list-container') as HTMLElement | null;
+          if (!host) return;
+          const html = slice
+            .filter((id) => id !== extraSelectedId)
+            .map((id) => this.renderSingleItemCardHtml(id, showWikiLinks, wikiBase, false))
+            .join('');
+          if (!html) return;
+          const scratch = document.createElement('div');
+          scratch.innerHTML = html;
+          const nodes = Array.from(scratch.children as unknown as ArrayLike<HTMLElement>);
+          for (const node of nodes) {
+            node.remove?.();
+            host.appendChild(node);
+            const slot = node.querySelector<HTMLElement>('.it-sprite-slot');
+            if (slot) this.spriteHydrator?.observe(slot);
+          }
+        },
+        onComplete: (completedAll) => {
+          this.progressiveHandle = null;
+          if (completedAll && !this.destroyed) {
+            this.progressiveComplete = true;
+            this.renderedDomKey = this.computeDomKey();
+          }
+        },
+      });
+    } else {
+      this.progressiveComplete = true;
+      this.renderedDomKey = this.computeDomKey();
+    }
   }
 
   private renderInspectorHtml(): string {
@@ -707,17 +942,15 @@ export class ItemsPanel {
     const searchIn = this.container.querySelector('#it-search-in') as HTMLInputElement | null;
     searchIn?.addEventListener('input', () => {
       this.filterText = searchIn.value.trim();
-      const listEl = this.container.querySelector('#it-list-container');
-      if (listEl) listEl.innerHTML = this.renderListItemsHtml();
-      this.bindListClicks();
+      const listEl = this.container.querySelector('#it-list-container') as HTMLElement | null;
+      if (listEl) this.populateItemList(listEl);
     });
 
     const filterSel = this.container.querySelector('#it-type-filter-sel') as HTMLSelectElement | null;
     filterSel?.addEventListener('change', () => {
       this.filterType = filterSel.value;
-      const listEl = this.container.querySelector('#it-list-container');
-      if (listEl) listEl.innerHTML = this.renderListItemsHtml();
-      this.bindListClicks();
+      const listEl = this.container.querySelector('#it-list-container') as HTMLElement | null;
+      if (listEl) this.populateItemList(listEl);
     });
 
     this.bindListClicks();
@@ -912,9 +1145,8 @@ export class ItemsPanel {
           }
           this.store.invalidateIcon(item.ID);
           this.saveItemChanges(`Paint sprite ${spriteKey}`);
-          const listEl = this.container.querySelector('#it-list-container');
-          if (listEl) listEl.innerHTML = this.renderListItemsHtml();
-          this.bindListClicks();
+          const listEl = this.container.querySelector('#it-list-container') as HTMLElement | null;
+          if (listEl) this.populateItemList(listEl);
           this.updatePreviewItem();
           this.cb?.onStatus?.(`Saved painted sprite "${spriteKey}" (${res.width}x${res.height})`);
         },
@@ -926,12 +1158,14 @@ export class ItemsPanel {
   }
 
   private bindListClicks(): void {
-    this.container.querySelectorAll('.it-list-card').forEach((card) => {
-      card.addEventListener('click', (e) => {
-        if ((e.target as HTMLElement | null)?.closest?.('a.dcc-wiki-link')) return;
-        this.selectedId = (card as HTMLElement).dataset.id ?? null;
-        this.render();
-      });
+    const listEl = this.container.querySelector('#it-list-container') as HTMLElement | null;
+    listEl?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || target.closest?.('a.dcc-wiki-link')) return;
+      const card = target.closest?.('.it-list-card') as HTMLElement | null;
+      if (!card) return;
+      this.selectedId = card.dataset.id ?? null;
+      this.render();
     });
   }
 

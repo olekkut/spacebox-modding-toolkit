@@ -10,8 +10,24 @@ import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
 import { installFieldTooltips } from '../components/field-help-tooltip';
+import {
+  createLazyMediaHydrator,
+  mountInlineProgress,
+  runProgressiveBatches,
+  type LazyMediaHydrator,
+  type ProgressiveBatchHandle,
+} from '../components/progress-bar';
 
 export type RecipesSubtab = 'crafting' | 'processing' | 'categories';
+
+const INITIAL_RECIPE_BATCH = 56;
+const RECIPE_CHUNK_SIZE = 64;
+
+interface BlueprintSearchEntry {
+  id: string;
+  bp: BlueprintJSON;
+  searchBlob: string;
+}
 
 export class RecipesPanel {
   private container: HTMLElement;
@@ -31,7 +47,16 @@ export class RecipesPanel {
 
   private dynamicParams: DynamicParamsEditor | null = null;
   private unsub: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
+  private progressiveHandle: ProgressiveBatchHandle | null = null;
+  private iconHydrator: LazyMediaHydrator | null = null;
+  private storeRev = 0;
+  private cachedBpSearchKey = '';
+  private cachedBpSearchIndex: BlueprintSearchEntry[] = [];
+  private renderedDomKey = '';
+  private progressiveComplete = true;
   private mounted = false;
+  private destroyed = false;
 
   constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
     this.container = container;
@@ -43,11 +68,19 @@ export class RecipesPanel {
     if (container) {
       this.container = container;
     }
+    this.destroyed = false;
     this.ensureInitialData();
 
     if (!this.mounted) {
       this.unsub = this.store.subscribe((kind) => {
+        if (kind !== 'saved') {
+          this.storeRev++;
+        }
         if (kind === 'recipe' || kind === 'workspace') {
+          if (this.container.dataset?.hubHidden === '1') {
+            this.renderedDomKey = '';
+            return;
+          }
           this.render();
         }
       });
@@ -56,7 +89,41 @@ export class RecipesPanel {
     this.render();
   }
 
+  private computeDomKey(): string {
+    return [
+      this.storeRev,
+      this.currentSubtab,
+      this.store.entities.blueprints.size,
+      this.store.entities.machineRecipes.size,
+      this.store.entities.categories?.Categories.length ?? 0,
+      this.selectedBlueprintId ?? '',
+      this.selectedMachineType,
+      this.selectedMachineRecipeIndex,
+      this.selectedCategoryId ?? '',
+      this.filterText,
+      this.procFilterType,
+      this.procFilterText,
+    ].join('|');
+  }
+
+  activateCached(): boolean {
+    if (this.destroyed || !this.mounted || this.container.children.length === 0 || !this.progressiveComplete) {
+      return false;
+    }
+    return this.renderedDomKey === this.computeDomKey();
+  }
+
   unmount(): void {
+    this.destroyed = true;
+    this.renderedDomKey = '';
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.iconHydrator?.disconnect();
+    this.iconHydrator = null;
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
@@ -147,10 +214,18 @@ export class RecipesPanel {
   }
 
   render(): void {
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    this.iconHydrator?.disconnect();
+    this.iconHydrator = null;
     this.ensureInitialData();
 
+    let deferredWork: (() => void) | null = null;
+    const subtabRes = this.renderSubtabWithDeferred();
+    deferredWork = subtabRes.deferred;
+
     this.container.innerHTML = `
-      <div class="recipes-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);">
+      <div class="recipes-panel-wrap" style="display:flex;flex-direction:column;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);position:relative;">
         <!-- Topbar Navigation -->
         <div class="recipes-topbar" style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--panel2);min-height:28px;">
           <div class="recipes-subtabs" style="display:flex;gap:4px;">
@@ -167,10 +242,37 @@ export class RecipesPanel {
 
         <!-- Body Content -->
         <div class="recipes-content-body" style="flex:1;overflow:hidden;display:flex;">
-          ${this.renderSubtabHtml()}
+          ${subtabRes.html}
         </div>
       </div>
     `;
+
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-recipes');
+
+    const scrollHost =
+      (this.container.querySelector('.rcp-bp-list') as HTMLElement | null) ??
+      (this.container.querySelector('.rcp-proc-list') as HTMLElement | null) ??
+      this.container;
+    this.iconHydrator = createLazyMediaHydrator({
+      root: scrollHost,
+      batchPerFrame: 5,
+      idleBatch: 2,
+      hydrate: (slotEl) => {
+        if (this.destroyed) return;
+        const iconId = slotEl.dataset.iconId;
+        const sz = parseInt(slotEl.dataset.iconSize || '20', 10) || 20;
+        if (!iconId) return;
+        const url = this.store.getIconUrl(iconId);
+        if (!url) return;
+        slotEl.innerHTML = `<img src="${escapeHtml(url)}" alt="" width="${sz}" height="${sz}" style="width:${sz}px;height:${sz}px;image-rendering:pixelated;display:block;" />`;
+        slotEl.style.background = 'transparent';
+        slotEl.style.border = 'none';
+      },
+    });
+    this.container.querySelectorAll<HTMLElement>('.rcp-lazy-icon').forEach((slot) => {
+      this.iconHydrator?.observe(slot);
+    });
 
     this.bindEvents();
     const schemaType =
@@ -180,16 +282,23 @@ export class RecipesPanel {
           ? 'CraftingCategory'
           : 'RecipeJSON';
     installFieldTooltips(this.container, () => this.store.fieldSchema, schemaType);
+
+    if (deferredWork) {
+      deferredWork();
+    } else {
+      this.progressiveComplete = true;
+      this.renderedDomKey = this.computeDomKey();
+    }
   }
 
-  private renderSubtabHtml(): string {
+  private renderSubtabWithDeferred(): { html: string; deferred: (() => void) | null } {
     switch (this.currentSubtab) {
       case 'crafting':
         return this.renderCraftingTabHtml();
       case 'processing':
         return this.renderProcessingTabHtml();
       case 'categories':
-        return this.renderCategoriesTabHtml();
+        return { html: this.renderCategoriesTabHtml(), deferred: null };
     }
   }
 
@@ -197,23 +306,99 @@ export class RecipesPanel {
   // Subtab 1: Crafting Blueprints
   // ==========================================================================
 
-  private renderCraftingTabHtml(): string {
+  private getFilteredBlueprintsCached(): Array<[string, BlueprintJSON]> {
     const bps = this.store.entities.blueprints;
-    const bpList = Array.from(bps.entries());
-    const filtered = bpList.filter(([id, bp]) => {
-      if (!this.filterText) return true;
-      const term = this.filterText.toLowerCase();
-      return (
-        id.toLowerCase().includes(term) ||
-        (bp.Product?.Item && bp.Product.Item.toLowerCase().includes(term)) ||
-        bp.Ingredients?.some((ing) => ing.Item.toLowerCase().includes(term))
-      );
-    });
+    const keys = Array.from(bps.keys());
+    const searchKey = `${this.storeRev}|${bps.size}|${keys[0] ?? ''}|${keys[keys.length - 1] ?? ''}`;
+    if (this.cachedBpSearchKey !== searchKey) {
+      this.cachedBpSearchIndex = Array.from(bps.entries()).map(([id, bp]) => ({
+        id,
+        bp,
+        searchBlob: [
+          id.toLowerCase(),
+          (bp.Product?.Item ?? '').toLowerCase(),
+          ...(bp.Ingredients ?? []).map((i) => i.Item.toLowerCase()),
+        ].join('\n'),
+      }));
+      this.cachedBpSearchKey = searchKey;
+    }
+    if (!this.filterText) {
+      return this.cachedBpSearchIndex.map((e) => [e.id, e.bp]);
+    }
+    const term = this.filterText.toLowerCase();
+    return this.cachedBpSearchIndex
+      .filter((e) => e.searchBlob.includes(term))
+      .map((e) => [e.id, e.bp]);
+  }
+
+  private renderBpCardHtml(id: string, bp: BlueprintJSON): string {
+    const isSel = id === this.selectedBlueprintId;
+    const prodName = bp.Product?.Item || id;
+    return `
+      <div class="rcp-bp-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${escapeHtml(id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
+        ${this.iconHtml(prodName, 20)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(prodName)}</span>
+      </div>
+    `;
+  }
+
+  private renderCraftingTabHtml(): { html: string; deferred: (() => void) | null } {
+    const bps = this.store.entities.blueprints;
+    const filtered = this.getFilteredBlueprintsCached();
 
     const selectedBp = this.selectedBlueprintId ? bps.get(this.selectedBlueprintId) : null;
     const hasLoop = selectedBp ? this.detectSelfLoop(selectedBp) : false;
 
-    return `
+    const needsChunking = filtered.length > INITIAL_RECIPE_BATCH;
+    const initialSlice = needsChunking ? filtered.slice(0, INITIAL_RECIPE_BATCH) : filtered;
+    let extraSel: [string, BlueprintJSON] | null = null;
+    if (needsChunking && this.selectedBlueprintId && !initialSlice.some(([id]) => id === this.selectedBlueprintId)) {
+      extraSel = filtered.find(([id]) => id === this.selectedBlueprintId) ?? null;
+    }
+    const rowsNow = extraSel ? [...initialSlice, extraSel] : initialSlice;
+
+    const deferred = needsChunking
+      ? () => {
+          this.progressiveComplete = false;
+          const skipId = extraSel?.[0] ?? null;
+          this.progressiveHandle = runProgressiveBatches({
+            items: filtered,
+            startIndex: INITIAL_RECIPE_BATCH,
+            chunkSize: RECIPE_CHUNK_SIZE,
+            taskId: 'panel-load-recipes',
+            label: 'Loading crafting blueprints',
+            unitLabel: 'blueprints',
+            targetId: 'mh-sec-recipes',
+            onBatch: (slice) => {
+              if (this.destroyed) return;
+              const listHost = this.container.querySelector('.rcp-bp-list') as HTMLElement | null;
+              if (!listHost) return;
+              const html = slice
+                .filter(([id]) => id !== skipId)
+                .map(([id, bp]) => this.renderBpCardHtml(id, bp))
+                .join('');
+              if (!html) return;
+              const scratch = document.createElement('div');
+              scratch.innerHTML = html;
+              const nodes = Array.from(scratch.children as unknown as ArrayLike<HTMLElement>);
+              for (const node of nodes) {
+                node.remove?.();
+                listHost.appendChild(node);
+                const slot = node.querySelector<HTMLElement>('.rcp-lazy-icon');
+                if (slot) this.iconHydrator?.observe(slot);
+              }
+            },
+            onComplete: (completedAll) => {
+              this.progressiveHandle = null;
+              if (completedAll && !this.destroyed) {
+                this.progressiveComplete = true;
+                this.renderedDomKey = this.computeDomKey();
+              }
+            },
+          });
+        }
+      : null;
+
+    const html = `
       <!-- Column 1: Blueprints Catalog List -->
       <div class="dcc-pane" style="width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div class="dcc-pane-hdr">
@@ -227,17 +412,7 @@ export class RecipesPanel {
           ${
             filtered.length === 0
               ? `<div style="padding:16px;text-align:center;color:var(--dim);font-size:11px;">No blueprints found.</div>`
-              : filtered
-                  .map(([id, bp]) => {
-                    const isSel = id === this.selectedBlueprintId;
-                    const prodName = bp.Product?.Item || id;
-                    return `
-                      <div class="rcp-bp-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-id="${escapeHtml(id)}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
-                        ${this.iconHtml(prodName, 20)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(prodName)}</span>
-                      </div>
-                    `;
-                  })
-                  .join('')
+              : rowsNow.map(([id, bp]) => this.renderBpCardHtml(id, bp)).join('')
           }
         </div>
       </div>
@@ -345,14 +520,21 @@ export class RecipesPanel {
         }
       </div>
     `;
+    return { html, deferred };
   }
 
-  /** 16px icon (item sprite, block thumbnail, or a neutral glyph) for an item/block id. */
+  /** Fast non-blocking icon slot: uses store.iconCache when warm, otherwise defers WebGL/PNG decode to IntersectionObserver. */
   private iconHtml(id: string, size = 20): string {
-    const url = id ? this.store.getIconUrl(id) : '';
-    return url
-      ? `<img src="${escapeHtml(url)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`
-      : `<span style="display:inline-block;width:${size}px;height:${size}px;background:var(--panel3);border:1px solid var(--line2);flex-shrink:0;"></span>`;
+    if (!id) {
+      return `<span style="display:inline-block;width:${size}px;height:${size}px;background:var(--panel3);border:1px solid var(--line2);flex-shrink:0;"></span>`;
+    }
+    const cachedItem = this.store.iconCache.get(`i:${id}`);
+    const cachedBlock = this.store.iconCache.get(`b:${id}`);
+    const hit = cachedItem || cachedBlock || '';
+    if (hit) {
+      return `<img src="${escapeHtml(hit)}" alt="" width="${size}" height="${size}" style="width:${size}px;height:${size}px;image-rendering:pixelated;flex-shrink:0;" />`;
+    }
+    return `<span class="rcp-lazy-icon" data-icon-id="${escapeHtml(id)}" data-icon-size="${size}" style="display:inline-block;width:${size}px;height:${size}px;background:var(--panel3);border:1px solid var(--line2);flex-shrink:0;"></span>`;
   }
 
   /** Visual equation bar: [icon] xN [icon] xM -> [icon] xK, with an optional trailing time. */
@@ -366,7 +548,17 @@ export class RecipesPanel {
   // Subtab 2: Processing Machine Recipes
   // ==========================================================================
 
-  private renderProcessingTabHtml(): string {
+  private renderProcCardHtml(entry: { type: string; idx: number; r: ProcessingRecipe }): string {
+    const { type, idx, r } = entry;
+    const isSel = type === this.selectedMachineType && idx === this.selectedMachineRecipeIndex;
+    return `
+      <div class="rcp-proc-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-type="${escapeHtml(type)}" data-idx="${idx}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
+        ${this.iconHtml(r.Product?.Item ?? '', 18)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">[${escapeHtml(type)}] ${escapeHtml(r.Ingredient?.Item ?? '?')} -&gt; ${escapeHtml(r.Product?.Item ?? '?')}</span>
+      </div>
+    `;
+  }
+
+  private renderProcessingTabHtml(): { html: string; deferred: (() => void) | null } {
     const machines = this.store.entities.machineRecipes;
     const machineTypes = Array.from(machines.keys()).sort();
     const activeCatalog = machines.get(this.selectedMachineType);
@@ -387,7 +579,60 @@ export class RecipesPanel {
       });
     }
 
-    return `
+    const needsChunking = flat.length > INITIAL_RECIPE_BATCH;
+    const initialSlice = needsChunking ? flat.slice(0, INITIAL_RECIPE_BATCH) : flat;
+    let extraSel: (typeof flat)[number] | null = null;
+    if (
+      needsChunking &&
+      !initialSlice.some((e) => e.type === this.selectedMachineType && e.idx === this.selectedMachineRecipeIndex)
+    ) {
+      extraSel =
+        flat.find((e) => e.type === this.selectedMachineType && e.idx === this.selectedMachineRecipeIndex) ?? null;
+    }
+    const rowsNow = extraSel ? [...initialSlice, extraSel] : initialSlice;
+
+    const deferred = needsChunking
+      ? () => {
+          this.progressiveComplete = false;
+          this.progressiveHandle = runProgressiveBatches({
+            items: flat,
+            startIndex: INITIAL_RECIPE_BATCH,
+            chunkSize: RECIPE_CHUNK_SIZE,
+            taskId: 'panel-load-recipes-proc',
+            label: 'Loading machine recipes',
+            unitLabel: 'recipes',
+            targetId: 'mh-sec-recipes',
+            onBatch: (slice) => {
+              if (this.destroyed) return;
+              const listHost = this.container.querySelector('.rcp-proc-list') as HTMLElement | null;
+              if (!listHost) return;
+              const html = slice
+                .filter((e) => !(extraSel && e.type === extraSel.type && e.idx === extraSel.idx))
+                .map((e) => this.renderProcCardHtml(e))
+                .join('');
+              if (!html) return;
+              const scratch = document.createElement('div');
+              scratch.innerHTML = html;
+              const nodes = Array.from(scratch.children as unknown as ArrayLike<HTMLElement>);
+              for (const node of nodes) {
+                node.remove?.();
+                listHost.appendChild(node);
+                const slot = node.querySelector<HTMLElement>('.rcp-lazy-icon');
+                if (slot) this.iconHydrator?.observe(slot);
+              }
+            },
+            onComplete: (completedAll) => {
+              this.progressiveHandle = null;
+              if (completedAll && !this.destroyed) {
+                this.progressiveComplete = true;
+                this.renderedDomKey = this.computeDomKey();
+              }
+            },
+          });
+        }
+      : null;
+
+    const html = `
       <!-- Column 1: flat list of all processing recipes -->
       <div class="dcc-pane" style="width:300px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div style="padding:4px 6px;">
@@ -408,16 +653,7 @@ export class RecipesPanel {
           ${
             flat.length === 0
               ? `<div style="padding:16px;text-align:center;color:var(--dim);font-size:11px;">No processing recipes.</div>`
-              : flat
-                  .map(({ type, idx, r }) => {
-                    const isSel = type === this.selectedMachineType && idx === this.selectedMachineRecipeIndex;
-                    return `
-                      <div class="rcp-proc-card dcc-outliner-row ${isSel ? 'sel' : ''}" data-type="${escapeHtml(type)}" data-idx="${idx}" style="height:auto;min-height:24px;padding:3px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;${isSel ? 'background:var(--sel);' : ''}">
-                        ${this.iconHtml(r.Product?.Item ?? '', 18)}<span class="mono" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">[${escapeHtml(type)}] ${escapeHtml(r.Ingredient?.Item ?? '?')} -&gt; ${escapeHtml(r.Product?.Item ?? '?')}</span>
-                      </div>
-                    `;
-                  })
-                  .join('')
+              : rowsNow.map((e) => this.renderProcCardHtml(e)).join('')
           }
         </div>
       </div>
@@ -483,6 +719,7 @@ export class RecipesPanel {
         }
       </div>
     `;
+    return { html, deferred };
   }
 
   // ==========================================================================
@@ -657,12 +894,13 @@ export class RecipesPanel {
       this.render();
     });
 
-    // Blueprint Card Selection
-    this.container.querySelectorAll('.rcp-bp-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        this.selectedBlueprintId = (card as HTMLElement).dataset.id ?? null;
-        this.render();
-      });
+    // Delegated Blueprint Card Selection
+    const bpListEl = this.container.querySelector('.rcp-bp-list') as HTMLElement | null;
+    bpListEl?.addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement | null)?.closest?.('.rcp-bp-card') as HTMLElement | null;
+      if (!card) return;
+      this.selectedBlueprintId = card.dataset.id ?? null;
+      this.render();
     });
 
     if (!this.selectedBlueprintId) return;
@@ -874,14 +1112,14 @@ export class RecipesPanel {
       }
     });
 
-    // Recipe Card click
-    this.container.querySelectorAll('.rcp-proc-card').forEach((card) => {
-      card.addEventListener('click', () => {
-        const el = card as HTMLElement;
-        if (el.dataset.type) this.selectedMachineType = el.dataset.type;
-        this.selectedMachineRecipeIndex = Number(el.dataset.idx || 0);
-        this.render();
-      });
+    // Delegated Recipe Card click
+    const procListEl = this.container.querySelector('.rcp-proc-list') as HTMLElement | null;
+    procListEl?.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement | null)?.closest?.('.rcp-proc-card') as HTMLElement | null;
+      if (!el) return;
+      if (el.dataset.type) this.selectedMachineType = el.dataset.type;
+      this.selectedMachineRecipeIndex = Number(el.dataset.idx || 0);
+      this.render();
     });
 
     const catalog = this.store.entities.machineRecipes.get(this.selectedMachineType);

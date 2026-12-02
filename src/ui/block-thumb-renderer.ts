@@ -20,6 +20,7 @@ class BlockThumbCache {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
   private cache = new Map<string, string>();
+  private decodedFaceCache = new Map<Uint8Array, { width: number; height: number; rgba: Uint8Array }>();
   private failed = false;
   private bank = new Map<string, Uint8Array>();
   private emBank = new Map<string, Uint8Array>();
@@ -32,14 +33,28 @@ class BlockThumbCache {
     if (emissions) this.emBank = emissions;
     this.bankVersion++;
     this.cache.clear();
+    this.decodedFaceCache.clear();
   }
 
   private faceTex(raw: Uint8Array | null, glass = false): THREE.DataTexture | null {
     if (!raw) return null;
     try {
-      const info = decodePng(raw);
-      const rgba = decodePngToRgba(raw, info.width, info.height);
-      return makePixelDataTexture(glass ? makeGlassTranslucent(rgba, info.width, info.height) : rgba, info.width, info.height);
+      let decoded = this.decodedFaceCache.get(raw);
+      if (!decoded) {
+        const info = decodePng(raw);
+        const rgba = decodePngToRgba(raw, info.width, info.height);
+        decoded = { width: info.width, height: info.height, rgba };
+        if (this.decodedFaceCache.size >= 512) {
+          const oldest = this.decodedFaceCache.keys().next().value;
+          if (oldest) this.decodedFaceCache.delete(oldest);
+        }
+        this.decodedFaceCache.set(raw, decoded);
+      }
+      return makePixelDataTexture(
+        glass ? makeGlassTranslucent(decoded.rgba, decoded.width, decoded.height) : decoded.rgba,
+        decoded.width,
+        decoded.height,
+      );
     } catch {
       return null;
     }
@@ -170,6 +185,12 @@ class BlockThumbCache {
     for (const k of this.cache.keys()) {
       if (k.startsWith(prefix)) this.cache.delete(k);
     }
+  }
+
+  /** Returns an already-cached thumbnail data URL in O(1), or null on cache miss without triggering WebGL work. */
+  peekProjectThumb(pIn: StudioProject): string | null {
+    const key = this.signature(pIn);
+    return this.cache.get(key) ?? null;
   }
 
   renderProjectThumb(pIn: StudioProject): string {
@@ -311,7 +332,7 @@ class BlockThumbCache {
 
   private remember(key: string, url: string): void {
     this.cache.set(key, url);
-    if (this.cache.size > 600) this.cache.delete(this.cache.keys().next().value as string);
+    if (this.cache.size > 1024) this.cache.delete(this.cache.keys().next().value as string);
   }
 }
 

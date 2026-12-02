@@ -10,22 +10,77 @@ import {
   type FileTreeNode,
 } from '../../core/all-files';
 import { parseLooseJson } from '../../core/gameset';
-import { parseObjToStudioMesh } from '../../core/model-studio';
+import {
+  compileProjectToObj,
+  encodeLayerPng,
+  flattenTextureSlots,
+  isUnitCubicBox,
+  layerHasPixels,
+  parseObjToStudioMesh,
+} from '../../core/model-studio';
 import { escapeHtml, highlightJsonHtml, highlightWikitextHtml } from '../../core/syntax-highlight';
-import { safeCreateRenderer, disposeThreeScene, createDefaultLights, disposeRenderer, trackPreview, untrackPreview } from '../preview/preview-utils';
+import {
+  safeCreateRenderer,
+  disposeThreeScene,
+  createDefaultLights,
+  disposeRenderer,
+  findTextureBytes,
+  trackPreview,
+  untrackPreview,
+} from '../preview/preview-utils';
 import { iconSvg, iconForExtension } from '../components/icons';
+import {
+  mountInlineProgress,
+  runProgressiveBatches,
+  uiFrameScheduler,
+  type ProgressiveBatchHandle,
+} from '../components/progress-bar';
 import { Splitter } from '../components/splitter';
+
+const HEAVY_FILE_TREE_THRESHOLD = 140;
+const INITIAL_FILE_BATCH = 64;
+const FILE_CHUNK_SIZE = 80;
+
+interface FlatFileEntry {
+  node: FileTreeNode;
+  depth: number;
+  parentDirPath: string;
+}
+
+interface DirMetaEntry {
+  node: FileTreeNode;
+  depth: number;
+  parentDirPath: string;
+}
+
+function isResourcePath(p: string): boolean {
+  const norm = p.replace(/\\/g, '/').replace(/^\/+/, '');
+  return /^Resources(\/|$)/i.test(norm);
+}
 
 export class AllFilesPanel {
   private container: HTMLElement;
   private store: StudioStore;
   private callbacks?: ModHubCallbacks;
   private unsub: (() => void) | null = null;
+  private unsubProgress: (() => void) | null = null;
+  private progressiveHandle: ProgressiveBatchHandle | null = null;
   private selectedPath: string | null = 'config.json';
   private isRawEditor = false;
   private objWireframe = false;
   private objectUrls: string[] = [];
   private leftSplitter: Splitter | null = null;
+
+  private storeRev = 0;
+  private cachedPathsKey = '';
+  private cachedPaths: string[] = [];
+  private cachedPathSet = new Set<string>();
+  private cachedTree: FileTreeNode | null = null;
+  private cachedFlatFiles: FlatFileEntry[] = [];
+  private cachedDirMeta = new Map<string, DirMetaEntry>();
+  private renderedDomKey = '';
+  private progressiveComplete = true;
+  private destroyed = false;
 
   // Live 3D .obj preview state
   private objRenderer: THREE.WebGLRenderer | null = null;
@@ -39,8 +94,17 @@ export class AllFilesPanel {
     this.store = store;
     this.callbacks = callbacks;
     this.ensureDefaultFiles();
-    this.unsub = this.store.subscribe((kind) => {
-      if (this.container.dataset?.hubHidden === '1') return;
+    this.unsub = this.store.subscribe((kind, detail) => {
+      if (kind === 'saved' || (kind === 'block' && detail?.action === 'select')) {
+        return;
+      }
+      this.storeRev++;
+      if (this.container.dataset?.hubHidden === '1') {
+        if (kind !== 'block') {
+          this.renderedDomKey = '';
+        }
+        return;
+      }
       if (kind !== 'block' && this.container.children.length > 0) {
         this.render();
       }
@@ -64,53 +128,245 @@ export class AllFilesPanel {
     }
   }
 
-  private getAllFilePaths(): string[] {
+  private computePathsKey(): string {
+    const ws = this.store.workspace;
+    const ent = this.store.entities;
+    const firstProj = ws.projects[0]?.meta.blockId ?? '';
+    const lastProj = ws.projects[ws.projects.length - 1]?.meta.blockId ?? '';
+    const extraCount = ws.extraFiles
+      ? ws.extraFiles instanceof Map
+        ? ws.extraFiles.size
+        : Object.keys(ws.extraFiles).length
+      : 0;
+    return [
+      this.storeRev,
+      ws.modId,
+      ws.projects.length,
+      firstProj,
+      lastProj,
+      ent.rawFiles.size,
+      extraCount,
+      ent.items.size,
+      ent.itemSprites.size,
+      ent.projectiles.size,
+      ent.mobs.size,
+      ent.mobAssets.size,
+      ent.soundFiles.size,
+      ent.machineRecipes.size,
+      ent.blueprints.size,
+      ent.lootTables.size,
+      ent.tutorials.size,
+      ent.asteroids.size,
+      ent.biomes.size,
+      ent.generatorSettings ? 1 : 0,
+      ent.player ? 1 : 0,
+      ent.gameModes?.length ?? 0,
+      ent.categories ? 1 : 0,
+      ent.disassemblyConfig ? 1 : 0,
+      ent.disassemblyItems.size,
+    ].join('|');
+  }
+
+  /** Fast O(N) path + tree cache keyed by workspace/entity revision (zero PNG encoding or OBJ compilation). */
+  private ensureTreeCache(): {
+    paths: string[];
+    pathSet: Set<string>;
+    tree: FileTreeNode;
+    flatFiles: FlatFileEntry[];
+    dirMeta: Map<string, DirMetaEntry>;
+  } {
+    const key = this.computePathsKey();
+    if (this.cachedTree && this.cachedPathsKey === key) {
+      return {
+        paths: this.cachedPaths,
+        pathSet: this.cachedPathSet,
+        tree: this.cachedTree,
+        flatFiles: this.cachedFlatFiles,
+        dirMeta: this.cachedDirMeta,
+      };
+    }
+
     const paths = new Set<string>();
-    paths.add('config.json');
+    const addSafe = (rawPath: string): void => {
+      const clean = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (clean && !isResourcePath(clean)) paths.add(clean);
+    };
 
-    for (const k of this.store.entities.rawFiles.keys()) {
-      paths.add(k);
-    }
-    // The files the workspace really produces (real paths and bytes), instead of guessed paths.
-    for (const k of Object.keys(this.store.getGeneratedFiles())) paths.add(k);
-    for (const [id] of this.store.entities.items) {
-      paths.add(`Items/${id}.json`);
-    }
-    for (const [id] of this.store.entities.projectiles) {
-      paths.add(`Projectiles/${id}.json`);
-    }
-    for (const [id] of this.store.entities.mobs) {
-      paths.add(`Mobs/${id}.json`);
-    }
-    for (const snd of this.store.entities.soundFiles.keys()) {
-      paths.add(snd);
+    addSafe('config.json');
+    addSafe('icon.png');
+
+    const ws = this.store.workspace;
+    const ent = this.store.entities;
+
+    for (const k of ent.rawFiles.keys()) addSafe(k);
+    if (ws.extraFiles) {
+      if (ws.extraFiles instanceof Map) {
+        for (const k of ws.extraFiles.keys()) addSafe(k);
+      } else {
+        for (const k of Object.keys(ws.extraFiles)) addSafe(k);
+      }
     }
 
-    return Array.from(paths).sort();
+    let hasCustomBlock = false;
+    for (const proj of ws.projects) {
+      const id = proj.meta.blockId;
+      if (!id) continue;
+      const dir = proj.meta.isPatch ? `Blocks/Patches/${id}` : `Blocks/Custom/${id}`;
+      const texName = proj.meta.texName || `${id}Tex`;
+      const modelName = proj.meta.modelName || id;
+      addSafe(`${dir}/${id}.json`);
+      if (!proj.meta.isPatch) {
+        addSafe(`${dir}/blueprint.json`);
+        hasCustomBlock = true;
+      }
+      if (!isUnitCubicBox(proj)) {
+        addSafe(`Models/Blocks/${modelName}.obj`);
+      }
+      addSafe(`${dir}/${texName}.png`);
+    }
+    if (hasCustomBlock) addSafe('Blocks/order.json');
+
+    if (ent.player) addSafe('Player/spawn_parameters.json');
+    if (ent.gameModes && ent.gameModes.length > 0) addSafe('GameModes/game_modes.json');
+
+    for (const [id, item] of ent.items) {
+      addSafe(`Items/${id}.json`);
+      const cat = item?.Category || 'Materials';
+      addSafe(`Items/${cat}/${id}/${id}.json`);
+    }
+    if (ent.items.size > 0 || ent.itemOrder.length > 0) addSafe('Items/order.json');
+    for (const [id] of ent.itemSprites) {
+      const matched = ent.items.get(id);
+      const cat = matched?.Category || 'Materials';
+      addSafe(`Items/${cat}/${id}/${id}.png`);
+    }
+
+    for (const [id] of ent.projectiles) addSafe(`Projectiles/${id}.json`);
+    for (const [id] of ent.mobs) addSafe(`Mobs/${id}.json`);
+    for (const [relPath] of ent.mobAssets) {
+      if (!isResourcePath(relPath)) {
+        const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (clean) addSafe(clean.startsWith('Mobs/') ? clean : `Mobs/${clean}`);
+      }
+    }
+
+    if (ent.disassemblyConfig || ent.disassemblyItems.size > 0) addSafe('disassembly.json');
+    for (const [type] of ent.machineRecipes) addSafe(`Recipes/${type}.json`);
+    if (ent.categories) addSafe('Crafting/categories.json');
+    for (const [id] of ent.blueprints) addSafe(`Crafting/${id}.json`);
+    for (const [id] of ent.lootTables) addSafe(`Generation/Loot/${id}.json`);
+    for (const [id] of ent.tutorials) addSafe(`Tutorials/${id}.json`);
+    for (const [id] of ent.asteroids) addSafe(`Generation/Asteroids/${id}.json`);
+    for (const [id] of ent.biomes) addSafe(`Generation/Biomes/${id}.json`);
+    if (ent.generatorSettings) addSafe('Generation/generator.json');
+
+    for (const snd of ent.soundFiles.keys()) addSafe(snd);
+
+    const sorted = Array.from(paths).sort();
+    const tree = buildFileTree(sorted);
+    const flatFiles: FlatFileEntry[] = [];
+    const dirMeta = new Map<string, DirMetaEntry>();
+
+    const walk = (nodes: FileTreeNode[], depth: number, parentDirPath: string): void => {
+      for (const node of nodes) {
+        if (node.type === 'directory') {
+          dirMeta.set(node.path, { node, depth, parentDirPath });
+          walk(node.children || [], depth + 1, node.path);
+        } else {
+          flatFiles.push({ node, depth, parentDirPath });
+        }
+      }
+    };
+    walk(tree.children || [], 0, '');
+
+    this.cachedPathsKey = key;
+    this.cachedPaths = sorted;
+    this.cachedPathSet = new Set(sorted);
+    this.cachedTree = tree;
+    this.cachedFlatFiles = flatFiles;
+    this.cachedDirMeta = dirMeta;
+
+    return {
+      paths: sorted,
+      pathSet: this.cachedPathSet,
+      tree,
+      flatFiles,
+      dirMeta,
+    };
+  }
+
+  getFileCount(): number {
+    return this.ensureTreeCache().paths.length;
+  }
+
+  private getAllFilePaths(): string[] {
+    return this.ensureTreeCache().paths;
   }
 
   private readFileBytes(path: string): Uint8Array {
-    const found = this.store.getFileBytes(path);
-    if (found && found.byteLength > 0) return found;
-    if (this.store.entities.rawFiles.has(path)) {
-      return this.store.entities.rawFiles.get(path)!;
+    const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
+    const ws = this.store.workspace;
+    const ent = this.store.entities;
+    const enc = new TextEncoder();
+
+    const extraHit = ws.extraFiles
+      ? ws.extraFiles instanceof Map
+        ? ws.extraFiles.get(norm)
+        : ws.extraFiles[norm]
+      : undefined;
+    const direct =
+      ent.rawFiles.get(norm) ??
+      ent.soundFiles.get(norm) ??
+      ent.mobAssets.get(norm) ??
+      extraHit;
+    if (direct && direct.byteLength > 0) return direct;
+
+    if (norm.toLowerCase() === 'icon.png' && ws.iconPng && ws.iconPng.byteLength > 0) {
+      return ws.iconPng;
     }
-    if (path.toLowerCase() === 'config.json') {
+
+    if (/\.png$/i.test(norm)) {
+      const stem = (norm.split('/').pop() ?? '').replace(/\.png$/i, '');
+      const inEm = /(^|\/)Emissions\//i.test(norm);
+      const texBytes =
+        (inEm ? findTextureBytes(ent.emissionTextures, stem) : null) ??
+        (norm.startsWith('Items/') ? findTextureBytes(ent.itemSprites, stem) : null) ??
+        findTextureBytes(ent.blockTextures, stem);
+      if (texBytes && texBytes.byteLength > 0) return texBytes;
+
+      const blockMatch = /^Blocks\/(?:Custom|Patches)\/([^/]+)\//i.exec(norm);
+      if (blockMatch) {
+        const proj = ws.projects.find((p) => p.meta.blockId === blockMatch[1]);
+        if (proj) {
+          const flat = flattenTextureSlots(proj);
+          const layer = inEm ? 'em' : /off\.png$/i.test(norm) && layerHasPixels(flat.texture, 'off') ? 'off' : 'on';
+          return encodeLayerPng(flat.texture, layer);
+        }
+      }
+    }
+
+    if (norm.toLowerCase() === 'config.json') {
       const str = JSON.stringify(
         {
-          modId: this.store.workspace.modId,
-          modName: this.store.workspace.modName,
-          version: this.store.workspace.version,
-          author: this.store.workspace.author,
-          description: this.store.workspace.description,
+          ModId: ws.modId,
+          ModName: ws.modName,
+          Version: ws.version,
+          Author: ws.author,
+          Description: ws.description,
+          ...(ws.config && typeof ws.config === 'object' ? ws.config : {}),
         },
         null,
         2,
       );
-      return new TextEncoder().encode(str);
+      return enc.encode(str);
     }
-    if (path.toLowerCase().endsWith('.obj')) {
-      const baseName = path.split('/').pop()?.replace(/\.obj$/i, '') || 'block';
+
+    if (norm.toLowerCase().endsWith('.obj')) {
+      const baseName = norm.split('/').pop()?.replace(/\.obj$/i, '') || 'block';
+      const proj = ws.projects.find((p) => (p.meta.modelName || p.meta.blockId) === baseName);
+      if (proj) {
+        return enc.encode(compileProjectToObj(flattenTextureSlots(proj), { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
+      }
       const objStr = [
         `# Spacebox Studio OBJ Mesh: ${baseName}`,
         `o ${baseName}`,
@@ -135,11 +391,114 @@ export class AllFilesPanel {
         'f 2//5 6//5 7//5 3//5',
         'f 5//6 1//6 4//6 8//6',
       ].join('\n');
-      return new TextEncoder().encode(objStr);
+      return enc.encode(objStr);
     }
-    if (path.endsWith('.json')) {
-      return new TextEncoder().encode(JSON.stringify({ path, note: 'Virtual entity file' }, null, 2));
+
+    if (norm.endsWith('.json')) {
+      const blockJsonMatch = /^Blocks\/(?:Custom|Patches)\/([^/]+)\/([^/]+)\.json$/i.exec(norm);
+      if (blockJsonMatch) {
+        const proj = ws.projects.find((p) => p.meta.blockId === blockJsonMatch[1]);
+        if (proj) {
+          if (blockJsonMatch[2]!.toLowerCase() === 'blueprint') {
+            return enc.encode(
+              JSON.stringify(
+                {
+                  Product: { Item: proj.meta.blockId, Quantity: proj.meta.makes || 1 },
+                  Ingredients: proj.meta.ingredients.map((i) => ({ Item: i.item, Quantity: i.qty })),
+                },
+                null,
+                2,
+              ),
+            );
+          }
+          return enc.encode(
+            JSON.stringify(
+              proj.meta.rawBlockJson ?? {
+                ID: proj.meta.blockId,
+                Name: proj.meta.name,
+                Category: proj.meta.category,
+                Type: proj.meta.rawType || proj.meta.type || 'block',
+                Mass: proj.meta.mass,
+                Durability: proj.meta.durability,
+              },
+              null,
+              2,
+            ),
+          );
+        }
+      }
+      if (norm === 'Blocks/order.json') {
+        return enc.encode(JSON.stringify(ws.projects.filter((p) => !p.meta.isPatch).map((p) => p.meta.blockId), null, 2));
+      }
+      if (norm === 'Items/order.json') {
+        return enc.encode(JSON.stringify(ent.itemOrder.length > 0 ? ent.itemOrder : Array.from(ent.items.keys()), null, 2));
+      }
+      const itemMatch = /^Items\/(?:[^/]+\/)?([^/]+)(?:\/\1)?\.json$/i.exec(norm);
+      if (itemMatch) {
+        const item = ent.items.get(itemMatch[1]!);
+        if (item) return enc.encode(JSON.stringify(item, null, 2));
+      }
+      const projMatch = /^Projectiles\/([^/]+)\.json$/i.exec(norm);
+      if (projMatch && ent.projectiles.has(projMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.projectiles.get(projMatch[1]!), null, 2));
+      }
+      const mobMatch = /^Mobs\/([^/]+)\.json$/i.exec(norm);
+      if (mobMatch && ent.mobs.has(mobMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.mobs.get(mobMatch[1]!), null, 2));
+      }
+      const rcpMatch = /^Recipes\/([^/]+)\.json$/i.exec(norm);
+      if (rcpMatch && ent.machineRecipes.has(rcpMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.machineRecipes.get(rcpMatch[1]!), null, 2));
+      }
+      const bpMatch = /^Crafting\/([^/]+)\.json$/i.exec(norm);
+      if (bpMatch) {
+        if (bpMatch[1] === 'categories' && ent.categories) {
+          return enc.encode(JSON.stringify(ent.categories, null, 2));
+        }
+        if (ent.blueprints.has(bpMatch[1]!)) {
+          return enc.encode(JSON.stringify(ent.blueprints.get(bpMatch[1]!), null, 2));
+        }
+      }
+      const astMatch = /^Generation\/Asteroids\/([^/]+)\.json$/i.exec(norm);
+      if (astMatch && ent.asteroids.has(astMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.asteroids.get(astMatch[1]!), null, 2));
+      }
+      const bioMatch = /^Generation\/Biomes\/([^/]+)\.json$/i.exec(norm);
+      if (bioMatch && ent.biomes.has(bioMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.biomes.get(bioMatch[1]!), null, 2));
+      }
+      if (norm === 'Generation/generator.json' && ent.generatorSettings) {
+        return enc.encode(JSON.stringify(ent.generatorSettings, null, 2));
+      }
+      const lootMatch = /^Generation\/Loot\/([^/]+)\.json$/i.exec(norm);
+      if (lootMatch && ent.lootTables.has(lootMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.lootTables.get(lootMatch[1]!), null, 2));
+      }
+      const tutMatch = /^Tutorials\/([^/]+)\.json$/i.exec(norm);
+      if (tutMatch && ent.tutorials.has(tutMatch[1]!)) {
+        return enc.encode(JSON.stringify(ent.tutorials.get(tutMatch[1]!), null, 2));
+      }
+      if (norm === 'Player/spawn_parameters.json' && ent.player) {
+        return enc.encode(JSON.stringify(ent.player, null, 2));
+      }
+      if (norm === 'GameModes/game_modes.json' && ent.gameModes) {
+        return enc.encode(JSON.stringify(ent.gameModes, null, 2));
+      }
+      if (norm === 'disassembly.json' && (ent.disassemblyConfig || ent.disassemblyItems.size > 0)) {
+        return enc.encode(
+          JSON.stringify(
+            {
+              ...(ent.disassemblyConfig ?? {}),
+              Items: Array.from(ent.disassemblyItems.values()),
+            },
+            null,
+            2,
+          ),
+        );
+      }
+      return enc.encode(JSON.stringify({ path: norm, note: 'Virtual entity file' }, null, 2));
     }
+
     return new Uint8Array(0);
   }
 
@@ -170,10 +529,160 @@ export class AllFilesPanel {
   }
 
   mount(): void {
+    this.destroyed = false;
     this.render();
   }
 
+  private computeDomKey(): string {
+    const cache = this.ensureTreeCache();
+    return `${this.cachedPathsKey}|${cache.paths.length}|${this.selectedPath ?? ''}|${this.isRawEditor ? 1 : 0}|${this.objWireframe ? 1 : 0}`;
+  }
+
+  /** Near-instant (<2 ms) revisit when file tree & selection have not changed since last render. */
+  activateCached(): boolean {
+    if (this.destroyed || this.container.children.length === 0 || !this.progressiveComplete) {
+      return false;
+    }
+    if (this.renderedDomKey !== this.computeDomKey()) {
+      return false;
+    }
+    if (this.selectedPath && classifyFileType(this.selectedPath).extension === 'obj' && !this.isRawEditor && !this.objRenderer) {
+      const selected = this.selectedPath;
+      uiFrameScheduler(() => {
+        if (this.destroyed || this.container.dataset?.hubHidden === '1') return;
+        const objText = new TextDecoder().decode(this.readFileBytes(selected));
+        this.mountObj3dPreview(objText);
+      });
+    }
+    return true;
+  }
+
+  private appendFileEntryToTree(
+    entry: FlatFileEntry,
+    treeRoot: HTMLElement,
+    dirContainers: Map<string, HTMLElement>,
+    dirMeta: Map<string, DirMetaEntry>,
+  ): void {
+    const ensureDirChildren = (dirPath: string): HTMLElement => {
+      if (!dirPath) return treeRoot;
+      const hit = dirContainers.get(dirPath);
+      if (hit) return hit;
+      const meta = dirMeta.get(dirPath);
+      const parentEl = meta ? ensureDirChildren(meta.parentDirPath) : treeRoot;
+      const padLeft = 8 + (meta?.depth ?? 0) * 12;
+      const name = meta?.node.name ?? (dirPath.split('/').pop() || dirPath);
+
+      const dirWrap = document.createElement('div');
+      dirWrap.className = 'fil-tree-dir';
+      dirWrap.dataset.path = dirPath;
+
+      const hdr = document.createElement('div');
+      hdr.style.cssText = `padding:2px 8px 2px ${padLeft}px;font-size:11px;font-weight:600;color:var(--dim);display:flex;align-items:center;gap:5px;user-select:none;`;
+      hdr.innerHTML = `${iconSvg('folder', 12)}<span>${escapeHtml(name)}</span>`;
+
+      const childrenWrap = document.createElement('div');
+      childrenWrap.className = 'fil-tree-children';
+      dirWrap.appendChild(hdr);
+      dirWrap.appendChild(childrenWrap);
+      parentEl.appendChild(dirWrap);
+
+      dirContainers.set(dirPath, childrenWrap);
+      return childrenWrap;
+    };
+
+    const parent = ensureDirChildren(entry.parentDirPath);
+    const isSelected = entry.node.path === this.selectedPath;
+    const ext = entry.node.path.split('.').pop() || '';
+    const padLeft = 8 + entry.depth * 12;
+
+    const row = document.createElement('div');
+    row.className = `fil-tree-file dcc-outliner-row${isSelected ? ' sel' : ''}`;
+    row.dataset.path = entry.node.path;
+    row.style.paddingLeft = `${padLeft}px`;
+    row.innerHTML = `${iconForExtension(ext)}<span class="mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(entry.node.name)}</span>`;
+    parent.appendChild(row);
+  }
+
+  private renderRightPaneHtml(
+    selectedPath: string,
+    fileType: { isBinary: boolean; isText: boolean; extension: string },
+    selectedBytes: Uint8Array,
+  ): string {
+    const isObjFile = fileType.extension === 'obj';
+    const canToggleRaw = fileType.isText || isObjFile;
+    const isProtected = isProtectedGameSetFile(selectedPath);
+    return `
+      <div class="dcc-pane-hdr" style="background:var(--panel);">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+          ${iconForExtension(fileType.extension)}
+          <code id="fil-selected-path" style="font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(selectedPath)}</code>
+          <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
+            ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${escapeHtml(fileType.extension.toUpperCase())})` : `TEXT (${escapeHtml(fileType.extension.toUpperCase())})`}
+          </span>
+          ${
+            isProtected
+              ? `<span class="mono" style="font-size:10px;padding:1px 5px;background:#261e12;color:var(--warn);border:1px solid #5c451e;border-radius:2px;">${iconSvg('lock', 10)} PROTECTED</span>`
+              : ''
+          }
+        </div>
+
+        <div style="display:flex;align-items:center;gap:4px;">
+          ${
+            canToggleRaw
+              ? `
+            <button type="button" id="fil-raw-toggle" class="dcc-icon-btn ${this.isRawEditor ? 'on' : ''}">
+              ${this.isRawEditor ? (isObjFile ? '3D Mesh Preview' : 'Structured View') : 'Raw Text Editor'}
+            </button>
+          `
+              : ''
+          }
+          <button type="button" id="fil-delete-btn" class="dcc-icon-btn btn-danger" ${isProtected ? 'disabled title="Protected root file cannot be deleted"' : ''}>
+            ${iconSvg('trash', 12)} Delete
+          </button>
+        </div>
+      </div>
+
+      <div id="fil-editor-error" style="display:none;padding:4px 8px;background:#2a1618;border-bottom:1px solid var(--bad);color:var(--bad);font-size:11px;"></div>
+
+      <div id="fil-content-area" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;">
+        ${this.renderContentArea(selectedPath, fileType, selectedBytes)}
+      </div>
+    `;
+  }
+
+  private refreshRightPaneInPlace(nextPath: string): void {
+    this.cleanupObjectUrls();
+    this.cleanupObjPreview();
+    this.selectedPath = nextPath;
+
+    this.container.querySelectorAll<HTMLElement>('.fil-tree-file').forEach((row) => {
+      row.classList.toggle('sel', row.dataset.path === nextPath);
+    });
+
+    const rightPane = this.container.querySelector('#fil-right-pane') as HTMLElement | null;
+    if (!rightPane) {
+      this.render();
+      return;
+    }
+
+    const fileType = classifyFileType(nextPath);
+    const selectedBytes = this.readFileBytes(nextPath);
+    rightPane.innerHTML = this.renderRightPaneHtml(nextPath, fileType, selectedBytes);
+
+    if (fileType.extension === 'obj' && !this.isRawEditor) {
+      const objText = new TextDecoder().decode(selectedBytes);
+      this.mountObj3dPreview(objText);
+    }
+
+    this.attachRightPaneEvents(nextPath, fileType);
+    if (this.progressiveComplete) {
+      this.renderedDomKey = this.computeDomKey();
+    }
+  }
+
   render(): void {
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
     this.cleanupObjectUrls();
     this.cleanupObjPreview();
     if (this.container.dataset?.hubHidden === '1') {
@@ -184,17 +693,15 @@ export class AllFilesPanel {
       this.leftSplitter = null;
     }
 
-    const allPaths = this.getAllFilePaths();
-    if (!this.selectedPath || !allPaths.includes(this.selectedPath)) {
+    const { paths: allPaths, pathSet, tree, flatFiles, dirMeta } = this.ensureTreeCache();
+    if (!this.selectedPath || !pathSet.has(this.selectedPath)) {
       this.selectedPath = allPaths[0] || 'config.json';
     }
 
-    const tree = buildFileTree(allPaths);
     const fileType = classifyFileType(this.selectedPath);
     const isObjFile = fileType.extension === 'obj';
-    const canToggleRaw = fileType.isText || isObjFile;
-    const isProtected = isProtectedGameSetFile(this.selectedPath);
     const selectedBytes = this.readFileBytes(this.selectedPath);
+    const needsChunking = flatFiles.length > HEAVY_FILE_TREE_THRESHOLD;
 
     this.container.innerHTML = `
       <div id="fil-layout-root" class="all-files-panel" style="display:grid;grid-template-columns:var(--fil-left, 280px) minmax(0, 1fr);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);">
@@ -211,50 +718,19 @@ export class AllFilesPanel {
             <div id="fil-path-error" style="display:none;color:var(--bad);font-size:10.5px;"></div>
           </div>
           <div id="fil-tree-container" class="dcc-outliner" style="padding:4px 0;">
-            ${this.renderTreeNodes(tree.children || [], 0)}
+            ${needsChunking ? '' : this.renderTreeNodes(tree.children || [], 0)}
           </div>
         </aside>
 
         <!-- RIGHT PANE: File Inspector / 3D OBJ Preview / Raw Text Editor -->
-        <section class="dcc-pane" style="background:var(--bg);display:flex;flex-direction:column;">
-          <div class="dcc-pane-hdr" style="background:var(--panel);">
-            <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-              ${iconForExtension(fileType.extension)}
-              <code id="fil-selected-path" style="font-size:11.5px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(this.selectedPath)}</code>
-              <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
-                ${isObjFile ? '3D MESH (OBJ)' : fileType.isBinary ? `BINARY (${escapeHtml(fileType.extension.toUpperCase())})` : `TEXT (${escapeHtml(fileType.extension.toUpperCase())})`}
-              </span>
-              ${
-                isProtected
-                  ? `<span class="mono" style="font-size:10px;padding:1px 5px;background:#261e12;color:var(--warn);border:1px solid #5c451e;border-radius:2px;">${iconSvg('lock', 10)} PROTECTED</span>`
-                  : ''
-              }
-            </div>
-
-            <div style="display:flex;align-items:center;gap:4px;">
-              ${
-                canToggleRaw
-                  ? `
-                <button type="button" id="fil-raw-toggle" class="dcc-icon-btn ${this.isRawEditor ? 'on' : ''}">
-                  ${this.isRawEditor ? (isObjFile ? '3D Mesh Preview' : 'Structured View') : 'Raw Text Editor'}
-                </button>
-              `
-                  : ''
-              }
-              <button type="button" id="fil-delete-btn" class="dcc-icon-btn btn-danger" ${isProtected ? 'disabled title="Protected root file cannot be deleted"' : ''}>
-                ${iconSvg('trash', 12)} Delete
-              </button>
-            </div>
-          </div>
-
-          <div id="fil-editor-error" style="display:none;padding:4px 8px;background:#2a1618;border-bottom:1px solid var(--bad);color:var(--bad);font-size:11px;"></div>
-
-          <div id="fil-content-area" style="flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;">
-            ${this.renderContentArea(this.selectedPath, fileType, selectedBytes)}
-          </div>
+        <section id="fil-right-pane" class="dcc-pane" style="background:var(--bg);display:flex;flex-direction:column;">
+          ${this.renderRightPaneHtml(this.selectedPath, fileType, selectedBytes)}
         </section>
       </div>
     `;
+
+    this.unsubProgress?.();
+    this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-files');
 
     const layoutRoot = this.container.querySelector('#fil-layout-root') as HTMLElement | null;
     const leftPane = this.container.querySelector('#fil-left-pane') as HTMLElement | null;
@@ -277,6 +753,55 @@ export class AllFilesPanel {
     }
 
     this.attachEvents(this.selectedPath, fileType);
+
+    if (needsChunking) {
+      const treeContainer = this.container.querySelector('#fil-tree-container') as HTMLElement | null;
+      if (treeContainer) {
+        this.progressiveComplete = false;
+        const dirContainers = new Map<string, HTMLElement>();
+        const initialBatch = flatFiles.slice(0, INITIAL_FILE_BATCH);
+        let extraSelected: FlatFileEntry | null = null;
+        if (!initialBatch.some((f) => f.node.path === this.selectedPath)) {
+          extraSelected = flatFiles.find((f) => f.node.path === this.selectedPath) ?? null;
+        }
+        for (const entry of initialBatch) {
+          this.appendFileEntryToTree(entry, treeContainer, dirContainers, dirMeta);
+        }
+        if (extraSelected) {
+          this.appendFileEntryToTree(extraSelected, treeContainer, dirContainers, dirMeta);
+        }
+        const skipPath = extraSelected?.node.path ?? null;
+
+        this.progressiveHandle = runProgressiveBatches({
+          items: flatFiles,
+          startIndex: INITIAL_FILE_BATCH,
+          chunkSize: FILE_CHUNK_SIZE,
+          taskId: 'panel-load-files',
+          label: 'Loading workspace files',
+          unitLabel: 'files',
+          targetId: 'mh-sec-files',
+          onBatch: (slice) => {
+            if (this.destroyed) return;
+            const host = this.container.querySelector('#fil-tree-container') as HTMLElement | null;
+            if (!host) return;
+            for (const entry of slice) {
+              if (skipPath && entry.node.path === skipPath) continue;
+              this.appendFileEntryToTree(entry, host, dirContainers, dirMeta);
+            }
+          },
+          onComplete: (completedAll) => {
+            this.progressiveHandle = null;
+            if (completedAll && !this.destroyed) {
+              this.progressiveComplete = true;
+              this.renderedDomKey = this.computeDomKey();
+            }
+          },
+        });
+      }
+    } else {
+      this.progressiveComplete = true;
+      this.renderedDomKey = this.computeDomKey();
+    }
   }
 
   private renderTreeNodes(nodes: FileTreeNode[], depth: number): string {
@@ -531,16 +1056,16 @@ export class AllFilesPanel {
     selectedPath: string,
     fileType: { isBinary: boolean; isText: boolean; extension: string },
   ): void {
-    // Select file in tree
-    this.container.querySelectorAll<HTMLElement>('.fil-tree-file').forEach((el) => {
-      el.addEventListener('click', () => {
-        const p = el.dataset.path;
-        if (p) {
-          this.selectedPath = p;
-          this.isRawEditor = false;
-          this.render();
-        }
-      });
+    // Delegated click handler on file tree (covers both initial and progressively appended nodes)
+    const treeContainer = this.container.querySelector('#fil-tree-container') as HTMLElement | null;
+    treeContainer?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const row = target?.closest?.('.fil-tree-file') as HTMLElement | null;
+      const p = row?.dataset.path;
+      if (p) {
+        this.isRawEditor = false;
+        this.refreshRightPaneInPlace(p);
+      }
     });
 
     // Create new file
@@ -563,15 +1088,23 @@ export class AllFilesPanel {
       if (pathError) pathError.style.display = 'none';
       const defaultContent = rawPath.endsWith('.json') ? '{\n  \n}\n' : '';
       this.selectedPath = rawPath;
+      this.storeRev++;
       this.store.setRawFile(rawPath, new TextEncoder().encode(defaultContent), { notifyKind: 'workspace' });
       this.callbacks?.onStatus(`Created file ${rawPath}`);
     });
 
+    this.attachRightPaneEvents(selectedPath, fileType);
+  }
+
+  private attachRightPaneEvents(
+    selectedPath: string,
+    fileType: { isBinary: boolean; isText: boolean; extension: string },
+  ): void {
     // Raw editor toggle
     const rawToggle = this.container.querySelector('#fil-raw-toggle') as HTMLButtonElement | null;
     rawToggle?.addEventListener('click', () => {
       this.isRawEditor = !this.isRawEditor;
-      this.render();
+      this.refreshRightPaneInPlace(selectedPath);
     });
 
     // Save text button
@@ -606,6 +1139,7 @@ export class AllFilesPanel {
       }
 
       if (editorError) editorError.style.display = 'none';
+      this.storeRev++;
       this.store.setRawFile(selectedPath, new TextEncoder().encode(content), { notifyKind: 'meta' });
       this.callbacks?.onStatus(`Saved ${selectedPath}`);
     });
@@ -618,6 +1152,7 @@ export class AllFilesPanel {
         return;
       }
       this.selectedPath = 'config.json';
+      this.storeRev++;
       if (!this.store.deleteRawFile(selectedPath, 'workspace')) {
         this.store.markDirty(selectedPath, 'workspace');
       }
@@ -639,6 +1174,14 @@ export class AllFilesPanel {
   }
 
   unmount(): void {
+    this.destroyed = true;
+    this.renderedDomKey = '';
+    this.progressiveHandle?.cancel();
+    this.progressiveHandle = null;
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = null;
+    }
     if (this.unsub) {
       this.unsub();
       this.unsub = null;
