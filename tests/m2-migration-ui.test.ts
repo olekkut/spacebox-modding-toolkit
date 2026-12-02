@@ -17,7 +17,7 @@ import { ToolkitPluginHost, ensureBuiltinPluginsRegistered } from '../src/ui/plu
 import { mountAppMenusAndPalette } from '../src/ui/shell/app-menus-and-palette';
 import { createWorkspaceShell } from '../src/ui/shell/workspace-shell';
 import type { ShipBuilderController } from '../src/ui/ships/ship-builder-panel';
-import { StudioStore } from '../src/ui/studio-store';
+import { StudioStore, setAutosaveEnabled } from '../src/ui/studio-store';
 import type { Viewer } from '../src/viewer/viewer';
 
 function buildMinimalShellDom(): HTMLElement {
@@ -83,6 +83,7 @@ describe('Milestone 2: Migration Preview Diff Modal & One-Click 0.1.5.1 -> 0.1.6
         storageMap.clear();
       },
     });
+    setAutosaveEnabled(false);
   });
 
   afterEach(() => {
@@ -451,5 +452,10 @@ describe('Milestone 2: Migration Preview Diff Modal & One-Click 0.1.5.1 -> 0.1.6
     document.querySelector<HTMLButtonElement>('#mig-cancel-btn')?.click();
     overview.destroy();
     menus.destroy();
+    if (store.autosaveTimer) {
+      clearTimeout(store.autosaveTimer);
+      store.autosaveTimer = null;
+    }
+    store.cancelBackground();
   });
 });
