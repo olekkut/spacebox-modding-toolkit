@@ -159,6 +159,10 @@ export function populateEntityBaselines(
   for (const [id, v] of e.asteroids) put('generation', id, v);
   for (const [id, v] of e.biomes) put('generation', `biome:${id}`, v);
   if (e.generatorSettings) put('generation', 'generator', e.generatorSettings);
+  for (const [rel, v] of e.structures) put('generation', `structure:${rel}`, v);
+  if (e.shipPhysics) put('meta', 'ships.json', e.shipPhysics);
+  for (const [id, v] of e.presets) put('meta', `preset:${id}`, v);
+  for (const [rel, v] of e.languages) put('file', `lang:${rel}`, v);
   for (const [id, v] of e.tutorials) put('tutorial', id, v);
   if (e.packConfig) put('pack', 'config', e.packConfig);
 }
@@ -305,7 +309,12 @@ export function applyEntitySnapshotOnHost(
       break;
     case 'generation':
       if (entityId === 'generator') host.entities.generatorSettings = cloned as GeneratorSettings | null;
-      else if (entityId.startsWith('biome:')) {
+      else if (entityId.startsWith('structure:')) {
+        const rel = entityId.slice('structure:'.length);
+        if (cloned === null) host.entities.structures.delete(rel);
+        else host.entities.structures.set(rel, cloned as Record<string, unknown>);
+        host.workspace.structures = host.entities.structures;
+      } else if (entityId.startsWith('biome:')) {
         const id = entityId.slice(6);
         if (cloned === null) host.entities.biomes.delete(id);
         else host.entities.biomes.set(id, cloned as BiomeConfig);
@@ -339,12 +348,28 @@ export function applyEntitySnapshotOnHost(
       host.entities.packConfig = cloned as PackConfig | null;
       break;
     case 'meta':
-      if (cloned && typeof cloned === 'object') {
+      if (entityId === 'ships.json') {
+        host.entities.shipPhysics = (cloned as Record<string, unknown> | null) ?? null;
+        host.workspace.shipPhysics = host.entities.shipPhysics;
+      } else if (entityId.startsWith('preset:')) {
+        const presetId = entityId.slice('preset:'.length);
+        if (cloned === null) host.entities.presets.delete(presetId);
+        else host.entities.presets.set(presetId, cloned as Record<string, unknown>);
+        host.workspace.presets = host.entities.presets;
+      } else if (cloned && typeof cloned === 'object') {
         const m = cloned as Record<string, unknown>;
         if (m.Version) host.workspace.version = String(m.Version);
         if (m.ModName) host.workspace.modName = String(m.ModName);
         if (m.Description) host.workspace.description = String(m.Description);
         if (m.Author) host.workspace.author = String(m.Author);
+      }
+      break;
+    case 'file':
+      if (entityId.startsWith('lang:')) {
+        const rel = entityId.slice('lang:'.length);
+        if (cloned === null) host.entities.languages.delete(rel);
+        else host.entities.languages.set(rel, cloned as Record<string, unknown>);
+        host.workspace.languages = host.entities.languages;
       }
       break;
   }
@@ -651,5 +676,198 @@ export function updatePackConfigOnHost(
     description,
     before: prev,
     after,
+  });
+}
+
+export function normalizeStructureRelPath(relPath: string): string {
+  const clean = relPath.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Structures\//i, '');
+  if (!clean) return '';
+  return clean.endsWith('.json') ? clean : `${clean}.json`;
+}
+
+export function normalizePresetId(idOrPath: string): string {
+  const clean = idOrPath.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Presets\//i, '').replace(/\.json$/i, '');
+  if (!clean) return '';
+  const parts = clean.split('/').filter(Boolean);
+  return parts[parts.length - 1] ?? '';
+}
+
+export function normalizeLanguageRelPath(relPath: string): string {
+  const clean = relPath.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Languages\//i, '');
+  if (!clean) return '';
+  return clean.endsWith('.json') ? clean : `${clean}.json`;
+}
+
+export function setStructureOnHost(
+  host: HistoryStoreHost,
+  relPath: string,
+  data: Record<string, unknown>,
+  description?: string,
+): void {
+  const key = normalizeStructureRelPath(relPath);
+  if (!key) return;
+  const cur = host.entities.structures.get(key);
+  const before = cur ? (JSON.parse(JSON.stringify(cur)) as Record<string, unknown>) : null;
+  const after = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+  host.entities.structures.set(key, after);
+  host.workspace.structures = host.entities.structures;
+  host.entities.rawFiles.delete(`Structures/${key}`);
+  pushEntityChangeOnHost(host, {
+    kind: 'generation',
+    entityId: `structure:${key}`,
+    filePath: `Structures/${key}`,
+    description: description ?? `Update structure ${key}`,
+    before,
+    after,
+  });
+}
+
+export function deleteStructureOnHost(
+  host: HistoryStoreHost,
+  relPath: string,
+  description?: string,
+): void {
+  const key = normalizeStructureRelPath(relPath);
+  if (!key) return;
+  const cur = host.entities.structures.get(key);
+  if (!cur) return;
+  const before = JSON.parse(JSON.stringify(cur)) as Record<string, unknown>;
+  host.entities.structures.delete(key);
+  host.workspace.structures = host.entities.structures;
+  host.entities.rawFiles.delete(`Structures/${key}`);
+  if (host.workspace.extraFiles instanceof Map) {
+    host.workspace.extraFiles.delete(`Structures/${key}`);
+  }
+  pushEntityChangeOnHost(host, {
+    kind: 'generation',
+    entityId: `structure:${key}`,
+    filePath: `Structures/${key}`,
+    description: description ?? `Delete structure ${key}`,
+    before,
+    after: null,
+  });
+}
+
+export function setShipPhysicsOnHost(
+  host: HistoryStoreHost,
+  data: Record<string, unknown> | null,
+  description = 'Update ships.json',
+): void {
+  const cur = host.entities.shipPhysics;
+  const before = cur ? (JSON.parse(JSON.stringify(cur)) as Record<string, unknown>) : null;
+  const after = data ? (JSON.parse(JSON.stringify(data)) as Record<string, unknown>) : null;
+  host.entities.shipPhysics = after;
+  host.workspace.shipPhysics = after;
+  host.entities.rawFiles.delete('ships.json');
+  if (after === null && host.workspace.extraFiles instanceof Map) {
+    host.workspace.extraFiles.delete('ships.json');
+  }
+  pushEntityChangeOnHost(host, {
+    kind: 'meta',
+    entityId: 'ships.json',
+    filePath: 'ships.json',
+    description,
+    before,
+    after,
+  });
+}
+
+export function setPresetOnHost(
+  host: HistoryStoreHost,
+  id: string,
+  data: Record<string, unknown>,
+  description?: string,
+): void {
+  const cleanId = normalizePresetId(id);
+  if (!cleanId) return;
+  const cur = host.entities.presets.get(cleanId);
+  const before = cur ? (JSON.parse(JSON.stringify(cur)) as Record<string, unknown>) : null;
+  const after = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+  host.entities.presets.set(cleanId, after);
+  host.workspace.presets = host.entities.presets;
+  host.entities.rawFiles.delete(`Presets/${cleanId}/${cleanId}.json`);
+  pushEntityChangeOnHost(host, {
+    kind: 'meta',
+    entityId: `preset:${cleanId}`,
+    filePath: `Presets/${cleanId}/${cleanId}.json`,
+    description: description ?? `Update preset ${cleanId}`,
+    before,
+    after,
+  });
+}
+
+export function deletePresetOnHost(
+  host: HistoryStoreHost,
+  id: string,
+  description?: string,
+): void {
+  const cleanId = normalizePresetId(id);
+  if (!cleanId) return;
+  const cur = host.entities.presets.get(cleanId);
+  if (!cur) return;
+  const before = JSON.parse(JSON.stringify(cur)) as Record<string, unknown>;
+  host.entities.presets.delete(cleanId);
+  host.workspace.presets = host.entities.presets;
+  host.entities.rawFiles.delete(`Presets/${cleanId}/${cleanId}.json`);
+  if (host.workspace.extraFiles instanceof Map) {
+    host.workspace.extraFiles.delete(`Presets/${cleanId}/${cleanId}.json`);
+  }
+  pushEntityChangeOnHost(host, {
+    kind: 'meta',
+    entityId: `preset:${cleanId}`,
+    filePath: `Presets/${cleanId}/${cleanId}.json`,
+    description: description ?? `Delete preset ${cleanId}`,
+    before,
+    after: null,
+  });
+}
+
+export function setLanguageFileOnHost(
+  host: HistoryStoreHost,
+  relPath: string,
+  data: Record<string, unknown>,
+  description?: string,
+): void {
+  const key = normalizeLanguageRelPath(relPath);
+  if (!key) return;
+  const cur = host.entities.languages.get(key);
+  const before = cur ? (JSON.parse(JSON.stringify(cur)) as Record<string, unknown>) : null;
+  const after = JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+  host.entities.languages.set(key, after);
+  host.workspace.languages = host.entities.languages;
+  host.entities.rawFiles.delete(`Languages/${key}`);
+  pushEntityChangeOnHost(host, {
+    kind: 'file',
+    entityId: `lang:${key}`,
+    filePath: `Languages/${key}`,
+    description: description ?? `Update language catalog ${key}`,
+    before,
+    after,
+  });
+}
+
+export function deleteLanguageFileOnHost(
+  host: HistoryStoreHost,
+  relPath: string,
+  description?: string,
+): void {
+  const key = normalizeLanguageRelPath(relPath);
+  if (!key) return;
+  const cur = host.entities.languages.get(key);
+  if (!cur) return;
+  const before = JSON.parse(JSON.stringify(cur)) as Record<string, unknown>;
+  host.entities.languages.delete(key);
+  host.workspace.languages = host.entities.languages;
+  host.entities.rawFiles.delete(`Languages/${key}`);
+  if (host.workspace.extraFiles instanceof Map) {
+    host.workspace.extraFiles.delete(`Languages/${key}`);
+  }
+  pushEntityChangeOnHost(host, {
+    kind: 'file',
+    entityId: `lang:${key}`,
+    filePath: `Languages/${key}`,
+    description: description ?? `Delete language catalog ${key}`,
+    before,
+    after: null,
   });
 }

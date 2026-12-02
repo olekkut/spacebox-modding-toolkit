@@ -492,15 +492,20 @@ export function buildValidationInputOnHost(
   const disassembly = host.entities.disassemblyConfig
     ? (host.entities.disassemblyConfig as unknown as Record<string, unknown>)
     : null;
-  let ships: Record<string, unknown> | null = null;
-  const shipsBytes = host.entities.rawFiles.get('ships.json');
-  if (shipsBytes && shipsBytes.byteLength > 0) {
-    try {
-      const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        ships = parsed as Record<string, unknown>;
-      }
-    } catch {}
+  let ships: Record<string, unknown> | null =
+    host.entities.shipPhysics && typeof host.entities.shipPhysics === 'object' && !Array.isArray(host.entities.shipPhysics)
+      ? host.entities.shipPhysics
+      : null;
+  if (!ships) {
+    const shipsBytes = host.entities.rawFiles.get('ships.json');
+    if (shipsBytes && shipsBytes.byteLength > 0) {
+      try {
+        const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          ships = parsed as Record<string, unknown>;
+        }
+      } catch {}
+    }
   }
   const lootTables = Array.from(host.entities.lootTables.entries()).map(([id, entries]) => ({
     id,
@@ -824,16 +829,28 @@ export function replaceWorkspaceOnHost(
 function collectWorkspaceVersionSignals(ws: StudioWorkspace): ReturnType<typeof detectTargetVersionFromWorkspace> {
   const extra = ws.extraFiles ?? ws.rawFiles;
   const filePaths: string[] = extra instanceof Map ? Array.from(extra.keys()) : extra ? Object.keys(extra) : [];
-  let shipsJson: Record<string, unknown> | null = null;
-  const shipsBytes =
-    extra instanceof Map ? extra.get('ships.json') : extra ? (extra as Record<string, Uint8Array>)['ships.json'] : undefined;
-  if (shipsBytes && shipsBytes.byteLength > 0) {
-    try {
-      const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        shipsJson = parsed as Record<string, unknown>;
-      }
-    } catch {}
+  const structKeys =
+    ws.structures instanceof Map ? Array.from(ws.structures.keys()) : ws.structures ? Object.keys(ws.structures) : [];
+  for (const sk of structKeys) filePaths.push(`Structures/${sk}`);
+  const presetKeys =
+    ws.presets instanceof Map ? Array.from(ws.presets.keys()) : ws.presets ? Object.keys(ws.presets) : [];
+  for (const pk of presetKeys) filePaths.push(`Presets/${pk}/${pk}.json`);
+  const langKeys =
+    ws.languages instanceof Map ? Array.from(ws.languages.keys()) : ws.languages ? Object.keys(ws.languages) : [];
+  for (const lk of langKeys) filePaths.push(`Languages/${lk}`);
+  let shipsJson: Record<string, unknown> | null =
+    ws.shipPhysics && typeof ws.shipPhysics === 'object' && !Array.isArray(ws.shipPhysics) ? ws.shipPhysics : null;
+  if (!shipsJson) {
+    const shipsBytes =
+      extra instanceof Map ? extra.get('ships.json') : extra ? (extra as Record<string, Uint8Array>)['ships.json'] : undefined;
+    if (shipsBytes && shipsBytes.byteLength > 0) {
+      try {
+        const parsed = parseLooseJson(new TextDecoder().decode(shipsBytes));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          shipsJson = parsed as Record<string, unknown>;
+        }
+      } catch {}
+    }
   }
   const itemsIter =
     ws.items instanceof Map
@@ -942,6 +959,27 @@ export function replaceWorkspaceNowOnHost(
     entities.biomes = ws.biomes instanceof Map ? new Map(ws.biomes) : new Map(Object.entries(ws.biomes));
   }
   if (ws.generatorSettings !== undefined) entities.generatorSettings = ws.generatorSettings;
+  if (ws.structures) {
+    entities.structures =
+      ws.structures instanceof Map
+        ? new Map(ws.structures)
+        : new Map(Object.entries(ws.structures));
+  }
+  if (ws.shipPhysics !== undefined) {
+    entities.shipPhysics = ws.shipPhysics ? (JSON.parse(JSON.stringify(ws.shipPhysics)) as Record<string, unknown>) : null;
+  }
+  if (ws.presets) {
+    entities.presets =
+      ws.presets instanceof Map
+        ? new Map(ws.presets)
+        : new Map(Object.entries(ws.presets));
+  }
+  if (ws.languages) {
+    entities.languages =
+      ws.languages instanceof Map
+        ? new Map(ws.languages)
+        : new Map(Object.entries(ws.languages));
+  }
   if (ws.soundFiles) {
     entities.soundFiles = ws.soundFiles instanceof Map ? new Map(ws.soundFiles) : new Map(Object.entries(ws.soundFiles));
   }

@@ -2,7 +2,7 @@
 // Zero DOM / Three.js imports.
 import { parseLooseJson, type GameSet } from "../gameset";
 import { TILES } from "../mechworks-tex";
-import { nextElementId, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
+import { STUDIO_BLOCK_TYPES, nextElementId, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
 import type { PlayerSpawnParameters, GameMode } from "../player";
 import type { ItemJSON } from "../items";
 import type { ProjectileJSON } from "../projectiles";
@@ -54,6 +54,26 @@ export interface StudioWorkspace {
   asteroids?: Map<string, AsteroidConfig> | Record<string, AsteroidConfig>;
   biomes?: Map<string, BiomeConfig> | Record<string, BiomeConfig>;
   generatorSettings?: GeneratorSettings | null;
+  /** Spacebox 0.1.6 procedural structures & pools keyed by relative path under `Structures/` (e.g. `abandoned_outpost/outpost_cap.json`). */
+  structures?: Map<string, Record<string, unknown>> | Record<string, Record<string, unknown>>;
+  /** Spacebox 0.1.6 root `ships.json` physics settings (`ShipPhysicsSettings`). */
+  shipPhysics?: Record<string, unknown> | null;
+  /** Spacebox 0.1.6 start presets keyed by preset ID (e.g. `classic` from `Presets/classic/classic.json`). */
+  presets?: Map<string, Record<string, unknown>> | Record<string, Record<string, unknown>>;
+  /** Spacebox 0.1.6 localization catalogs keyed by relative path under `Languages/` (e.g. `ru/blocks.json`). */
+  languages?: Map<string, Record<string, unknown>> | Record<string, Record<string, unknown>>;
+  /** Original relative JSON path for imported items (`item.ID -> Items/<SubDir>/<id>/<id>.json`). */
+  itemPathByItem?: Record<string, string>;
+  /** Original relative JSON path for imported blueprints (`id -> Blocks/.../blueprint.json` or `Items/.../blueprint.json`). */
+  blueprintPathById?: Record<string, string>;
+  /** Original relative PNG path for imported block textures (`stem -> Blocks/.../<stem>.png`). */
+  blockTexturePathByStem?: Record<string, string>;
+  /** Original relative PNG path for imported emission textures (`stem -> Blocks/.../Emissions/<stem>.png`). */
+  emissionTexturePathByStem?: Record<string, string>;
+  /** Original relative PNG path for imported item sprites (`stem -> Items/.../<stem>.png`). */
+  itemSpritePathByStem?: Record<string, string>;
+  /** Original `Blocks/order.json` entry list when imported from a GameSet/Mod. */
+  blockOrder?: string[];
   soundFiles?: Map<string, Uint8Array> | Record<string, Uint8Array>;
   soundMappings?: Map<string, string[]> | Record<string, string[]>;
   blockTextures?: Map<string, Uint8Array>;
@@ -242,14 +262,13 @@ export function titleFromId(id: string): string {
   return joined.slice(0, 20).trim();
 }
 
+const STUDIO_BLOCK_TYPE_SET: ReadonlySet<string> = new Set(STUDIO_BLOCK_TYPES);
+
 export function blockTypeForId(id: string, rawType?: unknown): StudioBlockType {
   if (typeof rawType === 'string') {
-    const low = rawType.toLowerCase();
+    const low = rawType.trim().toLowerCase();
     if (low === 'block' || low === 'cube') return 'cube';
-    if (low === 'furnace' || low === 'crusher' || low === 'storage' || low === 'explosive' || low === 'cannon' ||
-      low === 'shipconsole' || low === 'radar' || low === 'oxygengenerator' || low === 'thruster' || low === 'door' || low === 'generator') {
-      return low;
-    }
+    if (STUDIO_BLOCK_TYPE_SET.has(low)) return low as StudioBlockType;
   }
   if (id.includes('furnace')) return 'furnace';
   if (id.includes('crusher')) return 'crusher';
@@ -369,10 +388,16 @@ export interface PreparedWorkspaceImport {
   extendsMod: string;
   pngByBase: Map<string, Uint8Array>;
   emByBase: Map<string, Uint8Array>;
+  blockTexturePathByStem: Record<string, string>;
+  emissionTexturePathByStem: Record<string, string>;
   objByBase: Map<string, string>;
   asteroids: Map<string, AsteroidConfig>;
   biomes: Map<string, BiomeConfig>;
   generatorSettings: GeneratorSettings | null;
+  structures: Map<string, Record<string, unknown>>;
+  shipPhysics: Record<string, unknown> | null;
+  presets: Map<string, Record<string, unknown>>;
+  languages: Map<string, Record<string, unknown>>;
   soundFiles: Map<string, Uint8Array>;
   installResources: Map<string, Uint8Array>;
   extraFiles: Map<string, Uint8Array>;
@@ -446,6 +471,8 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
   // Index block PNGs, Models/Blocks/*.obj, and read-only installResources
   const pngByBase = new Map<string, Uint8Array>();
   const emByBase = new Map<string, Uint8Array>();
+  const blockTexturePathByStem: Record<string, string> = {};
+  const emissionTexturePathByStem: Record<string, string> = {};
   const objByBase = new Map<string, string>();
   const installResources = new Map<string, Uint8Array>();
 
@@ -474,6 +501,8 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
       continue;
     }
 
+    if (path.split('/').some((seg) => seg.startsWith('_'))) continue;
+
     if (
       (path.startsWith('Models/Blocks/') || path.startsWith('Models/')) &&
       !lower.includes('/mobs/') &&
@@ -494,8 +523,10 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
       const base = path.slice(path.lastIndexOf('/') + 1).replace(/\.png$/i, '');
       if (lower.includes('/emissions/') || lower.startsWith('emissions/')) {
         emByBase.set(base, bytes);
+        if (!emissionTexturePathByStem[base]) emissionTexturePathByStem[base] = path;
       } else {
         pngByBase.set(base, bytes);
+        if (!blockTexturePathByStem[base]) blockTexturePathByStem[base] = path;
       }
     }
   }
@@ -539,12 +570,77 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
     }
   }
 
+  // Deserialization: Spacebox 0.1.6 Structures, ships.json, Presets, and Languages
+  const structures = new Map<string, Record<string, unknown>>();
+  const parsedStructurePaths = new Set<string>();
+  const presets = new Map<string, Record<string, unknown>>();
+  const parsedPresetPaths = new Set<string>();
+  const languages = new Map<string, Record<string, unknown>>();
+  const parsedLanguagePaths = new Set<string>();
+  let shipPhysics: Record<string, unknown> | null = null;
+  let parsedShipsJson = false;
+
+  if (byRel['ships.json']) {
+    try {
+      const rawShips = parseLooseJson(dec.decode(byRel['ships.json']));
+      if (isPlainRecord(rawShips)) {
+        shipPhysics = rawShips;
+        parsedShipsJson = true;
+      }
+    } catch {}
+  }
+
+  for (const path of Object.keys(byRel).sort()) {
+    const bytes = byRel[path]!;
+    const segs = path.split('/');
+    if (segs.some((s) => s.startsWith('_'))) continue;
+    if (path.startsWith('Structures/') && /\.json$/i.test(path)) {
+      const rel = path.slice('Structures/'.length);
+      try {
+        const parsed = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(parsed)) {
+          structures.set(rel, parsed);
+          parsedStructurePaths.add(path);
+        }
+      } catch {}
+    } else if (path.startsWith('Presets/') && /\.json$/i.test(path)) {
+      try {
+        const parsed = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(parsed)) {
+          const stem = segs[segs.length - 1]!.replace(/\.json$/i, '');
+          const folder = segs.length >= 3 ? segs[segs.length - 2]! : stem;
+          const id =
+            typeof parsed.Id === 'string' && parsed.Id.trim()
+              ? parsed.Id.trim()
+              : stem.toLowerCase() !== 'preset'
+              ? stem
+              : folder;
+          if (id) {
+            presets.set(id, parsed);
+            parsedPresetPaths.add(path);
+          }
+        }
+      } catch {}
+    } else if (path.startsWith('Languages/') && /\.json$/i.test(path)) {
+      const rel = path.slice('Languages/'.length);
+      try {
+        const parsed = parseLooseJson(dec.decode(bytes));
+        if (isPlainRecord(parsed)) {
+          languages.set(rel, parsed);
+          parsedLanguagePaths.add(path);
+        }
+      } catch {}
+    }
+  }
+
   // Deserialization: Extra Files (anything else preserved for All Files browser and roundtrip)
   const extraFiles = new Map<string, Uint8Array>();
   for (const [path, bytes] of Object.entries(byRel)) {
+    const segs = path.split('/');
+    if (segs.some((s) => s.startsWith('_'))) continue;
     if (
       !path.startsWith('Blocks/') &&
-      !path.startsWith('Items/') &&
+      !(path.startsWith('Items/') && /\.(json|png)$/i.test(path)) &&
       !path.startsWith('Projectiles/') &&
       !path.startsWith('Mobs/') &&
       !path.startsWith('Crafting/') &&
@@ -553,6 +649,10 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
       !path.startsWith('Generation/') &&
       !path.startsWith('Sounds/') &&
       !path.startsWith('Models/Blocks/') &&
+      !parsedStructurePaths.has(path) &&
+      !parsedPresetPaths.has(path) &&
+      !parsedLanguagePaths.has(path) &&
+      !(parsedShipsJson && path === 'ships.json') &&
       // Install-level resources (mob models, help file, sounds) are read for preview/help but are not part of the GameSet.
       !isExternalResourcePath(path) &&
       path !== 'config.json' &&
@@ -569,7 +669,10 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
 
   return {
     byRel, cfg, modId, modName, description, author, version, extendsMod,
-    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, installResources, extraFiles, fieldHelp,
+    pngByBase, emByBase, blockTexturePathByStem, emissionTexturePathByStem,
+    objByBase, asteroids, biomes, generatorSettings,
+    structures, shipPhysics, presets, languages,
+    soundFiles, installResources, extraFiles, fieldHelp,
   };
 }
 

@@ -14,6 +14,7 @@ import {
 } from '../../core/studio-workspace';
 import { globalProgress } from '../../core/async-progress';
 import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
+import { parseLooseJson } from '../../core/gameset';
 import type { ItemJSON } from '../../core/items';
 import { resolveMobAsset, type MobJSON } from '../../core/mobs';
 import { buildMemoryFileSourceFromZip } from '../../core/remote-gamesets';
@@ -76,9 +77,31 @@ export function getGeneratedFilesOnHost(host: WorkspaceIoHost): Record<string, U
   return host.generatedFilesCache;
 }
 
+const jsonEnc = new TextEncoder();
+
 export function getFileBytesOnHost(host: WorkspaceIoHost, path: string): Uint8Array | undefined {
   const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
   const e = host.entities;
+  // Fast O(1) lookup for live Spacebox 0.1.6 JSON entities (avoids full buildWorkspaceFiles PNG-encode sweep)
+  if (norm === 'ships.json' && e.shipPhysics && typeof e.shipPhysics === 'object') {
+    return jsonEnc.encode(JSON.stringify(e.shipPhysics, null, 2) + '\n');
+  }
+  if (norm.startsWith('Structures/') && /\.json$/i.test(norm)) {
+    const rel = norm.slice('Structures/'.length);
+    const st = e.structures.get(rel);
+    if (st) return jsonEnc.encode(JSON.stringify(st, null, 2) + '\n');
+  }
+  if (norm.startsWith('Presets/') && /\.json$/i.test(norm)) {
+    const segs = norm.slice('Presets/'.length).replace(/\.json$/i, '').split('/').filter(Boolean);
+    const pid = segs[segs.length - 1] ?? '';
+    const pr = pid ? e.presets.get(pid) : undefined;
+    if (pr) return jsonEnc.encode(JSON.stringify(pr, null, 2) + '\n');
+  }
+  if (norm.startsWith('Languages/') && /\.json$/i.test(norm)) {
+    const rel = norm.slice('Languages/'.length);
+    const lg = e.languages.get(rel);
+    if (lg) return jsonEnc.encode(JSON.stringify(lg, null, 2) + '\n');
+  }
   const direct = e.rawFiles.get(norm) ?? e.soundFiles.get(norm) ?? e.mobAssets.get(norm);
   if (direct && direct.byteLength > 0) return direct;
   const stem = (norm.split('/').pop() ?? '').replace(/\.png$/i, '');
@@ -87,7 +110,7 @@ export function getFileBytesOnHost(host: WorkspaceIoHost, path: string): Uint8Ar
     const bank = inEm ? e.emissionTextures : null;
     const b =
       (bank ? findTextureBytes(bank, stem) : null) ??
-      (norm.startsWith('Items/') ? findTextureBytes(e.itemSprites, stem) : null) ??
+      (norm.startsWith('Items/') || norm.startsWith('Pictures/') ? findTextureBytes(e.itemSprites, stem) : null) ??
       findTextureBytes(e.blockTextures, stem);
     if (b && b.byteLength > 0) return b;
   }
@@ -384,6 +407,31 @@ export function setRawFileOnHost(
 ): string {
   const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
   host.entities.rawFiles.set(norm, new Uint8Array(bytes));
+  if (/\.json$/i.test(norm) && (norm === 'ships.json' || norm.startsWith('Structures/') || norm.startsWith('Presets/') || norm.startsWith('Languages/'))) {
+    try {
+      const parsed = parseLooseJson(new TextDecoder().decode(bytes));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (norm === 'ships.json') {
+          host.entities.shipPhysics = obj;
+          host.workspace.shipPhysics = obj;
+        } else if (norm.startsWith('Structures/')) {
+          host.entities.structures.set(norm.slice('Structures/'.length), obj);
+          host.workspace.structures = host.entities.structures;
+        } else if (norm.startsWith('Presets/')) {
+          const segs = norm.slice('Presets/'.length).replace(/\.json$/i, '').split('/').filter(Boolean);
+          const pid = segs[segs.length - 1] ?? '';
+          if (pid) {
+            host.entities.presets.set(pid, obj);
+            host.workspace.presets = host.entities.presets;
+          }
+        } else if (norm.startsWith('Languages/')) {
+          host.entities.languages.set(norm.slice('Languages/'.length), obj);
+          host.workspace.languages = host.entities.languages;
+        }
+      }
+    } catch {}
+  }
   host.generatedFilesCache = null;
   if (opts?.markDirty !== false) {
     host.markDirty(norm, opts?.notifyKind ?? 'file');
@@ -397,7 +445,20 @@ export function deleteRawFileOnHost(
   notifyKind: StudioChangeKind = 'workspace',
 ): boolean {
   const norm = path.replace(/\\/g, '/').replace(/^\/+/, '');
-  const removed = host.entities.rawFiles.delete(norm);
+  let removed = host.entities.rawFiles.delete(norm);
+  if (norm === 'ships.json' && host.entities.shipPhysics !== null) {
+    host.entities.shipPhysics = null;
+    host.workspace.shipPhysics = null;
+    removed = true;
+  } else if (norm.startsWith('Structures/') && /\.json$/i.test(norm)) {
+    removed = host.entities.structures.delete(norm.slice('Structures/'.length)) || removed;
+  } else if (norm.startsWith('Presets/') && /\.json$/i.test(norm)) {
+    const segs = norm.slice('Presets/'.length).replace(/\.json$/i, '').split('/').filter(Boolean);
+    const pid = segs[segs.length - 1] ?? '';
+    if (pid) removed = host.entities.presets.delete(pid) || removed;
+  } else if (norm.startsWith('Languages/') && /\.json$/i.test(norm)) {
+    removed = host.entities.languages.delete(norm.slice('Languages/'.length)) || removed;
+  }
   if (removed) {
     host.generatedFilesCache = null;
     host.markDirty(norm, notifyKind);

@@ -158,6 +158,10 @@ export interface GameSetEntities {
   asteroids: Map<string, AsteroidConfig>;
   biomes: Map<string, BiomeConfig>;
   generatorSettings: GeneratorSettings | null;
+  structures: Map<string, Record<string, unknown>>;
+  shipPhysics: Record<string, unknown> | null;
+  presets: Map<string, Record<string, unknown>>;
+  languages: Map<string, Record<string, unknown>>;
   tutorials: Map<string, TutorialJSON>;
   soundFiles: Map<string, Uint8Array>;
   soundMappings: Map<string, string[]>;
@@ -216,6 +220,10 @@ export function createEmptyGameSetEntities(): GameSetEntities {
     asteroids: new Map(),
     biomes: new Map(),
     generatorSettings: null,
+    structures: new Map(),
+    shipPhysics: null,
+    presets: new Map(),
+    languages: new Map(),
     tutorials: new Map(),
     soundFiles: new Map(),
     soundMappings: new Map(),
@@ -318,6 +326,10 @@ export function syncWorkspaceSnapshotOnHost(
   target.asteroids = host.entities.asteroids;
   target.biomes = host.entities.biomes;
   target.generatorSettings = host.entities.generatorSettings;
+  target.structures = host.entities.structures;
+  target.shipPhysics = host.entities.shipPhysics;
+  target.presets = host.entities.presets;
+  target.languages = host.entities.languages;
   target.soundFiles = host.entities.soundFiles;
   target.blockTextures = host.entities.blockTextures;
   target.emissionTextures = host.entities.emissionTextures;
