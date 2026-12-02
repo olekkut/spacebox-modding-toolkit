@@ -33,7 +33,58 @@ function compileProjectIntoFiles(
   projSrc: StudioProject,
   files: Record<string, Uint8Array>,
   customIds: string[],
+  emittedBlueprintIds: Set<string>,
+  ws: StudioWorkspace,
 ): void {
+  const srcRel = projSrc.meta.sourceRelPath;
+  const isGameSetCategoryBlock = Boolean(
+    srcRel && !srcRel.startsWith('Blocks/Custom/') && !srcRel.startsWith('Blocks/Patches/'),
+  );
+
+  if (isGameSetCategoryBlock) {
+    const id = projSrc.meta.blockId;
+    const origDir = srcRel!.slice(0, srcRel!.lastIndexOf('/'));
+    const origSegs = origDir.split('/');
+    const origFileStem = srcRel!.slice(srcRel!.lastIndexOf('/') + 1).replace(/\.json$/i, '');
+    const dir =
+      origSegs.length >= 2 && origSegs[origSegs.length - 1] === origFileStem && origFileStem !== id
+        ? [...origSegs.slice(0, -1), id].join('/')
+        : origDir;
+    const modelName = projSrc.meta.modelName || id;
+    const texName = projSrc.meta.texName || `${id}Tex`;
+    const hasOff = layerHasPixels(projSrc.texture, 'off');
+    const texOffName = texName.endsWith('_off') ? texName : `${texName}Off`;
+
+    files[`${dir}/${id}.json`] = jsonBytes(
+      buildCustomBlockJsonPayload(projSrc.meta, {
+        modelName,
+        nativeCube: null,
+        texName,
+        texOffName,
+        hasOff,
+        preserveImportedAssets: true,
+      }),
+    );
+    if (projSrc.meta.modelObj) {
+      files[`Models/Blocks/${modelName}.obj`] = enc.encode(projSrc.meta.modelObj);
+    }
+    if (projSrc.meta.hasBlueprint !== false) {
+      const existingBp = ws.blueprints instanceof Map ? ws.blueprints.get(id) : undefined;
+      if (existingBp) {
+        files[`${dir}/blueprint.json`] = jsonBytes(existingBp);
+      } else {
+        files[`${dir}/blueprint.json`] = jsonBytes({
+          Product: { Item: id, Quantity: clamp(Math.round(projSrc.meta.makes), 1, 255) },
+          Ingredients: (projSrc.meta.ingredients.length ? projSrc.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
+            .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
+        });
+      }
+      emittedBlueprintIds.add(id);
+    }
+    customIds.push(id);
+    return;
+  }
+
   // Multi-texture custom models are exported as one baked atlas texture; native 1-Face / 6-Face cubes export cleanly without .obj.
   const proj = flattenTextureSlots(projSrc);
   const check = validateStudioProject(proj);
@@ -82,6 +133,7 @@ function compileProjectIntoFiles(
       Ingredients: (proj.meta.ingredients.length ? proj.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
         .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
     });
+    emittedBlueprintIds.add(id);
     customIds.push(id);
   }
 }
@@ -90,6 +142,7 @@ function serializeNonBlockEntities(
   ws: StudioWorkspace,
   files: Record<string, Uint8Array>,
   customIds: readonly string[],
+  emittedBlueprintIds: ReadonlySet<string>,
 ): void {
   // Explicitly never touch ws.installResources and drop any external Resources/ path.
   const putSafeFile = (rawPath: string, data: Uint8Array): void => {
@@ -98,7 +151,31 @@ function serializeNonBlockEntities(
     if (clean && !isExternalResourcePath(clean)) files[clean] = data;
   };
 
-  if (customIds.length > 0) files['Blocks/order.json'] = jsonBytes(customIds);
+  if (ws.blockOrder && ws.blockOrder.length > 0) {
+    const existingSet = new Set(ws.blockOrder);
+    const mergedOrder = [...ws.blockOrder, ...customIds.filter((cid) => !existingSet.has(cid))];
+    files['Blocks/order.json'] = jsonBytes(mergedOrder);
+  } else if (customIds.length > 0) {
+    files['Blocks/order.json'] = jsonBytes(customIds);
+  }
+
+  // Emit original imported block & emission PNGs when not superseded by custom Studio compilation
+  if (ws.blockTextures instanceof Map && ws.blockTexturePathByStem) {
+    for (const [stem, bytes] of ws.blockTextures.entries()) {
+      const knownPath = ws.blockTexturePathByStem[stem];
+      if (knownPath && bytes && bytes.length > 0 && !files[knownPath]) {
+        putSafeFile(knownPath, bytes);
+      }
+    }
+  }
+  if (ws.emissionTextures instanceof Map && ws.emissionTexturePathByStem) {
+    for (const [stem, bytes] of ws.emissionTexturePathByStem ? ws.emissionTextures.entries() : []) {
+      const knownPath = ws.emissionTexturePathByStem[stem];
+      if (knownPath && bytes && bytes.length > 0 && !files[knownPath]) {
+        putSafeFile(knownPath, bytes);
+      }
+    }
+  }
 
   // Serialize Player spawn parameters
   if (ws.player) {
@@ -118,8 +195,13 @@ function serializeNonBlockEntities(
     : [];
   for (const item of itemList) {
     if (item && item.ID) {
-      const cat = item.Category || 'Materials';
-      putSafeFile(`Items/${cat}/${item.ID}/${item.ID}.json`, jsonBytes(item));
+      const origPath = ws.itemPathByItem?.[item.ID];
+      if (origPath) {
+        putSafeFile(origPath, jsonBytes(item));
+      } else {
+        const cat = item.Category || 'Materials';
+        putSafeFile(`Items/${cat}/${item.ID}/${item.ID}.json`, jsonBytes(item));
+      }
     }
   }
   if (ws.itemOrder && ws.itemOrder.length > 0) {
@@ -133,9 +215,15 @@ function serializeNonBlockEntities(
       : Object.entries(ws.itemSprites);
     for (const [id, bytes] of spriteEntries) {
       if (bytes && bytes.length > 0) {
-        const matched = itemList.find((it) => it.ID === id);
-        const cat = matched?.Category || 'Materials';
-        putSafeFile(`Items/${cat}/${id}/${id}.png`, bytes);
+        if (id.startsWith('Pictures/')) {
+          putSafeFile(`${id}.png`, bytes);
+        } else if (ws.itemSpritePathByStem?.[id]) {
+          putSafeFile(ws.itemSpritePathByStem[id]!, bytes);
+        } else {
+          const matched = itemList.find((it) => it.ID === id);
+          const cat = matched?.Category || 'Materials';
+          putSafeFile(`Items/${cat}/${id}/${id}.png`, bytes);
+        }
       }
     }
   }
@@ -212,13 +300,24 @@ function serializeNonBlockEntities(
       ? Array.from(ws.blueprints.entries())
       : Object.entries(ws.blueprints);
     for (const [id, bp] of bpEntries) {
-      if (id && bp && !customIds.includes(id)) {
-        const item = itemList.find((it) => it.ID === id);
-        if (item) {
-          const cat = item.Category || 'Materials';
-          putSafeFile(`Items/${cat}/${id}/blueprint.json`, jsonBytes(bp));
+      if (id && bp && !emittedBlueprintIds.has(id)) {
+        const origBpPath = ws.blueprintPathById?.[id];
+        if (origBpPath) {
+          putSafeFile(origBpPath, jsonBytes(bp));
         } else {
-          putSafeFile(`Crafting/${id}.json`, jsonBytes(bp));
+          const item = itemList.find((it) => it.ID === id);
+          if (item) {
+            const origItemPath = ws.itemPathByItem?.[id];
+            if (origItemPath && origItemPath.includes('/')) {
+              const itemDir = origItemPath.slice(0, origItemPath.lastIndexOf('/'));
+              putSafeFile(`${itemDir}/blueprint.json`, jsonBytes(bp));
+            } else {
+              const cat = item.Category || 'Materials';
+              putSafeFile(`Items/${cat}/${id}/blueprint.json`, jsonBytes(bp));
+            }
+          } else {
+            putSafeFile(`Crafting/${id}.json`, jsonBytes(bp));
+          }
         }
       }
     }
@@ -277,6 +376,50 @@ function serializeNonBlockEntities(
     files['Generation/generator.json'] = jsonBytes(ws.generatorSettings);
   }
 
+  // Serialize Spacebox 0.1.6 Structures (Structures/**/*.json)
+  if (ws.structures) {
+    const structEntries = ws.structures instanceof Map
+      ? Array.from(ws.structures.entries())
+      : Object.entries(ws.structures);
+    for (const [relPath, data] of structEntries) {
+      if (relPath && isPlainRecord(data)) {
+        const sub = relPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Structures\//i, '');
+        if (sub) putSafeFile(`Structures/${sub.endsWith('.json') ? sub : `${sub}.json`}`, jsonBytes(data));
+      }
+    }
+  }
+
+  // Serialize Spacebox 0.1.6 Ship Physics (ships.json)
+  if (ws.shipPhysics && isPlainRecord(ws.shipPhysics)) {
+    files['ships.json'] = jsonBytes(ws.shipPhysics);
+  }
+
+  // Serialize Spacebox 0.1.6 Start Presets (Presets/<id>/<id>.json)
+  if (ws.presets) {
+    const presetEntries = ws.presets instanceof Map
+      ? Array.from(ws.presets.entries())
+      : Object.entries(ws.presets);
+    for (const [id, data] of presetEntries) {
+      if (id && isPlainRecord(data)) {
+        const cleanId = sanitizeWorkspaceSegment(id, 'preset');
+        putSafeFile(`Presets/${cleanId}/${cleanId}.json`, jsonBytes(data));
+      }
+    }
+  }
+
+  // Serialize Spacebox 0.1.6 Localization Files (Languages/<locale>/*.json)
+  if (ws.languages) {
+    const langEntries = ws.languages instanceof Map
+      ? Array.from(ws.languages.entries())
+      : Object.entries(ws.languages);
+    for (const [relPath, data] of langEntries) {
+      if (relPath && isPlainRecord(data)) {
+        const sub = relPath.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^Languages\//i, '');
+        if (sub) putSafeFile(`Languages/${sub.endsWith('.json') ? sub : `${sub}.json`}`, jsonBytes(data));
+      }
+    }
+  }
+
   // Serialize Sounds (Sounds/**/*)
   if (ws.soundFiles) {
     const soundEntries = ws.soundFiles instanceof Map
@@ -316,10 +459,11 @@ export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Ar
   const files: Record<string, Uint8Array> = {};
   writeWorkspaceHeader(ws, files);
   const customIds: string[] = [];
+  const emittedBlueprintIds = new Set<string>();
   for (const projSrc of ws.projects) {
-    compileProjectIntoFiles(projSrc, files, customIds);
+    compileProjectIntoFiles(projSrc, files, customIds, emittedBlueprintIds, ws);
   }
-  serializeNonBlockEntities(ws, files, customIds);
+  serializeNonBlockEntities(ws, files, customIds, emittedBlueprintIds);
   return files;
 }
 
@@ -353,12 +497,13 @@ export async function buildWorkspaceZipAsync(
   writeWorkspaceHeader(ws, files);
 
   const customIds: string[] = [];
+  const emittedBlueprintIds = new Set<string>();
   const totalBlocks = ws.projects.length;
   for (let i = 0; i < totalBlocks; i++) {
     if (reporter?.isCancelled()) {
       throw new Error('Workspace export cancelled');
     }
-    compileProjectIntoFiles(ws.projects[i]!, files, customIds);
+    compileProjectIntoFiles(ws.projects[i]!, files, customIds, emittedBlueprintIds, ws);
     const done = i + 1;
     if (done % 4 === 0 || done === totalBlocks) {
       const pct = Math.round((done / Math.max(1, totalBlocks)) * 75);
@@ -373,7 +518,7 @@ export async function buildWorkspaceZipAsync(
     throw new Error('Workspace export cancelled');
   }
   reporter?.update(82, 'Serializing GameSet files...');
-  serializeNonBlockEntities(ws, files, customIds);
+  serializeNonBlockEntities(ws, files, customIds, emittedBlueprintIds);
   await yieldToUi(0, opts?.scheduler);
 
   if (reporter?.isCancelled()) {

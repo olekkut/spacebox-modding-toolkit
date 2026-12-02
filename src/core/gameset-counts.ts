@@ -31,6 +31,15 @@ export interface OverviewCounts {
   itemSprites: number;
 }
 
+export interface Workspace016Counts {
+  structures: number;
+  presets: number;
+  languages: number;
+  hasShipPhysics: boolean;
+}
+
+export interface FullWorkspaceCounts extends OverviewCounts, Workspace016Counts {}
+
 /** Engine-internal built-in primitives/tools outside GameSet folders (kept as reference metadata only). */
 export const BASE_GAMESET_CONTRIBUTION = {
   blocks: 2,
@@ -86,5 +95,23 @@ export function computeWorkspaceCounts(ws: StudioWorkspace): OverviewCounts {
     blockTextures: sizeOfCollection(ws.blockTextures),
     itemSprites: sizeOfCollection(ws.itemSprites),
   });
+}
+
+/** Computes exact Spacebox `0.1.6` workspace entity counts (`Structures`, `Presets`, `Languages`, `ships.json`). */
+export function computeWorkspace016Counts(ws: StudioWorkspace): Workspace016Counts {
+  return {
+    structures: sizeOfCollection(ws.structures),
+    presets: sizeOfCollection(ws.presets),
+    languages: sizeOfCollection(ws.languages),
+    hasShipPhysics: Boolean(ws.shipPhysics && typeof ws.shipPhysics === 'object' && !Array.isArray(ws.shipPhysics)),
+  };
+}
+
+/** Computes combined `OverviewCounts` + Spacebox `0.1.6` entity counts from a `StudioWorkspace` snapshot. */
+export function computeFullWorkspaceCounts(ws: StudioWorkspace): FullWorkspaceCounts {
+  return {
+    ...computeWorkspaceCounts(ws),
+    ...computeWorkspace016Counts(ws),
+  };
 }
 

@@ -36,9 +36,11 @@ import {
   selectBlockOnHost, setTargetVersionOnHost, switchSessionTabOnHost,
 } from './store/session-tabs';
 import {
-  buildHistoryTimeline, canRedoOnHost, canUndoOnHost, historyForCurrentBlock,
-  populateEntityBaselines, pushBlockUndo, pushEntityChangeOnHost, redoEntityOnHost, redoOnHost,
-  renameItemOnHost, renameProjectBlockIdOnHost, undoEntityOnHost, undoOnHost, updatePackConfigOnHost,
+  buildHistoryTimeline, canRedoOnHost, canUndoOnHost, deleteLanguageFileOnHost,
+  deletePresetOnHost, deleteStructureOnHost, historyForCurrentBlock, populateEntityBaselines,
+  pushBlockUndo, pushEntityChangeOnHost, redoEntityOnHost, redoOnHost, renameItemOnHost,
+  renameProjectBlockIdOnHost, setLanguageFileOnHost, setPresetOnHost, setShipPhysicsOnHost,
+  setStructureOnHost, undoEntityOnHost, undoOnHost, updatePackConfigOnHost,
 } from './store/undo-history';
 import {
   deleteRawFileOnHost, exportZipAsyncOnHost, exportZipOnHost, findSoundBytesOnHost,
@@ -362,6 +364,35 @@ export class StudioStore {
 
   updatePackConfig(nextConfig: PackConfig, description = 'Update pack.json'): void {
     updatePackConfigOnHost(this, nextConfig, description);
+  }
+
+  /** Updates or creates a Spacebox `0.1.6` procedural structure or pool (`Structures/<relPath>`) with Undo/Redo support. */
+  setStructure(relPath: string, data: Record<string, unknown>, description?: string): void {
+    setStructureOnHost(this, relPath, data, description);
+  }
+  /** Deletes a Spacebox `0.1.6` structure or pool (`Structures/<relPath>`) with Undo/Redo support. */
+  deleteStructure(relPath: string, description?: string): void {
+    deleteStructureOnHost(this, relPath, description);
+  }
+  /** Updates Spacebox `0.1.6` root `ships.json` physics settings (`ShipPhysicsSettings`) with Undo/Redo support. */
+  setShipPhysics(data: Record<string, unknown> | null, description?: string): void {
+    setShipPhysicsOnHost(this, data, description);
+  }
+  /** Updates or creates a Spacebox `0.1.6` start preset (`Presets/<id>/<id>.json`) with Undo/Redo support. */
+  setPreset(id: string, data: Record<string, unknown>, description?: string): void {
+    setPresetOnHost(this, id, data, description);
+  }
+  /** Deletes a Spacebox `0.1.6` start preset (`Presets/<id>/<id>.json`) with Undo/Redo support. */
+  deletePreset(id: string, description?: string): void {
+    deletePresetOnHost(this, id, description);
+  }
+  /** Updates or creates a Spacebox `0.1.6` localization catalog (`Languages/<relPath>`) with Undo/Redo support. */
+  setLanguageFile(relPath: string, data: Record<string, unknown>, description?: string): void {
+    setLanguageFileOnHost(this, relPath, data, description);
+  }
+  /** Deletes a Spacebox `0.1.6` localization catalog (`Languages/<relPath>`) with Undo/Redo support. */
+  deleteLanguageFile(relPath: string, description?: string): void {
+    deleteLanguageFileOnHost(this, relPath, description);
   }
 
   // --- Block Selection, Workspace & Schema Validation ---

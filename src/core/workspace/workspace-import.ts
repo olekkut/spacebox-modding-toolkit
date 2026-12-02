@@ -21,7 +21,10 @@ import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, clamp, dec, isExter
 export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): StudioWorkspace {
   const {
     byRel, cfg, modId, modName, description, author, version, extendsMod,
-    pngByBase, emByBase, objByBase, asteroids, biomes, generatorSettings, soundFiles, installResources, extraFiles, fieldHelp,
+    pngByBase, emByBase, blockTexturePathByStem, emissionTexturePathByStem,
+    objByBase, asteroids, biomes, generatorSettings,
+    structures, shipPhysics, presets, languages,
+    soundFiles, installResources, extraFiles, fieldHelp,
   } = prepareWorkspaceImportIndex(rawFiles);
 
   const resolveTexName = (raw: unknown): string => {
@@ -248,6 +251,30 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         ? parts[1]!.toLowerCase()
         : 'machines';
     const soundsObj = isPlainRecord(j.Sounds) ? j.Sounds : undefined;
+    const blockDir = parts.slice(0, -1).join('/');
+    const bpBytes = byRel[`${blockDir}/blueprint.json`];
+    let parsedBlockMakes = 1;
+    let parsedBlockIngredients = [{ item: 'iron_panels', qty: 4 }];
+    const hasBlueprint = Boolean(bpBytes);
+    if (bpBytes) {
+      try {
+        const rawBp = parseLooseJson(dec.decode(bpBytes));
+        if (isPlainRecord(rawBp)) {
+          if (isPlainRecord(rawBp.Product) && typeof rawBp.Product.Quantity === 'number' && rawBp.Product.Quantity > 0) {
+            parsedBlockMakes = clamp(Math.round(rawBp.Product.Quantity), 1, 255);
+          }
+          if (Array.isArray(rawBp.Ingredients) && rawBp.Ingredients.length > 0) {
+            const mapped = rawBp.Ingredients
+              .filter((ing): ing is Record<string, unknown> => isPlainRecord(ing) && typeof ing.Item === 'string')
+              .map((ing) => ({
+                item: String(ing.Item),
+                qty: clamp(Math.round(Number(ing.Quantity ?? 1) || 1), 1, 255),
+              }));
+            if (mapped.length > 0) parsedBlockIngredients = mapped;
+          }
+        }
+      } catch {}
+    }
     projects.push({
       meta: {
         modId,
@@ -266,8 +293,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         isTransparent: j.IsTransparent === true || !!objText,
         frontDirection: { x: finiteOr(fd?.x, 0), y: finiteOr(fd?.y, 0), z: finiteOr(fd?.z, 1) },
         sound: typeof j.Sound === 'string' ? j.Sound : (typeof soundsObj?.Place === 'string' ? soundsObj.Place : 'placeMetal'),
-        makes: 1,
-        ingredients: [{ item: 'iron_panels', qty: 4 }],
+        makes: parsedBlockMakes,
+        ingredients: parsedBlockIngredients,
         isPatch,
         ...(!objText && !flat && cells.x === 1 && cells.y === 1 && cells.z === 1 ? { cubeMapping: distinct.length > 1 ? 'six_face' as const : 'single' as const } : {}),
         modelName: modelRaw || blockId,
@@ -295,6 +322,32 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         ...(isPlainRecord(j.Disassembler) ? { disassembler: j.Disassembler } : {}),
         ...(typeof j.Drop === 'string' ? { drop: j.Drop } : {}),
         ...(typeof j.DropQuantity === 'number' ? { dropQuantity: j.DropQuantity } : {}),
+        // Spacebox 0.1.6 sections & properties
+        ...(isPlainRecord(j.Airlock) ? { airlock: j.Airlock } : {}),
+        ...(isPlainRecord(j.Assembler) ? { assembler: j.Assembler } : {}),
+        ...(isPlainRecord(j.Charger) ? { charger: j.Charger } : {}),
+        ...(isPlainRecord(j.Dispenser) ? { dispenser: j.Dispenser } : {}),
+        ...(isPlainRecord(j.FuelPort) ? { fuelPort: j.FuelPort } : {}),
+        ...(isPlainRecord(j.Gravity) ? { gravity: j.Gravity } : {}),
+        ...(isPlainRecord(j.Gyroscope) ? { gyroscope: j.Gyroscope } : {}),
+        ...(isPlainRecord(j.Neon) ? { neon: j.Neon } : {}),
+        ...(isPlainRecord(j.RepairBench) ? { repairBench: j.RepairBench } : {}),
+        ...(isPlainRecord(j.Repellent) ? { repellent: j.Repellent } : {}),
+        ...(isPlainRecord(j.Seat) ? { seat: j.Seat } : {}),
+        ...(isPlainRecord(j.Sorter) ? { sorter: j.Sorter } : {}),
+        ...(isPlainRecord(j.Spotlight) ? { spotlight: j.Spotlight } : {}),
+        ...(isPlainRecord(j.Tank) ? { tank: j.Tank } : {}),
+        ...(Array.isArray(j.Components) ? { components: j.Components.filter((c): c is string => typeof c === 'string') } : {}),
+        ...(isPlainRecord(j.Consumer) ? { consumer: j.Consumer } : {}),
+        ...(typeof j.Climbable === 'boolean' ? { climbable: j.Climbable } : {}),
+        ...(typeof j.FacesPlayer === 'boolean' ? { facesPlayer: j.FacesPlayer } : {}),
+        ...(typeof j.GlowsWhenDropped === 'boolean' ? { glowsWhenDropped: j.GlowsWhenDropped } : {}),
+        ...(typeof j.Rotatable === 'boolean' ? { rotatable: j.Rotatable } : {}),
+        ...(j.SenseColor !== undefined ? { senseColor: j.SenseColor } : {}),
+        ...(typeof j.Steps === 'boolean' ? { steps: j.Steps } : {}),
+        ...(typeof j.Upright === 'boolean' ? { upright: j.Upright } : {}),
+        sourceRelPath: p,
+        hasBlueprint,
       },
       elements,
       texture,
@@ -325,8 +378,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
 
   const items: ItemJSON[] = [];
   const seenItemIds = new Set<string>();
+  const itemPathByItem: Record<string, string> = {};
   const itemSprites = new Map<string, Uint8Array>();
   const itemSpriteByItem: Record<string, string> = {};
+  const itemSpritePathByStem: Record<string, string> = {};
   const pngStemsByFolder = new Map<string, string[]>();
   for (const path of Object.keys(byRel).sort()) {
     const bytes = byRel[path]!;
@@ -359,18 +414,24 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
             : '';
         if (rawId && !seenItemIds.has(rawId)) {
           seenItemIds.add(rawId);
+          itemPathByItem[rawId] = path;
           items.push({ ...it, ID: rawId } as unknown as ItemJSON);
         }
       } catch {}
     } else if (!isExternalResourcePath(path) && path.startsWith('Items/') && /\.png$/i.test(path)) {
+      if (path.split('/').some((seg) => seg.startsWith('_'))) continue;
       const filename = path.split('/').pop()?.replace(/\.png$/i, '');
       // Emissions/ images are glow maps: they never replace the base sprite of the same name.
       if (/(^|\/)emissions\//i.test(path)) {
-        if (filename && !emByBase.has(filename)) emByBase.set(filename, bytes);
+        if (filename && !emByBase.has(filename)) {
+          emByBase.set(filename, bytes);
+          emissionTexturePathByStem[filename] = path;
+        }
         continue;
       }
       if (filename) {
         itemSprites.set(filename, bytes);
+        if (!itemSpritePathByStem[filename]) itemSpritePathByStem[filename] = path;
         const folder = path.slice(0, path.lastIndexOf('/'));
         const list = pngStemsByFolder.get(folder) ?? [];
         list.push(filename);
@@ -456,8 +517,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   // Deserialization: Machine Recipes (Recipes/*.json) & Blueprints
   const machineRecipes = new Map<string, MachineRecipeCatalog>();
   const blueprints = new Map<string, BlueprintJSON>();
+  const blueprintPathById: Record<string, string> = {};
 
   for (const [path, bytes] of Object.entries(byRel)) {
+    if (path.split('/').some((seg) => seg.startsWith('_'))) continue;
     const lower = path.toLowerCase();
     if (path.startsWith('Recipes/') && path.endsWith('.json')) {
       const filename = path.slice('Recipes/'.length).replace(/\.json$/i, '');
@@ -468,6 +531,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
           machineRecipes.set(type, parsed as unknown as MachineRecipeCatalog);
         } else if (isPlainRecord(parsed) && (parsed.Product || parsed.Ingredients)) {
           blueprints.set(filename, parsed as unknown as BlueprintJSON);
+          blueprintPathById[filename] = path;
         }
       } catch {}
     } else if (
@@ -483,10 +547,23 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
           const parentFolder = folderParts[folderParts.length - 2];
           const fileBase = folderParts[folderParts.length - 1]!.replace(/\.json$/i, '');
           const id = (isPlainRecord(rawBp.Product) && typeof rawBp.Product.Item === 'string' ? rawBp.Product.Item : '') || (fileBase !== 'blueprint' ? fileBase : parentFolder) || 'blueprint';
-          if (id) blueprints.set(id, bp);
+          if (id) {
+            blueprints.set(id, bp);
+            blueprintPathById[id] = path;
+          }
         }
       } catch {}
     }
+  }
+
+  let blockOrder: string[] | undefined;
+  if (byRel['Blocks/order.json']) {
+    try {
+      const parsedOrder = parseLooseJson(dec.decode(byRel['Blocks/order.json']));
+      if (Array.isArray(parsedOrder)) {
+        blockOrder = parsedOrder.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {}
   }
 
   // Deserialization: Crafting Categories (Crafting/categories.json or categories.json)
@@ -528,14 +605,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     }
   }
 
-  let shipsJson: Record<string, unknown> | null = null;
-  const shipsBytes = byRel['ships.json'];
-  if (shipsBytes) {
-    try {
-      const parsedShips = parseLooseJson(dec.decode(shipsBytes));
-      if (isPlainRecord(parsedShips)) shipsJson = parsedShips;
-    } catch {}
-  }
+  const shipsJson = shipPhysics;
 
   const detectedVer = detectTargetVersionFromWorkspace({
     config: Object.keys(cfg).length > 0 ? cfg : null,
@@ -565,13 +635,17 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     ...(player ? { player } : {}),
     ...(gameModes?.length ? { gameModes } : {}),
     ...(items.length ? { items } : {}),
+    ...(Object.keys(itemPathByItem).length ? { itemPathByItem } : {}),
     ...(itemOrder?.length ? { itemOrder } : {}),
+    ...(blockOrder?.length ? { blockOrder } : {}),
     ...(Object.keys(projectiles).length ? { projectiles } : {}),
     ...(Object.keys(mobs).length ? { mobs } : {}),
     ...(itemSprites.size ? { itemSprites } : {}),
     ...(Object.keys(itemSpriteByItem).length ? { itemSpriteByItem } : {}),
+    ...(Object.keys(itemSpritePathByStem).length ? { itemSpritePathByStem } : {}),
     ...(mobAssets.size ? { mobAssets } : {}),
     ...(blueprints.size ? { blueprints } : {}),
+    ...(Object.keys(blueprintPathById).length ? { blueprintPathById } : {}),
     ...(machineRecipes.size ? { machineRecipes } : {}),
     ...(categories ? { categories, craftingCategories: categories } : {}),
     ...(disassemblyConfig ? { disassemblyConfig } : {}),
@@ -581,9 +655,15 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     ...(asteroids.size ? { asteroids } : {}),
     ...(biomes.size ? { biomes } : {}),
     ...(generatorSettings ? { generatorSettings } : {}),
+    ...(structures.size ? { structures } : {}),
+    ...(shipPhysics ? { shipPhysics } : {}),
+    ...(presets.size ? { presets } : {}),
+    ...(languages.size ? { languages } : {}),
     ...(soundFiles.size ? { soundFiles } : {}),
     ...(pngByBase.size ? { blockTextures: pngByBase } : {}),
+    ...(Object.keys(blockTexturePathByStem).length ? { blockTexturePathByStem } : {}),
     ...(emByBase.size ? { emissionTextures: emByBase } : {}),
+    ...(Object.keys(emissionTexturePathByStem).length ? { emissionTexturePathByStem } : {}),
     installResources,
     ...(extraFiles.size ? { extraFiles, rawFiles: extraFiles } : {}),
     ...(Object.keys(fieldHelp).length ? { fieldHelp } : {}),
