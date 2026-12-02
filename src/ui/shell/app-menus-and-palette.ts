@@ -18,10 +18,17 @@ import { mechworksIconPng } from '../../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { DEFAULT_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
-import { canMigrate, previewMigration } from '../../schema/migrator';
+import { canMigrate } from '../../schema/migrator';
 import { loadStudioKeymap, studioShortcutsForPreset } from '../../studio/keymap';
 import type { Viewer } from '../../viewer/viewer';
 import { isAutosaveEnabled, setAutosaveEnabled, type StudioStore } from '../studio-store';
+import { iconSvg } from '../components/icons';
+import {
+  computeStoreMigrationPreview,
+  openMigrationModal,
+  type MigratableStore,
+  type MigrationModalHandle,
+} from '../components/migration-modal';
 import { Splitter } from '../components/splitter';
 import { DesktopMenuBar, STUDIO_MENUS, showInfoModal, type MenuActionId, type MenuItemDef } from '../components/menu-bar';
 import { Ribbon, loadRibbonPrefs, type PluginRibbonButtonSpec } from '../components/ribbon';
@@ -70,6 +77,7 @@ export function mountAppMenusAndPalette(opts: {
   const pluginHost = opts.pluginHost ?? globalPluginHost;
   let newModTargetVersion: SpaceboxVersionId =
     loadWorkspaceDefaultsPrefs().defaultTargetVersion ?? DEFAULT_VERSION_ID;
+  let activeMigrationModal: MigrationModalHandle | null = null;
 
   const setSelectedTargetVersion = (v: SpaceboxVersionId): void => {
     newModTargetVersion = v;
@@ -325,6 +333,25 @@ export function mountAppMenusAndPalette(opts: {
         chk.dispatchEvent(new Event('change'));
         break;
       }
+      case 'tools:migrate-016': {
+        activeMigrationModal?.destroy();
+        activeMigrationModal = openMigrationModal(studioStore as MigratableStore, {
+          toVersion: '0.1.6',
+          onStatus: status,
+          onApplied: () => {
+            shell.refreshChrome();
+            shell.refreshModHub?.();
+          },
+          onUndone: () => {
+            shell.refreshChrome();
+            shell.refreshModHub?.();
+          },
+          onClose: () => {
+            activeMigrationModal = null;
+          },
+        });
+        break;
+      }
 
       // Help
       case 'help:shortcuts': {
@@ -362,7 +389,7 @@ export function mountAppMenusAndPalette(opts: {
           else infoCount++;
         }
         const mig = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6')
-          ? previewMigration(valInput, '0.1.5.1', '0.1.6') : null;
+          ? computeStoreMigrationPreview(studioStore as MigratableStore, '0.1.6') : null;
         const borderForSeverity = (sev: 'error' | 'warning' | 'deprecated' | 'info'): string =>
           sev === 'error' ? 'var(--bad)' : sev === 'info' ? 'var(--info)' : 'var(--warn)';
         const diagHtml = allDiags.length === 0
@@ -376,8 +403,21 @@ export function mountAppMenusAndPalette(opts: {
                 </div>`).join('')}
               </div>
             </div>`;
-        const migHtml = mig && mig.changes.length > 0
-          ? `<div style="margin-bottom:10px;padding:6px 8px;background:var(--panel2);border:1px solid var(--line2);font-size:11.5px;"><b>0.1.5.1 -> 0.1.6 Migration Preview:</b> ${mig.changes.length} planned update(s) ready for Epoch 1 migrator.</div>` : '';
+        const migHtml = mig
+          ? `<div id="schema-rules-mig-card" style="margin-bottom:10px;padding:8px 10px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;">
+              <div>
+                <b>0.1.5.1 -&gt; 0.1.6 Migration Preview:</b>
+                ${
+                  mig.changes.length > 0
+                    ? `${mig.changes.length} planned update${mig.changes.length === 1 ? '' : 's'} ready to inspect and apply.`
+                    : 'Ready to upgrade workspace schema profile to Spacebox 0.1.6.'
+                }
+              </div>
+              <button type="button" id="schema-rules-migrate-btn" class="primary" data-migrate-target="0.1.6" style="flex:none;padding:4px 10px;font-size:11px;">
+                ${iconSvg('refresh', 11)} <span>Migrate Mod to Spacebox 0.1.6</span>
+              </button>
+            </div>`
+          : '';
         showInfoModal(
           `${prof.label} Schema Rules & Validation`,
           `${diagHtml}${migHtml}
@@ -388,6 +428,11 @@ export function mountAppMenusAndPalette(opts: {
             <li><b>Textures:</b> <code>16px..1024px</code> PNG (Active, Inactive, and Emissions glow layer; <code>4096px</code> atlases).</li>
           </ul>`,
         );
+        const schemaMigBtn = document.querySelector<HTMLButtonElement>('#schema-rules-migrate-btn');
+        schemaMigBtn?.addEventListener('click', () => {
+          document.querySelector('#app-info-modal')?.remove();
+          triggerMenuAction('tools:migrate-016');
+        });
         break;
       }
       case 'help:welcome':
@@ -455,9 +500,19 @@ export function mountAppMenusAndPalette(opts: {
     const wikiActive = registry.isActive(MEDIAWIKI_PLUGIN_ID);
     const activeCommands = registry.getCommands(evalCtx);
 
+    const canUpgradeTo016 = studioStore.targetVersion === '0.1.5.1' && canMigrate('0.1.5.1', '0.1.6');
+
     if (menuBar) {
       menuBar.setHiddenActions(wikiActive ? [] : ['tools:export-wiki-pack']);
       const byGroup = new Map<string, MenuItemDef[]>();
+      if (canUpgradeTo016) {
+        const toolsList = byGroup.get('Tools') ?? [];
+        toolsList.push({
+          id: 'tools:migrate-016',
+          label: 'Migrate Mod to Spacebox 0.1.6...',
+        });
+        byGroup.set('Tools', toolsList);
+      }
       for (const cmd of activeCommands) {
         if (!cmd.menuGroup) continue;
         const list = byGroup.get(cmd.menuGroup) ?? [];
@@ -487,6 +542,19 @@ export function mountAppMenusAndPalette(opts: {
     const r = shell.getRibbon();
     if (r) {
       const pluginBtns: PluginRibbonButtonSpec[] = [];
+      if (canUpgradeTo016) {
+        pluginBtns.push({
+          workspace: 'mod',
+          group: 'Validate',
+          button: {
+            id: 'rb-migrate-016',
+            label: 'Migrate 0.1.6',
+            icon: 'sync',
+            title: 'Migrate Mod to Spacebox 0.1.6 (preview schema diff and apply with Undo)',
+            target: { action: 'tools:migrate-016' },
+          },
+        });
+      }
       for (const cmd of activeCommands) {
         if (!cmd.ribbon) continue;
         pluginBtns.push({
@@ -755,6 +823,13 @@ export function mountAppMenusAndPalette(opts: {
         run: () => triggerMenuAction(`window:preset:${cp.id}`),
       });
     }
+    out.push({
+      id: 'tools:migrate-016',
+      label: 'Migrate Mod to Spacebox 0.1.6',
+      hint: 'Validate & Inspect / Schema Migration',
+      keywords: 'upgrade 0.1.5.1 0.1.6 migrate version schema diff undo',
+      run: () => triggerMenuAction('tools:migrate-016'),
+    });
     out.push({ id: 'bs:start', label: 'Start screen', hint: 'File', run: () => void shell.getBackstage()?.open('start') });
     out.push({ id: 'bs:recover', label: 'Recover autosaved session', hint: 'File', keywords: 'restore autosave backup', run: () => void shell.getBackstage()?.open('recover') });
     studioStore.workspace.projects.forEach((p, i) => out.push({
@@ -779,6 +854,7 @@ export function mountAppMenusAndPalette(opts: {
     if (prefsOverlay && !prefsOverlay.hidden) return;
     const prefsDialogEl = document.querySelector?.('#prefs-dialog') as HTMLElement | null;
     if (prefsDialogEl && !prefsDialogEl.hidden && !prefsDialogEl.closest?.('[hidden]')) return;
+    if (document.querySelector?.('#app-migration-modal')) return;
 
     const t = e.target as HTMLElement | null;
     const tag = (t?.tagName ?? '').toUpperCase();
@@ -858,6 +934,8 @@ export function mountAppMenusAndPalette(opts: {
       unsubRegistryChrome();
       unsubStoreChrome();
       unsubSessionChrome();
+      activeMigrationModal?.destroy();
+      activeMigrationModal = null;
       menuBar?.destroy();
     },
   };
