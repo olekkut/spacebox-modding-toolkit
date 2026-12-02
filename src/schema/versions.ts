@@ -12,7 +12,11 @@ export type SchemaEntityKind =
   | 'loot'
   | 'ships'
   | 'disassembly'
-  | 'tutorial';
+  | 'tutorial'
+  | 'generator'
+  | 'structure'
+  | 'preset'
+  | 'gamemode';
 
 export interface FieldMeta {
   /** JSON property name (or dotted nested path such as 'Textures.Empty' or 'Door.AutoCloseMode'). */
@@ -63,6 +67,8 @@ export interface VersionProfile {
   mobBehaviours: readonly string[];
   /** Allowed Block `Components` entries (lowercase). */
   components: readonly ComponentSchema[];
+  /** Allowed Tutorial task `Type` values (lowercase). */
+  tutorialTasks: readonly string[];
   /** Declarative field metadata across all supported Spacebox schema entities. */
   fields: readonly FieldMeta[];
   /** Default GameSet IDs renamed or removed as of this version. */
@@ -161,6 +167,37 @@ const ITEM_TYPES_016_NEW: readonly string[] = [
 const MOB_BEHAVIOURS_015: readonly string[] = ['parasite'];
 const MOB_BEHAVIOURS_016_NEW: readonly string[] = ['guard', 'egg', 'homing'];
 
+const TUTORIAL_TASKS_015: readonly string[] = [
+  'all_of',
+  'any_of',
+  'bind_ship_part',
+  'craft',
+  'create_waypoint',
+  'destroy_block',
+  'enter_gravity',
+  'equip',
+  'have_item',
+  'hold',
+  'look',
+  'move',
+  'open_ui',
+  'pickup',
+  'pilot',
+  'place_block',
+  'press',
+  'process',
+  'select_hotbar',
+  'ship_camera',
+  'ship_travel',
+  'stat',
+  'toggle',
+  'use_block',
+  'use_item',
+  'wait',
+];
+
+const TUTORIAL_TASKS_016_NEW: readonly string[] = ['pin_recipe', 'set_ship_key'];
+
 const COMPONENTS_015: readonly ComponentSchema[] = [
   { id: 'processing', introducedIn: '0.1.5.1', settingsSection: 'Processing' },
   { id: 'storage', introducedIn: '0.1.5.1', settingsSection: 'StorageSize' },
@@ -215,6 +252,8 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
   { name: 'Type', entity: 'block', type: 'enum', introducedIn: '0.1.5.1' },
   { name: 'Category', entity: 'block', type: 'string', introducedIn: '0.1.5.1' },
   { name: 'Components', entity: 'block', type: 'array', introducedIn: '0.1.5.1' },
+  { name: 'Consumer', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
+  { name: 'Consumer.Power', entity: 'block', type: 'number', introducedIn: '0.1.5.1' },
   { name: 'Textures.Active', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
   { name: 'Textures.Inactive', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
   { name: 'Textures.Empty', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Tank and oxygen generator empty-state texture.' },
@@ -225,8 +264,10 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
   { name: 'FacesPlayer', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Orients front face toward placing player.' },
   { name: 'Steps', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Stair step-up collision behaviour.' },
   { name: 'Climbable', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Ladder-style climbable surface.' },
-  { name: 'Seat', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Interactive seat placement offset/direction.' },
-  { name: 'SenseColor', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Scanner / radar color tint.' },
+  { name: 'Seat', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Interactive seat placement height and offset.' },
+  { name: 'Seat.Height', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Seat.Offset', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'SenseColor', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Scanner / ore-sense RGB highlight color.' },
   { name: 'GlowsWhenDropped', entity: 'block', type: 'boolean', introducedIn: '0.1.6', note: 'Dropped block item emits glow.' },
   {
     name: 'Door.AutoClose',
@@ -242,34 +283,94 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
     entity: 'block',
     type: 'enum',
     introducedIn: '0.1.6',
-    enumValues: ['powered', 'never', 'always'], // TODO: verify against 0.1.6 binary
-    note: 'Explicit door auto-close policy.',
+    enumValues: ['powered', 'never', 'always'],
+    note: 'Explicit door auto-close policy (always, powered, or never).',
   },
-  { name: 'OxygenGenerator.Volume', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Air volume budget (default 137000 blocks).' },
+  { name: 'Door.PowerUsage', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Door.SlideDirections', entity: 'block', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Door.OpenInPlace', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Door.Key', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Door.NeedsPower', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Door.Split', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'OxygenGenerator.Volume', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Air volume budget in cells.' },
+  { name: 'OxygenGenerator.GaugeTop', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'OxygenGenerator.GaugeBottom', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Gravity.InsideOnly', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
-  { name: 'Gravity.PlayerGravityScale', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Default 2.5 in 0.1.6.' },
-  { name: 'Gravity.BlackHole', entity: 'block', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Gravity.PlayerGravityScale', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Player gravity multiplier (2.5 in vanilla 0.1.6).' },
+  { name: 'Gravity.BlackHole', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Overload collapse settings (Power, Delay, Explosion).' },
+  { name: 'Gravity.BlackHole.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Gravity.BlackHole.Delay', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Gravity.BlackHole.Explosion', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Gravity.BlackHole.CollapseSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Gravity.BlackHole.ImplodeSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Gravity.FallDamage', entity: 'block', type: 'object', introducedIn: '0.1.5.1' },
+  { name: 'Gravity.Presets', entity: 'block', type: 'array', introducedIn: '0.1.5.1' },
   { name: 'Explosive.OreDropChance', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Explosive.RockDropChance', entity: 'block', type: 'number', introducedIn: '0.1.6' },
-  { name: 'Pipe.FilterSlots', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Replaces single filter slot.' },
-  { name: 'Thruster.MaxSpeed', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Per-thruster speed cap.' },
-  // New 0.1.6 block type sections (TODO: verify against 0.1.6 binary for exact sub-field bounds)
+  { name: 'Pipe.FilterSlots', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Multi-slot item filter capacity.' },
+  { name: 'Thruster.MaxSpeed', entity: 'block', type: 'number', introducedIn: '0.1.6', note: 'Per-thruster ship speed cap.' },
+  { name: 'Thruster.FuelEfficiency', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Thruster.Sound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Thruster.StartSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Thruster.StopSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  // Verified 0.1.6 block type sections & sub-fields
   { name: 'Gyroscope', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Gyroscope.Torque', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Gyroscope.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Tank', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Tank.Capacity', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Tank.FuelItem', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Tank.UnitsPerItem', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Tank.GaugeTop', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Tank.GaugeBottom', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'FuelPort', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'FuelPort.FuelItem', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'FuelPort.UnitsPerItem', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Spotlight', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Spotlight.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spotlight.Range', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spotlight.BeamLength', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spotlight.Angle', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spotlight.Intensity', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spotlight.Color', entity: 'block', type: 'object', introducedIn: '0.1.6' },
   { name: 'Airlock', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Airlock.Range', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Airlock.PullSeconds', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Airlock.PowerShare', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Vent', entity: 'block', type: 'object', introducedIn: '0.1.6' },
   { name: 'Sorter', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Sorter.TransferInterval', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Sorter.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Sorter.FilterSlots', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Sorter.InputSides', entity: 'block', type: 'array', introducedIn: '0.1.6' },
   { name: 'Assembler', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Assembler.CraftTime', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Assembler.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Assembler.InputSlots', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Assembler.OutputSlots', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'RepairBench', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'RepairBench.Power', entity: 'block', type: 'number', introducedIn: '0.1.6' },
   { name: 'Charger', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Charger.Resource', entity: 'block', type: 'enum', introducedIn: '0.1.6', enumValues: ['power', 'health', 'oxygen'] },
+  { name: 'Charger.Capacity', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Charger.Rate', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Charger.StartSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Charger.ChargeSound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Charger.EmptySound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Neon', entity: 'block', type: 'object', introducedIn: '0.1.6', note: 'Neon sign color settings (DefaultColor).' },
+  { name: 'Neon.DefaultColor', entity: 'block', type: 'string', introducedIn: '0.1.6' },
   { name: 'NeonSign', entity: 'block', type: 'object', introducedIn: '0.1.6' },
   { name: 'WaypointBeacon', entity: 'block', type: 'object', introducedIn: '0.1.6' },
   { name: 'Repellent', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Repellent.Radius', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Repellent.Mobs', entity: 'block', type: 'array', introducedIn: '0.1.6' },
   { name: 'Dispenser', entity: 'block', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Dispenser.Cooldown', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Dispenser.DropSpeed', entity: 'block', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Dispenser.Sound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Dispenser.EmptySound', entity: 'block', type: 'string', introducedIn: '0.1.6' },
 
-  // Item JSON: 0.1.6 additions
+  // Item JSON: 0.1.6 additions (top-level & nested item sub-sections)
   { name: 'Durability', entity: 'item', type: 'number', introducedIn: '0.1.6', note: 'Items with Durability wear out and stack to 1.' },
   { name: 'RepairMaterials', entity: 'item', type: 'array', introducedIn: '0.1.6' },
   { name: 'BindsToOwner', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
@@ -281,6 +382,14 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
   { name: 'Boost', entity: 'item', type: 'object', introducedIn: '0.1.6' },
   { name: 'SoundVolume', entity: 'item', type: 'number', introducedIn: '0.1.6' },
   { name: 'ShotProtection', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Weapon.Charge', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Weapon.Homing', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Weapon.ClickToFire', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Weapon.ClickFireRateBonus', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Weapon.Silent', entity: 'item', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Consumable.Boost', entity: 'item', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Consumable.SoundVolume', entity: 'item', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Equipment.ShotProtection', entity: 'item', type: 'number', introducedIn: '0.1.6' },
 
   // Projectile JSON: 0.1.6 additions
   { name: 'Look', entity: 'projectile', type: 'string', introducedIn: '0.1.6' },
@@ -289,8 +398,20 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
   { name: 'BreaksOnly', entity: 'projectile', type: 'array', introducedIn: '0.1.6' },
   { name: 'AfterDestroyBlockDeviation', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
   { name: 'Emp', entity: 'projectile', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Emp.StunSeconds', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Emp.NetworkMinSeconds', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Emp.NetworkMaxSeconds', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Emp.PlayerPowerDrain', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Emp.PlayerJamSeconds', entity: 'projectile', type: 'number', introducedIn: '0.1.6' },
 
   // Mob JSON: 0.1.6 additions
+  { name: 'Animation', entity: 'mob', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Anchored', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Solid', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'BaitRadius', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'AlertParticles', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'StunParticles', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
+  { name: 'LaunchParticles', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
   { name: 'Gun', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
   { name: 'Combat', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
   { name: 'Beam', entity: 'mob', type: 'object', introducedIn: '0.1.6' },
@@ -304,13 +425,32 @@ export const ALL_SCHEMA_FIELDS: readonly FieldMeta[] = [
   { name: 'Electronic', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
   { name: 'IgnoresGravity', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
   { name: 'SneakNoticeRange', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.Patrols', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.PatrolSpeed', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.Structures', entity: 'mob', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Spawn.StructureRange', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.MinPerStructure', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.MaxPerStructure', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spawn.RequiresCave', entity: 'mob', type: 'boolean', introducedIn: '0.1.6' },
+  { name: 'Spawn.CaveRadius', entity: 'mob', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Sounds.Recover', entity: 'mob', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Sounds.Shoot', entity: 'mob', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Sounds.Stunned', entity: 'mob', type: 'string', introducedIn: '0.1.6' },
+  { name: 'Sounds.Wake', entity: 'mob', type: 'string', introducedIn: '0.1.6' },
 
-  // ships.json / disassembly.json / loot / tutorials 0.1.6 additions
+  // ships.json / disassembly.json / loot / generator / gamemode 0.1.6 additions
   { name: 'FuelPerThrust', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
   { name: 'FuelPerTorque', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
   { name: 'AngularDrag', entity: 'ships', type: 'number', introducedIn: '0.1.6' },
   { name: 'UncraftableTimeMultiplier', entity: 'disassembly', type: 'number', introducedIn: '0.1.6' },
   { name: 'MaxPerStructure', entity: 'loot', type: 'number', introducedIn: '0.1.6' },
+  { name: 'MinRolls', entity: 'loot', type: 'number', introducedIn: '0.1.6' },
+  { name: 'MaxRolls', entity: 'loot', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Pick', entity: 'loot', type: 'array', introducedIn: '0.1.6' },
+  { name: 'Weight', entity: 'loot', type: 'number', introducedIn: '0.1.6' },
+  { name: 'Spacers', entity: 'generator', type: 'object', introducedIn: '0.1.6' },
+  { name: 'Structures', entity: 'generator', type: 'array', introducedIn: '0.1.6' },
+  { name: 'ToggleFlight', entity: 'gamemode', type: 'boolean', introducedIn: '0.1.6' },
 ];
 
 export const DEFAULT_ID_RENAMES_016: readonly IdRenameEntry[] = [
@@ -319,8 +459,15 @@ export const DEFAULT_ID_RENAMES_016: readonly IdRenameEntry[] = [
   { oldId: 'cobalt_flashlight', newId: 'iron_flashlight', kind: 'item', introducedIn: '0.1.6' },
   { oldId: 'picture_mystic_eye', newId: 'picture_ringed_planet', kind: 'item', introducedIn: '0.1.6' },
   { oldId: 'picture_moon_ladder', newId: 'picture_retro_rocket', kind: 'item', introducedIn: '0.1.6' },
-  { oldId: 'picture_snail_city', newId: 'picture_synth_highway', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_snail_city', newId: 'picture_nebula_sea', kind: 'item', introducedIn: '0.1.6' },
   { oldId: 'picture_book_tree', newId: 'picture_spiral_galaxy', kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_cassette_tape', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_floppy_disk', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_lone_door', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_paper_boat', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_ship_flyby', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_synth_highway', newId: null, kind: 'item', introducedIn: '0.1.6' },
+  { oldId: 'picture_synth_sun', newId: null, kind: 'item', introducedIn: '0.1.6' },
   { oldId: 'revolver', newId: null, kind: 'item', introducedIn: '0.1.6' },
 ];
 
@@ -334,6 +481,7 @@ const PROFILE_0151: VersionProfile = {
   itemTypes: ITEM_TYPES_015,
   mobBehaviours: MOB_BEHAVIOURS_015,
   components: COMPONENTS_015,
+  tutorialTasks: TUTORIAL_TASKS_015,
   fields: ALL_SCHEMA_FIELDS.filter((f) => compareVersions(f.introducedIn, '0.1.5.1') <= 0),
   defaultIdRenames: [],
   defaultConfigTemplate: (opts) => ({
@@ -357,6 +505,7 @@ const PROFILE_016: VersionProfile = {
   itemTypes: [...ITEM_TYPES_015, ...ITEM_TYPES_016_NEW],
   mobBehaviours: [...MOB_BEHAVIOURS_015, ...MOB_BEHAVIOURS_016_NEW],
   components: [...COMPONENTS_015, ...COMPONENTS_016_NEW],
+  tutorialTasks: [...TUTORIAL_TASKS_015, ...TUTORIAL_TASKS_016_NEW],
   fields: ALL_SCHEMA_FIELDS.filter((f) => compareVersions(f.introducedIn, '0.1.6') <= 0),
   defaultIdRenames: DEFAULT_ID_RENAMES_016,
   defaultConfigTemplate: (opts) => ({
