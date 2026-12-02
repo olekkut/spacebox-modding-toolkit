@@ -52,6 +52,7 @@ export const CUBE_CROSS_LAYOUT: readonly CubeCrossCell[] = [
 
 export const STUDIO_BLOCK_TYPES = [
   'cube',
+  'block',
   'generator',
   'thruster',
   'door',
@@ -63,6 +64,36 @@ export const STUDIO_BLOCK_TYPES = [
   'oxygengenerator',
   'furnace',
   'crusher',
+  'airlock',
+  'assembler',
+  'bait',
+  'charger',
+  'fuelport',
+  'gyroscope',
+  'modular',
+  'neonsign',
+  'repairbench',
+  'repellent',
+  'sorter',
+  'spotlight',
+  'tank',
+  'vent',
+  'waypointbeacon',
+  'gravity',
+  'sign',
+  'frame',
+  'pipe',
+  'disassembler',
+  'analyzer',
+  'dnareconstructor',
+  'claim',
+  'shipcamera',
+  'interactive',
+  'mineral',
+  'craftingtable',
+  'cable',
+  'consumer',
+  'invisible',
 ] as const;
 export type StudioBlockType = (typeof STUDIO_BLOCK_TYPES)[number];
 
@@ -211,6 +242,35 @@ export interface StudioBlockMeta {
   disassembler?: Record<string, unknown>;
   drop?: string;
   dropQuantity?: number;
+  // Spacebox 0.1.6 BlockJSON sections & properties
+  airlock?: Record<string, unknown>;
+  assembler?: Record<string, unknown>;
+  charger?: Record<string, unknown>;
+  dispenser?: Record<string, unknown>;
+  fuelPort?: Record<string, unknown>;
+  gravity?: Record<string, unknown>;
+  gyroscope?: Record<string, unknown>;
+  neon?: Record<string, unknown>;
+  repairBench?: Record<string, unknown>;
+  repellent?: Record<string, unknown>;
+  seat?: Record<string, unknown>;
+  sorter?: Record<string, unknown>;
+  spotlight?: Record<string, unknown>;
+  tank?: Record<string, unknown>;
+  components?: string[];
+  consumer?: Record<string, unknown>;
+  climbable?: boolean;
+  facesPlayer?: boolean;
+  glowsWhenDropped?: boolean;
+  rotatable?: boolean;
+  senseColor?: unknown;
+  steps?: boolean;
+  upright?: boolean;
+  customParams?: Record<string, unknown>;
+  /** Original relative JSON path when imported from a GameSet/Mod folder (e.g. `Blocks/Ship/gyroscope/gyroscope.json`). */
+  sourceRelPath?: string;
+  /** Whether an imported block originally had a companion `blueprint.json` (`undefined` on newly authored Studio blocks). */
+  hasBlueprint?: boolean;
 }
 
 export interface StudioUvRegion {

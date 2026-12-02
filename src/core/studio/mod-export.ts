@@ -89,6 +89,21 @@ export function typeSectionFor(type: StudioBlockType): Record<string, unknown> {
     case 'oxygengenerator': return { OxygenGenerator: { WaterItem: 'water', TankCapacity: 50, WaterConsumeInterval: 120, WaterFillInterval: 1 } };
     case 'furnace': return { Processing: { Power: 20, RecipeType: 'furnace' } };
     case 'crusher': return { Processing: { Power: 25, RecipeType: 'crusher' } };
+    case 'gyroscope': return { Gyroscope: { Torque: 120, Power: 10 } };
+    case 'tank': return { Tank: { Capacity: 500, FuelItem: 'fuel_canister', UnitsPerItem: 50 } };
+    case 'fuelport': return { FuelPort: { FuelItem: 'fuel_canister', UnitsPerItem: 50 } };
+    case 'spotlight': return { Spotlight: { Power: 5, Range: 48, BeamLength: 32, Angle: 35, Intensity: 2 } };
+    case 'airlock': return { Airlock: { Range: 4, PullSeconds: 1.5, PowerShare: 0.5 } };
+    case 'sorter': return { Sorter: { TransferInterval: 0.25, Power: 2, FilterSlots: 4 } };
+    case 'assembler': return { Assembler: { CraftTime: 4, Power: 25, InputSlots: 4, OutputSlots: 2 } };
+    case 'repairbench': return { RepairBench: { Power: 15 } };
+    case 'charger': return { Charger: { Resource: 'power', Capacity: 200, Rate: 20 } };
+    case 'neonsign': return { Neon: { DefaultColor: 'cyan' } };
+    case 'repellent': return { Repellent: { Radius: 24, Mobs: [] } };
+    case 'gravity': return { Gravity: { Radius: 12 } };
+    case 'disassembler': return { Disassembler: { Power: 15 } };
+    case 'sign': return { Sign: { Width: 1, Height: 1 } };
+    case 'frame': return { Frame: { Width: 1, Height: 1 } };
     default: return {};
   }
 }
@@ -98,11 +113,11 @@ function isPlainObj(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * Builds the canonical Spacebox `BlockJSON` payload for a custom block project, layering:
- * 1. `typeSectionFor(meta.type)` defaults,
- * 2. `meta.rawBlockJson` (preserving Spacebox 0.1.6 & unrecognized fields),
+ * Builds the canonical Spacebox `BlockJSON` payload for a custom or imported block project, layering:
+ * 1. `typeSectionFor(meta.type)` defaults (for Studio-authored blocks or when `meta.type` changed),
+ * 2. `meta.rawBlockJson` (preserving all Spacebox 0.1.6 & unrecognized fields verbatim),
  * 3. core `StudioBlockMeta` fields,
- * 4. explicit typed section overrides (`door`, `cannon`, `storageSize`, `generator`, `explosive`, etc.).
+ * 4. explicit typed section overrides (`door`, `cannon`, `storageSize`, `generator`, `explosive`, and all 22 `0.1.6` sections/fields).
  */
 export function buildCustomBlockJsonPayload(
   meta: StudioBlockMeta,
@@ -112,53 +127,149 @@ export function buildCustomBlockJsonPayload(
     texName: string;
     texOffName: string;
     hasOff: boolean;
+    preserveImportedAssets?: boolean;
   },
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(typeSectionFor(meta.type))) {
-    out[k] = isPlainObj(v) ? { ...v } : v;
+  const spaceboxType = meta.type === 'cube' ? (meta.rawType || 'block') : meta.type;
+  const isImportedBlockJson =
+    isPlainObj(meta.rawBlockJson) && (meta.rawBlockJson.ID !== undefined || meta.rawBlockJson.Id !== undefined);
+  const origTypeLower =
+    isImportedBlockJson && typeof meta.rawBlockJson!.Type === 'string'
+      ? meta.rawBlockJson!.Type.toLowerCase()
+      : 'block';
+  const typeChangedFromImport = isImportedBlockJson && spaceboxType.toLowerCase() !== origTypeLower;
+
+  if (!isImportedBlockJson || typeChangedFromImport) {
+    for (const [k, v] of Object.entries(typeSectionFor(meta.type))) {
+      out[k] = isPlainObj(v) ? { ...v } : v;
+    }
   }
   if (isPlainObj(meta.rawBlockJson)) {
     for (const [k, v] of Object.entries(meta.rawBlockJson)) {
       if (isPlainObj(out[k]) && isPlainObj(v)) {
         out[k] = { ...(out[k] as Record<string, unknown>), ...v };
       } else {
-        out[k] = v;
+        out[k] = isPlainObj(v) ? JSON.parse(JSON.stringify(v)) : Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : v;
       }
     }
   }
 
-  const spaceboxType = meta.type === 'cube' ? (meta.rawType || 'block') : meta.type;
   out.ID = meta.blockId;
-  out.Name = meta.name;
-  out.Description = meta.description;
-  out.Category = meta.category || 'building';
-  out.Type = spaceboxType;
-  if (opts.nativeCube) {
+  if (isImportedBlockJson && meta.rawBlockJson!.Name === undefined) {
+    // Keep Name omitted unless user set a custom display name
+  } else if (
+    isImportedBlockJson &&
+    typeof meta.rawBlockJson!.Name === 'string' &&
+    meta.name === meta.rawBlockJson!.Name.slice(0, 20)
+  ) {
+    out.Name = meta.rawBlockJson!.Name;
+  } else {
+    out.Name = meta.name;
+  }
+  if (isImportedBlockJson && typeof meta.rawBlockJson!.Description === 'string') {
+    const sanitizedOrig =
+      meta.rawBlockJson!.Description.replace(/\d+/g, '').slice(0, 72) || 'Custom volumetric Spacebox block.';
+    out.Description = meta.description === sanitizedOrig ? meta.rawBlockJson!.Description : meta.description;
+  } else if (!isImportedBlockJson || meta.rawBlockJson!.Description !== undefined) {
+    out.Description = meta.description;
+  }
+
+  if (!isImportedBlockJson || meta.rawBlockJson!.Category !== undefined) {
+    out.Category = meta.category || 'building';
+  }
+  if (!isImportedBlockJson || meta.rawBlockJson!.Type !== undefined || spaceboxType !== 'block') {
+    out.Type = spaceboxType;
+  }
+
+  if (opts.preserveImportedAssets && isImportedBlockJson) {
+    if (typeof meta.rawBlockJson!.Model === 'string' && meta.rawBlockJson!.Model) {
+      out.Model = meta.rawBlockJson!.Model;
+    } else {
+      delete out.Model;
+    }
+  } else if (opts.nativeCube) {
     delete out.Model;
   } else {
     out.Model = opts.modelName;
   }
-  out.IsTransparent = meta.isTransparent;
-  out.FrontDirection = meta.frontDirection;
-  out.Mass = meta.mass;
-  out.Durability = meta.durability;
-  out.PowerToDrill = meta.powerToDrill;
+
+  if (!isImportedBlockJson) {
+    out.IsTransparent = meta.isTransparent;
+  } else if (meta.rawBlockJson!.IsTransparent !== undefined) {
+    out.IsTransparent =
+      opts.preserveImportedAssets && Boolean(meta.modelObj) && meta.isTransparent
+        ? meta.rawBlockJson!.IsTransparent
+        : meta.isTransparent;
+  }
+  if (!isImportedBlockJson || meta.rawBlockJson!.FrontDirection !== undefined) {
+    out.FrontDirection = meta.frontDirection;
+  }
+  if (!isImportedBlockJson) {
+    out.Mass = meta.mass;
+  } else if (typeof meta.rawBlockJson!.Mass === 'number') {
+    const clampedOrig = clamp(Number(meta.rawBlockJson!.Mass) || 5, 1, 255);
+    out.Mass = meta.mass === clampedOrig ? meta.rawBlockJson!.Mass : meta.mass;
+  } else if (meta.mass !== 5) {
+    out.Mass = meta.mass;
+  }
+  if (!isImportedBlockJson) {
+    out.Durability = meta.durability;
+  } else if (typeof meta.rawBlockJson!.Durability === 'number') {
+    const clampedOrig = clamp(Number(meta.rawBlockJson!.Durability) || 50, 1, 255);
+    out.Durability = meta.durability === clampedOrig ? meta.rawBlockJson!.Durability : meta.durability;
+  } else if (meta.durability !== 50) {
+    out.Durability = meta.durability;
+  }
+  if (!isImportedBlockJson) {
+    out.PowerToDrill = meta.powerToDrill;
+  } else if (typeof meta.rawBlockJson!.PowerToDrill === 'number') {
+    const clampedOrig = clamp(Number(meta.rawBlockJson!.PowerToDrill) || 0, 0, 255);
+    out.PowerToDrill = meta.powerToDrill === clampedOrig ? meta.rawBlockJson!.PowerToDrill : meta.powerToDrill;
+  } else if (meta.powerToDrill !== 2) {
+    out.PowerToDrill = meta.powerToDrill;
+  }
   if (typeof meta.efficiency === 'number' && meta.efficiency !== 1) {
     out.Efficiency = meta.efficiency;
-  } else if (meta.efficiency === 1) {
+  } else if (meta.efficiency === 1 && (!isImportedBlockJson || meta.rawBlockJson!.Efficiency !== 1)) {
     delete out.Efficiency;
   }
-  out.Textures = opts.nativeCube
-    ? opts.nativeCube.texturesJson
-    : opts.hasOff
-    ? { Active: allFaces(opts.texName), Inactive: allFaces(opts.texOffName) }
-    : { Active: allFaces(opts.texName) };
-  out.Sounds = {
-    ...(isPlainObj(out.Sounds) ? out.Sounds : {}),
-    ...(isPlainObj(meta.sounds) ? meta.sounds : {}),
-    Place: meta.sound || meta.sounds?.Place || 'placeMetal',
-  };
+
+  if (opts.preserveImportedAssets && (isPlainObj(meta.textures) || (isImportedBlockJson && isPlainObj(meta.rawBlockJson!.Textures)))) {
+    const srcTex = isPlainObj(meta.textures) ? meta.textures : (meta.rawBlockJson!.Textures as Record<string, unknown>);
+    out.Textures = JSON.parse(JSON.stringify(srcTex)) as Record<string, unknown>;
+  } else {
+    const baseTextures: Record<string, unknown> = opts.nativeCube
+      ? { ...opts.nativeCube.texturesJson }
+      : opts.hasOff
+      ? { Active: allFaces(opts.texName), Inactive: allFaces(opts.texOffName) }
+      : { Active: allFaces(opts.texName) };
+    const emptyTex =
+      isPlainObj(meta.textures) && meta.textures.Empty !== undefined
+        ? meta.textures.Empty
+        : isPlainObj(meta.rawBlockJson) &&
+          isPlainObj(meta.rawBlockJson.Textures) &&
+          meta.rawBlockJson.Textures.Empty !== undefined
+        ? meta.rawBlockJson.Textures.Empty
+        : undefined;
+    if (emptyTex !== undefined && baseTextures.Empty === undefined) {
+      baseTextures.Empty = JSON.parse(JSON.stringify(emptyTex));
+    }
+    out.Textures = baseTextures;
+  }
+
+  if (!isImportedBlockJson || isPlainObj(meta.sounds) || isPlainObj(meta.rawBlockJson!.Sounds)) {
+    out.Sounds = {
+      ...(isPlainObj(out.Sounds) ? out.Sounds : {}),
+      ...(isPlainObj(meta.sounds) ? meta.sounds : {}),
+      ...(isImportedBlockJson && !isPlainObj(meta.sounds) && !meta.rawBlockJson!.Sounds
+        ? {}
+        : { Place: meta.sound || meta.sounds?.Place || 'placeMetal' }),
+    };
+    if (isImportedBlockJson && isPlainObj(meta.rawBlockJson!.Sounds) && meta.rawBlockJson!.Sounds.Place === undefined && meta.sound === 'placeMetal') {
+      delete (out.Sounds as Record<string, unknown>).Place;
+    }
+  }
 
   const mergeSec = (key: string, sec: unknown): void => {
     if (!isPlainObj(sec)) return;
@@ -176,6 +287,35 @@ export function buildCustomBlockJsonPayload(
   mergeSec('Generator', meta.generator);
   mergeSec('StorageSize', meta.storageSize);
   mergeSec('Disassembler', meta.disassembler);
+  // Spacebox 0.1.6 block sections & scalar/array properties
+  mergeSec('Airlock', meta.airlock);
+  mergeSec('Assembler', meta.assembler);
+  mergeSec('Charger', meta.charger);
+  mergeSec('Consumer', meta.consumer);
+  mergeSec('Dispenser', meta.dispenser);
+  mergeSec('FuelPort', meta.fuelPort);
+  mergeSec('Gravity', meta.gravity);
+  mergeSec('Gyroscope', meta.gyroscope);
+  mergeSec('Neon', meta.neon);
+  mergeSec('RepairBench', meta.repairBench);
+  mergeSec('Repellent', meta.repellent);
+  mergeSec('Seat', meta.seat);
+  mergeSec('Sorter', meta.sorter);
+  mergeSec('Spotlight', meta.spotlight);
+  mergeSec('Tank', meta.tank);
+  if (Array.isArray(meta.components)) out.Components = [...meta.components];
+  if (typeof meta.climbable === 'boolean') out.Climbable = meta.climbable;
+  if (typeof meta.facesPlayer === 'boolean') out.FacesPlayer = meta.facesPlayer;
+  if (typeof meta.glowsWhenDropped === 'boolean') out.GlowsWhenDropped = meta.glowsWhenDropped;
+  if (typeof meta.rotatable === 'boolean') out.Rotatable = meta.rotatable;
+  if (meta.senseColor !== undefined) out.SenseColor = meta.senseColor;
+  if (typeof meta.steps === 'boolean') out.Steps = meta.steps;
+  if (typeof meta.upright === 'boolean') out.Upright = meta.upright;
+  if (isPlainObj(meta.customParams)) {
+    for (const [ck, cv] of Object.entries(meta.customParams)) {
+      out[ck] = cv;
+    }
+  }
   if (typeof meta.drop === 'string' && meta.drop) out.Drop = meta.drop;
   if (typeof meta.dropQuantity === 'number') out.DropQuantity = meta.dropQuantity;
   if (meta.lightColor !== undefined) out.LightColor = meta.lightColor;
