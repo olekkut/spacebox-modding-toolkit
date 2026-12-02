@@ -1,10 +1,11 @@
-import type { ProjectileJSON } from '../../core/projectiles';
-import type { RGBColor } from '../../core/items';
+import type { ProjectileEmpJSON, ProjectileJSON } from '../../core/projectiles';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
+import { ItemPickerModal } from '../components/item-picker-modal';
 import { ProjectilePreview } from '../preview/projectile-preview';
+import { iconSvg } from '../components/icons';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
@@ -39,8 +40,8 @@ export class ProjectilesPanel {
         if (kind === 'workspace') {
           this.ensureInitialData();
         }
-        if (kind === 'projectile' || kind === 'workspace') {
-          if (detail?.entityId) {
+        if (kind === 'projectile' || kind === 'workspace' || kind === 'meta') {
+          if (detail?.entityId && kind === 'projectile') {
             this.selectedId = detail.entityId;
           }
           this.render();
@@ -97,6 +98,8 @@ export class ProjectilesPanel {
   }
 
   render(): void {
+    this.store.seedMissingEntityBaselines();
+
     const projKeys = Array.from(this.store.entities.projectiles.keys());
     if (!this.selectedId || !this.store.entities.projectiles.has(this.selectedId)) {
       this.selectedId = projKeys[0] ?? null;
@@ -185,12 +188,13 @@ export class ProjectilesPanel {
         const p = projMap.get(k)!;
         const c = p.Color ?? { r: 0, g: 0, b: 255 };
         const dotColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
+        const badge = p.Emp ? ' [EMP]' : p.Look ? ` [${p.Look}]` : '';
         return `
           <div class="pr-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(k)}" style="height:auto;padding:5px 8px;">
             <span style="width:8px;height:8px;border:1px solid var(--line2);background:${dotColor};flex:none;"></span>
             <div style="flex:1;overflow:hidden;">
               <div class="label" style="font-weight:600;font-size:11px;">${escapeHtml(k)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${p.Speed}, Dmg: ${p.Damage}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${p.Speed}, Dmg: ${p.Damage}${escapeHtml(badge)}</div>
             </div>
           </div>
         `;
@@ -206,37 +210,59 @@ export class ProjectilesPanel {
 
     const c = p.Color ?? { r: 0, g: 0, b: 255 };
     const hex = `#${[c.r, c.g, c.b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')}`;
+    const breaksOnly = Array.isArray(p.BreaksOnly) ? p.BreaksOnly : [];
+    const breaksChips = breaksOnly.length
+      ? breaksOnly
+          .map(
+            (bId, idx) => `
+            <span class="mono" style="display:inline-flex;align-items:center;gap:4px;background:var(--panel2);border:1px solid var(--line2);padding:1px 6px;border-radius:2px;font-size:10.5px;">
+              ${escapeHtml(bId)}
+              <button type="button" class="pr-del-breaks-btn" data-idx="${idx}" style="background:none;border:0;color:var(--dim);cursor:pointer;padding:0 2px;min-height:14px;">&times;</button>
+            </span>`,
+          )
+          .join('')
+      : '<span style="color:var(--dim);font-size:11px;">All breakable blocks</span>';
+
+    const emp = p.Emp;
 
     return `
       <!-- Identification -->
       <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Projectile Identification</span></div>
       <div class="dcc-sec-body dcc-prop-grid">
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="ID">
           <div class="dcc-prop-label">Projectile ID</div>
           <div class="dcc-prop-val"><input type="text" id="pr-id-in" class="dcc-input mono" value="${escapeHtml(this.selectedId!)}" /></div>
         </div>
       </div>
 
       <!-- Ballistics & Dimensions -->
-      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ballistics &amp; Visual Beam Dimensions</span></div>
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ballistics &amp; Visual Dimensions</span></div>
       <div class="dcc-sec-body dcc-prop-grid">
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Speed">
           <div class="dcc-prop-label">Speed (&gt; 0)</div>
           <div class="dcc-prop-val"><input type="number" id="pr-speed-in" class="dcc-input" step="0.5" min="0.1" value="${p.Speed}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="MaxTravelDistance">
           <div class="dcc-prop-label">MaxTravelDistance</div>
           <div class="dcc-prop-val"><input type="number" id="pr-maxdist-in" class="dcc-input" min="1" value="${p.MaxTravelDistance}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Length">
           <div class="dcc-prop-label">Length (&gt;= 0.05)</div>
           <div class="dcc-prop-val"><input type="number" id="pr-length-in" class="dcc-input" step="0.1" min="0.05" value="${p.Length ?? 1.0}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Thickness">
           <div class="dcc-prop-label">Thickness (&gt;= 0.01)</div>
           <div class="dcc-prop-val"><input type="number" id="pr-thickness-in" class="dcc-input" step="0.05" min="0.01" value="${p.Thickness ?? 0.2}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Look">
+          <div class="dcc-prop-label">Look (0.1.6)</div>
+          <div class="dcc-prop-val"><input type="text" id="pr-look-in" class="dcc-input mono" value="${escapeHtml(p.Look ?? '')}" placeholder="e.g. swarm_needle" /></div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="LookScale">
+          <div class="dcc-prop-label">LookScale (0.1.6)</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-lookscale-in" class="dcc-input" step="0.05" min="0.05" max="10" value="${p.LookScale ?? 1.0}" /></div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="Color">
           <div class="dcc-prop-label">Color (RGB)</div>
           <div class="dcc-prop-val">
             <input type="color" id="pr-color-picker" value="${hex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
@@ -252,23 +278,27 @@ export class ProjectilesPanel {
       <!-- Damage & Penetration -->
       <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Damage &amp; Block Penetration</span></div>
       <div class="dcc-sec-body dcc-prop-grid">
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Damage">
           <div class="dcc-prop-label">Entity Damage</div>
           <div class="dcc-prop-val"><input type="number" id="pr-damage-in" class="dcc-input" min="0" max="255" value="${p.Damage}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="DamageBlocks">
           <div class="dcc-prop-label">DamageBlocks</div>
           <div class="dcc-prop-val"><input type="number" id="pr-dmgb-in" class="dcc-input" min="0" max="255" value="${p.DamageBlocks ?? 0}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="Penetration">
           <div class="dcc-prop-label">Penetration</div>
           <div class="dcc-prop-val"><input type="number" id="pr-penetration-in" class="dcc-input" min="0" max="255" value="${p.Penetration ?? 255}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="MaximumBlocksCanDestroy">
           <div class="dcc-prop-label">Max Blocks Destroy</div>
           <div class="dcc-prop-val"><input type="number" id="pr-maxblocks-in" class="dcc-input" min="1" max="64" value="${p.MaximumBlocksCanDestroy ?? 1}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="AfterDestroyBlockDeviation">
+          <div class="dcc-prop-label">AfterDestroyBlockDeviation</div>
+          <div class="dcc-prop-val"><input type="number" id="pr-deviation-in" class="dcc-input" min="0" step="0.5" value="${p.AfterDestroyBlockDeviation ?? 0}" /></div>
+        </div>
+        <div class="dcc-prop-row" data-help-field="DropBlock">
           <div class="dcc-prop-label">DropBlock</div>
           <div class="dcc-prop-val">
             <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text);cursor:pointer;">
@@ -276,20 +306,31 @@ export class ProjectilesPanel {
             </label>
           </div>
         </div>
+        <div class="dcc-prop-row" data-help-field="BreaksOnly" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
+          <div class="dcc-prop-label">BreaksOnly (0.1.6)</div>
+          <div class="dcc-prop-val" style="flex-direction:column;align-items:flex-start;gap:4px;">
+            <div style="display:flex;flex-wrap:wrap;gap:4px;">${breaksChips}</div>
+            <div style="display:flex;gap:4px;width:100%;">
+              <input type="text" id="pr-breaks-add-in" class="dcc-input mono" placeholder="block id (e.g. window)" style="flex:1;" />
+              <button type="button" id="pr-add-breaks-btn" class="dcc-icon-btn">${iconSvg('plus', 11)} Add</button>
+              <button type="button" id="pr-pick-breaks-btn" class="dcc-icon-btn" title="Pick Block">...</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Ricochet & Explosions -->
-      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ricochet &amp; Explosion Mechanics</span></div>
+      <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Ricochet &amp; Impact Mechanics</span></div>
       <div class="dcc-sec-body dcc-prop-grid">
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="RicochetAngle">
           <div class="dcc-prop-label">RicochetAngle (deg)</div>
           <div class="dcc-prop-val"><input type="number" id="pr-ric-angle-in" class="dcc-input" min="0" max="90" value="${p.RicochetAngle ?? 0}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="PossibleRicochets">
           <div class="dcc-prop-label">PossibleRicochets</div>
           <div class="dcc-prop-val"><input type="number" id="pr-ric-count-in" class="dcc-input" min="0" max="5" value="${p.PossibleRicochets ?? 0}" /></div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="ImpactSphere">
           <div class="dcc-prop-label">ImpactSphere</div>
           <div class="dcc-prop-val">
             <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text);cursor:pointer;">
@@ -297,11 +338,53 @@ export class ProjectilesPanel {
             </label>
           </div>
         </div>
-        <div class="dcc-prop-row">
+        <div class="dcc-prop-row" data-help-field="ImpactExplosionRadius">
           <div class="dcc-prop-label">ImpactRadius (blk)</div>
           <div class="dcc-prop-val"><input type="number" id="pr-impact-radius-in" class="dcc-input" step="0.5" min="0" value="${p.ImpactExplosionRadius ?? 0}" /></div>
         </div>
+        <div class="dcc-prop-row" data-help-field="ImpactSound">
+          <div class="dcc-prop-label">ImpactSound (0.1.6)</div>
+          <div class="dcc-prop-val">
+            <input type="text" id="pr-impact-sound-in" class="dcc-input mono" value="${escapeHtml(p.ImpactSound ?? '')}" placeholder="empImpact" style="flex:1;" />
+            <button type="button" id="pr-impact-sound-pick" style="padding:1px 6px;">Sound...</button>
+          </div>
+        </div>
       </div>
+
+      <!-- EMP Payload (0.1.6) -->
+      <div class="dcc-sec-hdr">
+        <span class="chev">▾</span>
+        <span>EMP Payload (0.1.6)</span>
+        <label style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:10.5px;text-transform:none;font-weight:400;cursor:pointer;">
+          <input type="checkbox" id="pr-emp-chk" ${emp ? 'checked' : ''} /> Enabled
+        </label>
+      </div>
+      ${
+        emp
+          ? `<div class="dcc-sec-body dcc-prop-grid" data-help-section="Emp">
+              <div class="dcc-prop-row" data-help-field="StunSeconds">
+                <div class="dcc-prop-label">StunSeconds</div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-stun-in" class="dcc-input" step="0.5" min="0" value="${emp.StunSeconds ?? 4}" /></div>
+              </div>
+              <div class="dcc-prop-row" data-help-field="NetworkMinSeconds">
+                <div class="dcc-prop-label">NetworkMinSeconds</div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmin-in" class="dcc-input" step="0.5" min="0" value="${emp.NetworkMinSeconds ?? 4}" /></div>
+              </div>
+              <div class="dcc-prop-row" data-help-field="NetworkMaxSeconds">
+                <div class="dcc-prop-label">NetworkMaxSeconds</div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmax-in" class="dcc-input" step="0.5" min="0" value="${emp.NetworkMaxSeconds ?? 7}" /></div>
+              </div>
+              <div class="dcc-prop-row" data-help-field="PlayerPowerDrain">
+                <div class="dcc-prop-label">PlayerPowerDrain</div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-drain-in" class="dcc-input" step="1" min="0" value="${emp.PlayerPowerDrain ?? 35}" /></div>
+              </div>
+              <div class="dcc-prop-row" data-help-field="PlayerJamSeconds">
+                <div class="dcc-prop-label">PlayerJamSeconds</div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-jam-in" class="dcc-input" step="0.5" min="0" value="${emp.PlayerJamSeconds ?? 4}" /></div>
+              </div>
+            </div>`
+          : `<div class="dcc-sec-body" style="padding:5px 8px;font-size:10.5px;color:var(--dim);">EMP disabled. Enable to configure electronic stun, power grid outage, and suit jam durations.</div>`
+      }
 
       <!-- Dynamic Custom Parameters -->
       <div id="pr-dyn-mount"></div>
@@ -311,8 +394,10 @@ export class ProjectilesPanel {
   private mountPreview(): void {
     const mountEl = this.container.querySelector('#pr-preview-mount') as HTMLElement | null;
     if (!mountEl) return;
-    // One persistent preview: re-rendering the inspector must not create another WebGL context.
-    if (this.preview?.isDisposed) { this.preview = null; this.previewId = null; } // released while hidden
+    if (this.preview?.isDisposed) {
+      this.preview = null;
+      this.previewId = null;
+    }
     if (this.preview) this.preview.attachTo(mountEl);
     else this.preview = new ProjectilePreview(mountEl);
     this.updatePreviewProjectile();
@@ -336,9 +421,11 @@ export class ProjectilesPanel {
     if (!p) return;
 
     const baseKeys = [
-      'Speed', 'MaxTravelDistance', 'Length', 'Thickness', 'Color',
-      'Damage', 'DamageBlocks', 'Penetration', 'MaximumBlocksCanDestroy', 'DropBlock',
-      'RicochetAngle', 'PossibleRicochets', 'ImpactSphere', 'ImpactExplosionRadius'
+      'Speed', 'MaxTravelDistance', 'Length', 'Thickness', 'Look', 'LookScale', 'Color',
+      'Damage', 'DamageBlocks', 'Penetration', 'MaximumBlocksCanDestroy', 'AfterDestroyBlockDeviation',
+      'DropBlock', 'BreaksOnly',
+      'RicochetAngle', 'PossibleRicochets', 'ImpactSphere', 'ImpactExplosionRadius', 'ImpactSound',
+      'Emp',
     ];
 
     this.dynamicParams = new DynamicParamsEditor({
@@ -355,7 +442,6 @@ export class ProjectilesPanel {
   }
 
   private bindEvents(): void {
-    // Search
     const searchIn = this.container.querySelector('#pr-search-in') as HTMLInputElement | null;
     searchIn?.addEventListener('input', () => {
       this.filterText = searchIn.value.trim();
@@ -369,7 +455,7 @@ export class ProjectilesPanel {
     // New Projectile
     const newBtn = this.container.querySelector('#pr-new-btn') as HTMLElement | null;
     newBtn?.addEventListener('click', () => {
-      let baseId = 'new_projectile';
+      const baseId = 'new_projectile';
       let id = baseId;
       let counter = 2;
       while (this.store.entities.projectiles.has(id)) {
@@ -465,7 +551,6 @@ export class ProjectilesPanel {
       modal.open();
     });
 
-    // Viewport Controls
     const modeSel = this.container.querySelector('#pr-mode-sel') as HTMLSelectElement | null;
     modeSel?.addEventListener('change', () => {
       this.preview?.setMode(modeSel.value as 'flight' | 'static');
@@ -486,7 +571,6 @@ export class ProjectilesPanel {
       this.preview?.resetCamera();
     });
 
-    // Form inputs
     this.bindFormInputs();
   }
 
@@ -515,10 +599,20 @@ export class ProjectilesPanel {
           return;
         }
         const oldId = this.selectedId!;
+        const beforeSnap = JSON.parse(JSON.stringify(p)) as ProjectileJSON;
         this.store.entities.projectiles.delete(oldId);
         this.store.entities.projectiles.set(newId, p);
         this.selectedId = newId;
-        this.saveProjectileChanges(`Rename projectile ${oldId} to ${newId}`);
+        this.store.pushEntityChange({
+          kind: 'projectile',
+          entityId: newId,
+          previousEntityId: oldId,
+          filePath: `Projectiles/${newId}.json`,
+          previousFilePath: `Projectiles/${oldId}.json`,
+          description: `Rename projectile ${oldId} to ${newId}`,
+          before: beforeSnap,
+          after: JSON.parse(JSON.stringify(p)) as ProjectileJSON,
+        });
         this.render();
       }
     });
@@ -536,6 +630,19 @@ export class ProjectilesPanel {
     bindNum('#pr-maxdist-in', (v) => { p.MaxTravelDistance = Math.max(1, Math.round(v)); });
     bindNum('#pr-length-in', (v) => { p.Length = Math.max(0.05, v); });
     bindNum('#pr-thickness-in', (v) => { p.Thickness = Math.max(0.01, v); });
+
+    const lookIn = this.container.querySelector('#pr-look-in') as HTMLInputElement | null;
+    lookIn?.addEventListener('change', () => {
+      const v = lookIn.value.trim();
+      if (v) p.Look = v;
+      else delete p.Look;
+      this.saveProjectileChanges('Update Look');
+      this.updatePreviewProjectile();
+    });
+    bindNum('#pr-lookscale-in', (v) => {
+      if (Number.isFinite(v) && v > 0) p.LookScale = Math.min(10, Math.max(0.05, v));
+      else delete p.LookScale;
+    });
 
     const menus: Array<[string, string, boolean]> = [
       ['#pr-speed-in', 'Speed', false], ['#pr-maxdist-in', 'MaxTravelDistance', false], ['#pr-length-in', 'Length', true],
@@ -589,11 +696,46 @@ export class ProjectilesPanel {
     bindNum('#pr-dmgb-in', (v) => { p.DamageBlocks = Math.min(255, Math.max(0, Math.round(v))); });
     bindNum('#pr-penetration-in', (v) => { p.Penetration = Math.min(255, Math.max(0, Math.round(v))); });
     bindNum('#pr-maxblocks-in', (v) => { p.MaximumBlocksCanDestroy = Math.min(64, Math.max(1, Math.round(v))); });
+    bindNum('#pr-deviation-in', (v) => {
+      if (v > 0) p.AfterDestroyBlockDeviation = v;
+      else delete p.AfterDestroyBlockDeviation;
+    });
 
     const dropChk = this.container.querySelector('#pr-dropblock-chk') as HTMLInputElement | null;
     dropChk?.addEventListener('change', () => {
       p.DropBlock = dropChk.checked;
       this.saveProjectileChanges('Toggle DropBlock');
+    });
+
+    // BreaksOnly (0.1.6)
+    const breaksAddIn = this.container.querySelector('#pr-breaks-add-in') as HTMLInputElement | null;
+    const appendBreakBlock = (blockId: string) => {
+      const trimmed = blockId.trim();
+      if (!trimmed) return;
+      p.BreaksOnly = p.BreaksOnly ?? [];
+      if (!p.BreaksOnly.includes(trimmed)) {
+        p.BreaksOnly.push(trimmed);
+        this.saveProjectileChanges(`Add BreaksOnly ${trimmed}`);
+        this.render();
+      }
+    };
+    this.container.querySelector('#pr-add-breaks-btn')?.addEventListener('click', () => {
+      if (breaksAddIn) appendBreakBlock(breaksAddIn.value);
+    });
+    this.container.querySelector('#pr-pick-breaks-btn')?.addEventListener('click', async () => {
+      const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'block' });
+      if (picked) appendBreakBlock(picked);
+    });
+    this.container.querySelectorAll<HTMLElement>('.pr-del-breaks-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        if (p.BreaksOnly && idx >= 0 && idx < p.BreaksOnly.length) {
+          p.BreaksOnly.splice(idx, 1);
+          if (p.BreaksOnly.length === 0) delete p.BreaksOnly;
+          this.saveProjectileChanges('Remove BreaksOnly entry');
+          this.render();
+        }
+      });
     });
 
     bindNum('#pr-ric-angle-in', (v) => { p.RicochetAngle = Math.min(90, Math.max(0, v)); });
@@ -610,6 +752,49 @@ export class ProjectilesPanel {
       p.ImpactExplosionRadius = Math.max(0, v);
       this.updatePreviewProjectile();
     });
+
+    const impactSoundIn = this.container.querySelector('#pr-impact-sound-in') as HTMLInputElement | null;
+    impactSoundIn?.addEventListener('change', () => {
+      const v = impactSoundIn.value.trim();
+      if (v) p.ImpactSound = v;
+      else delete p.ImpactSound;
+      this.saveProjectileChanges('Update ImpactSound');
+    });
+    this.container.querySelector('#pr-impact-sound-pick')?.addEventListener('click', async () => {
+      const picked = await ItemPickerModal.pick({ store: this.store, targetKind: 'sound' });
+      if (picked) {
+        p.ImpactSound = picked;
+        if (impactSoundIn) impactSoundIn.value = picked;
+        this.saveProjectileChanges('Pick ImpactSound');
+      }
+    });
+
+    // EMP Payload (0.1.6)
+    const ensureEmp = (): ProjectileEmpJSON => {
+      if (!p.Emp) {
+        p.Emp = {
+          StunSeconds: 4,
+          NetworkMinSeconds: 4,
+          NetworkMaxSeconds: 7,
+          PlayerPowerDrain: 35,
+          PlayerJamSeconds: 4,
+        };
+      }
+      return p.Emp;
+    };
+    const empChk = this.container.querySelector('#pr-emp-chk') as HTMLInputElement | null;
+    empChk?.addEventListener('change', () => {
+      if (empChk.checked) ensureEmp();
+      else delete p.Emp;
+      this.saveProjectileChanges(empChk.checked ? 'Enable EMP payload' : 'Disable EMP payload');
+      this.updatePreviewProjectile();
+      this.render();
+    });
+    bindNum('#pr-emp-stun-in', (v) => { ensureEmp().StunSeconds = Math.max(0, v); });
+    bindNum('#pr-emp-netmin-in', (v) => { ensureEmp().NetworkMinSeconds = Math.max(0, v); });
+    bindNum('#pr-emp-netmax-in', (v) => { ensureEmp().NetworkMaxSeconds = Math.max(0, v); });
+    bindNum('#pr-emp-drain-in', (v) => { ensureEmp().PlayerPowerDrain = Math.max(0, v); });
+    bindNum('#pr-emp-jam-in', (v) => { ensureEmp().PlayerJamSeconds = Math.max(0, v); });
   }
 
   private saveProjectileChanges(description: string): void {
@@ -627,5 +812,4 @@ export class ProjectilesPanel {
       after: JSON.parse(JSON.stringify(p)),
     });
   }
-
 }

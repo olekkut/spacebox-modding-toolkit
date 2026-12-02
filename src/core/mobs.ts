@@ -1,7 +1,141 @@
-// Pure TypeScript models and schemas for Mobs in Spacebox.
+// Pure TypeScript models and schemas for Mobs in Spacebox (0.1.5.1 + 0.1.6).
 // Strictly compliant with R3: 0 DOM and 0 Three.js dependencies.
 
 import type { RGBColor } from './items';
+
+export const SPACEBOX_MOB_BEHAVIOURS = ['parasite', 'guard', 'egg', 'homing'] as const;
+
+export type MobBehaviour = (typeof SPACEBOX_MOB_BEHAVIOURS)[number] | (string & {});
+
+export interface MobVectorJSON {
+  X?: number;
+  Y?: number;
+  Z?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  [key: string]: unknown;
+}
+
+export interface MobPartJSON {
+  Model: string;
+  Pivot?: MobVectorJSON;
+  Rotation?: MobVectorJSON;
+  Trigger?: string;
+  OpenRotation?: MobVectorJSON;
+  ClosedRotation?: MobVectorJSON;
+  FoldedOffset?: MobVectorJSON;
+  FoldedRotation?: MobVectorJSON;
+  Sway?: number;
+  [key: string]: unknown;
+}
+
+export interface MobVariantJSON {
+  Model?: string;
+  Texture?: string;
+  Weight?: number;
+  Parts?: MobPartJSON[];
+  [key: string]: unknown;
+}
+
+export interface MobGunJSON {
+  Projectile?: string;
+  BurstCount?: number;
+  ShotInterval?: number;
+  BurstCooldown?: number;
+  Cooldown?: number;
+  HeatPerShot?: number;
+  CoolRate?: number;
+  OverheatTime?: number;
+  Spread?: number;
+  Lead?: number;
+  Range?: number;
+  AimCone?: number;
+  MuzzleOffset?: number | MobVectorJSON;
+  [key: string]: unknown;
+}
+
+export interface MobCombatJSON {
+  MinRange?: number;
+  PreferredRange?: number;
+  MaxRange?: number;
+  StrafeSpeed?: number;
+  RepositionInterval?: number;
+  ThreatRadius?: number;
+  DodgeChance?: number;
+  DodgeCooldown?: number;
+  DodgeSpeed?: number;
+  DodgeTime?: number;
+  SearchTime?: number;
+  StunDrift?: number;
+  StunDamping?: number;
+  WakeTime?: number;
+  OpensDoors?: boolean;
+  AlertAlliesRange?: number;
+  HearShotsRange?: number;
+  HearBlocksRange?: number;
+  RushHealth?: number;
+  RushRange?: number;
+  RetreatDamage?: number;
+  RetreatTime?: number;
+  InterceptRange?: number;
+  NeedleInterceptRange?: number;
+  NeedleReactionTime?: number;
+  NeedleInterceptChance?: number;
+  NeedleSpread?: number;
+  [key: string]: unknown;
+}
+
+export interface MobBeamJSON {
+  Range?: number;
+  Angle?: number;
+  Intensity?: number;
+  Offset?: number;
+  DarkLevel?: number;
+  Color?: RGBColor;
+  [key: string]: unknown;
+}
+
+export interface MobGlowJSON {
+  EyeModel?: string;
+  ThrusterModel?: string;
+  Color?: RGBColor;
+  DormantColor?: RGBColor;
+  SearchColor?: RGBColor;
+  AlertColor?: RGBColor;
+  ThrusterColor?: RGBColor;
+  Intensity?: number;
+  Range?: number;
+  [key: string]: unknown;
+}
+
+export interface MobLauncherJSON {
+  Mob?: string;
+  Count?: number;
+  FirstDelay?: number;
+  Interval?: number;
+  BurstDelay?: number;
+  Offset?: number;
+  BurstRange?: number;
+  BurstRadius?: number;
+  BurstDamage?: number;
+  BurstKnockback?: number;
+  UnfiredDrop?: string;
+  [key: string]: unknown;
+}
+
+export interface MobHomingJSON {
+  LaunchSpeed?: number;
+  Acceleration?: number;
+  TurnRate?: number;
+  TurnAcceleration?: number;
+  HitDistance?: number;
+  LifeTime?: number;
+  ArmTime?: number;
+  Knockback?: number;
+  Spread?: number;
+  [key: string]: unknown;
+}
 
 export interface MobSoundsJSON {
   Idle?: string;
@@ -10,6 +144,10 @@ export interface MobSoundsJSON {
   Hurt?: string;
   Death?: string;
   Eat?: string;
+  Shoot?: string;
+  Stunned?: string;
+  Wake?: string;
+  Recover?: string;
   IdleIntervalMin?: number; // default 6
   IdleIntervalMax?: number; // default 16
   Volume?: number;          // default 1.0
@@ -32,20 +170,29 @@ export interface MobSpawnJSON {
   MaxTotal?: number;    // default 16
   MaxLightLevel?: number; // 0-15, default 0
   RequiresNaturalBlocks?: boolean; // default true
+  RequiresCave?: boolean;
+  CaveRadius?: number;
   Interval?: number;    // default 5
   Chance?: number;      // 0-100, default 30
   MinPlayerDistance?: number; // default 16
   MaxPlayerDistance?: number; // default 48
   DespawnDistance?: number;   // default 128
+  Structures?: string[];
+  StructureRange?: number;
+  MinPerStructure?: number;
+  MaxPerStructure?: number;
+  Patrols?: number | boolean;
+  PatrolSpeed?: number;
   [key: string]: unknown;
 }
 
 export interface MobJSON {
   Id: string;
   Name?: string;
-  Behaviour: 'parasite' | string;
+  Behaviour: MobBehaviour;
   Model: string;
   Texture: string;
+  Animation?: string;
   Scale?: number;  // default 1.0
   Radius?: number; // 0.1-0.49, default 0.4
   Health: number;  // default 20
@@ -63,6 +210,7 @@ export interface MobJSON {
   ForgetTime?: number; // default 4
   FleeChance?: number; // 0-100, default 0
   DarkSightRange?: number; // default 0
+  SneakNoticeRange?: number;
   WatchChance?: number;// 0-100, default 0
   ReturnDistance?: number; // default 0
   EatTime?: number;    // default 3
@@ -72,9 +220,27 @@ export interface MobJSON {
   MealNearDistance?: number; // default 24
   MealFarDistance?: number;  // default 96
   EdibleBlocks?: string[];
+  BaitBlocks?: string[];
+  BaitRadius?: number;
+  HostileMobs?: string[];
+  Electronic?: boolean;
+  IgnoresGravity?: boolean;
+  Anchored?: boolean;
+  Solid?: boolean;
   Loot?: string; // loot table name in Generation/Loot without .json
+  Parts?: MobPartJSON[];
+  Variants?: MobVariantJSON[];
+  Combat?: MobCombatJSON;
+  Gun?: MobGunJSON;
+  Beam?: MobBeamJSON;
+  Glow?: MobGlowJSON;
+  Launcher?: MobLauncherJSON;
+  Homing?: MobHomingJSON;
   Sounds?: MobSoundsJSON;
   DeathParticles?: MobDeathParticlesJSON;
+  StunParticles?: MobDeathParticlesJSON;
+  AlertParticles?: MobDeathParticlesJSON;
+  LaunchParticles?: MobDeathParticlesJSON;
   Spawn?: MobSpawnJSON;
   [key: string]: unknown;
 }

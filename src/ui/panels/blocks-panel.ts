@@ -5,7 +5,14 @@ import { BlockPreview } from '../preview/block-preview';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
-import { createPresetProject, detectCubeMapping, isUnitCubicBox, type StudioProject } from '../../core/model-studio';
+import {
+  STUDIO_BLOCK_TYPES,
+  createPresetProject,
+  detectCubeMapping,
+  isUnitCubicBox,
+  type StudioBlockType,
+  type StudioProject,
+} from '../../core/model-studio';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { iconSvg } from '../components/icons';
 import { refChipHtml } from '../components/ref-chip';
@@ -30,16 +37,28 @@ import {
   syncRegistryWithStore,
 } from '../plugins';
 import { blockCellSize } from '../../core/block-shapes';
-import { renderBlockCoreExtrasHtml, renderBlockExtraSectionsHtml, bindBlockExtras } from './blocks-extra-sections';
+import {
+  bindBlockExtras,
+  effectiveBlockType,
+  renderBlock016OptionsHtml,
+  renderBlockCoreExtrasHtml,
+  renderBlockExtraSectionsHtml,
+  type StudioBlockMeta016Compat,
+  type StudioBlockSecPropKey,
+} from './blocks-extra-sections';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from '../components/splitter';
-import { getVersionProfile, isFieldAvailableInVersion } from '../../schema/versions';
+import { getVersionProfile } from '../../schema/versions';
 import { validateBlockForVersion } from '../../schema/validator';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { sanitizeExternalHttpUrl, wikiPageUrl } from '../../core/wiki-export';
 import { getActiveWikiPreset, loadWikiAddonPrefs } from '../../core/wiki-prefs';
 
+function isPlainRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
 export function toBlockJSON(project: StudioProject): BlockJSON {
-  const meta = (project.meta || {}) as StudioProject['meta'] & {
+  const meta = (project.meta || {}) as StudioBlockMeta016Compat & {
     textures?: BlockJSON['Textures'];
     cannon?: BlockJSON['Cannon'];
     explosive?: BlockJSON['Explosive'];
@@ -47,9 +66,14 @@ export function toBlockJSON(project: StudioProject): BlockJSON {
     storageSize?: BlockJSON['StorageSize'];
     customParams?: Record<string, unknown>;
   };
+  const rawBase: Record<string, unknown> = isPlainRecord(meta.rawBlockJson)
+    ? (JSON.parse(JSON.stringify(meta.rawBlockJson)) as Record<string, unknown>)
+    : {};
   const json: BlockJSON = {
+    ...rawBase,
     ID: meta.blockId || 'custom_block',
     Name: meta.name || meta.blockId || 'Custom Block',
+    ...(meta.description ? { Description: meta.description } : {}),
     Category: meta.category || 'Hull',
     Type: meta.rawType || meta.type || 'block',
     Mass: meta.mass ?? 1,
@@ -62,6 +86,39 @@ export function toBlockJSON(project: StudioProject): BlockJSON {
       Active: { All: meta.blockId || 'custom_block' },
       Inactive: { All: `${meta.blockId || 'custom_block'}_off` },
     },
+    ...(typeof meta.isTransparent === 'boolean' ? { IsTransparent: meta.isTransparent } : {}),
+    ...(meta.frontDirection ? { FrontDirection: { ...meta.frontDirection } } : {}),
+    ...(typeof meta.textureFit === 'boolean' ? { TextureFit: meta.textureFit } : {}),
+    ...(typeof meta.cellPixels === 'number' ? { CellPixels: meta.cellPixels } : {}),
+    ...(meta.lightColor !== undefined ? { LightColor: meta.lightColor as BlockJSON['LightColor'] } : {}),
+    ...(Array.isArray(meta.components) ? { Components: [...meta.components] } : {}),
+    ...(typeof meta.rotatable === 'boolean' ? { Rotatable: meta.rotatable } : {}),
+    ...(typeof meta.upright === 'boolean' ? { Upright: meta.upright } : {}),
+    ...(typeof meta.facesPlayer === 'boolean' ? { FacesPlayer: meta.facesPlayer } : {}),
+    ...(typeof meta.steps === 'boolean' ? { Steps: meta.steps } : {}),
+    ...(typeof meta.climbable === 'boolean' ? { Climbable: meta.climbable } : {}),
+    ...(typeof meta.glowsWhenDropped === 'boolean' ? { GlowsWhenDropped: meta.glowsWhenDropped } : {}),
+    ...(isPlainRecord(meta.senseColor) ? { SenseColor: meta.senseColor as unknown as BlockJSON['SenseColor'] } : {}),
+    ...(meta.sounds ? { Sounds: { ...meta.sounds } } : {}),
+    ...(meta.frame ? { Frame: { ...meta.frame } } : {}),
+    ...(meta.sign ? { Sign: { ...meta.sign } } : {}),
+    ...(meta.door ? { Door: { ...meta.door } } : {}),
+    ...(meta.airlock ? { Airlock: { ...meta.airlock } } : {}),
+    ...(meta.assembler ? { Assembler: { ...meta.assembler } } : {}),
+    ...(meta.charger ? { Charger: { ...meta.charger } } : {}),
+    ...(meta.consumer ? { Consumer: { ...meta.consumer } } : {}),
+    ...(meta.dispenser ? { Dispenser: { ...meta.dispenser } } : {}),
+    ...(meta.fuelPort ? { FuelPort: { ...meta.fuelPort } } : {}),
+    ...(meta.gravity ? { Gravity: JSON.parse(JSON.stringify(meta.gravity)) as BlockJSON['Gravity'] } : {}),
+    ...(meta.gyroscope ? { Gyroscope: { ...meta.gyroscope } } : {}),
+    ...(meta.neon ? { Neon: { ...meta.neon } } : {}),
+    ...(meta.repairBench ? { RepairBench: { ...meta.repairBench } } : {}),
+    ...(meta.repellent ? { Repellent: { ...meta.repellent } } : {}),
+    ...(meta.seat ? { Seat: { ...meta.seat } } : {}),
+    ...(meta.sorter ? { Sorter: { ...meta.sorter } } : {}),
+    ...(meta.spotlight ? { Spotlight: { ...meta.spotlight } } : {}),
+    ...(meta.tank ? { Tank: { ...meta.tank } } : {}),
+    ...(meta.disassembler ? { Disassembler: { ...meta.disassembler } } : {}),
     ...(meta.cannon ? { Cannon: meta.cannon } : {}),
     ...(meta.explosive ? { Explosive: meta.explosive } : {}),
     ...(meta.generator ? { Generator: meta.generator } : {}),
@@ -115,6 +172,32 @@ export class BlocksPanel {
   private destroyed = false;
   private mounted = false;
   private isRendering = false;
+  private lastMetaUndoKey = '';
+  private lastMetaUndoAt = 0;
+
+  /** Records a deep-meta WorkspaceSnapshot onto `store.wsUndo` before inspector edits so `store.undo()`/`redo()` works cleanly. */
+  private recordMetaUndo(key: string, discrete = false): void {
+    const now = Date.now();
+    if (!discrete && key === this.lastMetaUndoKey && now - this.lastMetaUndoAt < 350) {
+      this.lastMetaUndoAt = now;
+      return;
+    }
+    this.lastMetaUndoKey = key;
+    this.lastMetaUndoAt = now;
+    const active = this.selectedIndex;
+    const snap = {
+      projects: this.store.workspace.projects.map((p, i) =>
+        i === active
+          ? { ...cloneStudioProject(p), meta: JSON.parse(JSON.stringify(p.meta)) as StudioProject['meta'] }
+          : { ...p, meta: { ...p.meta } },
+      ),
+      activeBlockIndex: active,
+      selectedPartId: this.store.selectedPartId,
+    };
+    this.store.wsUndo.push(snap);
+    if (this.store.wsUndo.length > 20) this.store.wsUndo.shift();
+    this.store.wsRedo = [];
+  }
 
   private computePluginSig(): string {
     const rawExtends = this.store.workspace.config?.Extends;
@@ -330,7 +413,7 @@ export class BlocksPanel {
       this.selectedIndex,
       project.meta.blockId || '',
       project.meta.name || '',
-      project.meta.type || '',
+      effectiveBlockType(project.meta),
       this.store.targetVersion,
       this.searchQuery,
       this.isPreviewInactive ? 1 : 0,
@@ -392,7 +475,7 @@ export class BlocksPanel {
   ): string {
     const isSel = idx === this.selectedIndex;
     const thumbUrl = blockThumbCache.peekProjectThumb(p);
-    const typeTag = String(p.meta.type || 'solid').slice(0, 6);
+    const typeTag = effectiveBlockType(p.meta).slice(0, 8);
     const displayName = p.meta.name || p.meta.blockId;
     const safeWikiHref = showWikiLinks ? sanitizeExternalHttpUrl(wikiPageUrl(displayName, wikiBase)) : null;
     return `
@@ -460,7 +543,7 @@ export class BlocksPanel {
     const activeTex: Partial<Record<CubeFace, string>> = texGroup?.Active || {};
     const inactiveTex: Partial<Record<CubeFace, string>> = texGroup?.Inactive || {};
     const size = blockCellSize(project.meta);
-    const blockType = String(project.meta.type || 'solid').toLowerCase();
+    const blockType = effectiveBlockType(project.meta);
 
     blockThumbCache.setTextureBank(this.store.entities.blockTextures, this.store.entities.emissionTextures);
     const filteredProjects = this.getFilteredProjectsCached(projects);
@@ -642,7 +725,7 @@ export class BlocksPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Block Type</span>
               <div class="dcc-prop-val">
-                <select id="blk-type-select">
+                <select id="blk-type-select" value="${escapeHtml(blockType)}">
                   ${(() => {
                     const allowed = getVersionProfile(this.store.targetVersion).blockTypes;
                     const types = allowed.includes(blockType) ? allowed : [blockType, ...allowed];
@@ -699,39 +782,10 @@ export class BlocksPanel {
 
           <!-- Type-Specific Attributes -->
           <div id="blk-specialized-section">
-            ${renderBlockExtraSectionsHtml(project.meta, (v) => escapeHtml(v))}
+            ${renderBlockExtraSectionsHtml(project.meta, (v) => escapeHtml(v), this.store.targetVersion)}
             ${this.renderSpecializedSection(project, blockType)}
           </div>
-          ${(() => {
-            if (!isFieldAvailableInVersion('Rotatable', 'block', this.store.targetVersion)) return '';
-            const raw = (project.meta.rawBlockJson && typeof project.meta.rawBlockJson === 'object' ? project.meta.rawBlockJson : {}) as Record<string, unknown>;
-            const doorObj = (project.meta.door && typeof project.meta.door === 'object' ? project.meta.door : (raw.Door as Record<string, unknown> | undefined) ?? {}) as Record<string, unknown>;
-            const boolRow = (id: string, key: string, label: string) =>
-              `<div class="dcc-prop-row"><span class="dcc-prop-label">${label}</span><div class="dcc-prop-val"><input type="checkbox" id="${id}" data-v016-bool="${key}" ${raw[key] === true ? 'checked' : ''} /></div></div>`;
-            const doorMode = typeof doorObj.AutoCloseMode === 'string' ? doorObj.AutoCloseMode : '';
-            return `
-            <div id="blk-v016-section">
-              <div class="dcc-sec-hdr"><span>Spacebox 0.1.6 Placement &amp; Options</span><span class="chev">▾</span></div>
-              <div class="dcc-sec-body dcc-prop-grid">
-                ${boolRow('blk-v016-rotatable', 'Rotatable', 'Rotatable')}
-                ${boolRow('blk-v016-upright', 'Upright', 'Upright')}
-                ${boolRow('blk-v016-faces-player', 'FacesPlayer', 'FacesPlayer')}
-                ${boolRow('blk-v016-steps', 'Steps', 'Steps')}
-                ${boolRow('blk-v016-climbable', 'Climbable', 'Climbable')}
-                ${boolRow('blk-v016-glow-drop', 'GlowsWhenDropped', 'GlowsWhenDropped')}
-                ${
-                  blockType === 'door'
-                    ? `<div class="dcc-prop-row"><span class="dcc-prop-label">Door.AutoCloseMode</span><div class="dcc-prop-val"><select id="blk-v016-door-autoclose">
-                        <option value="" ${doorMode === '' ? 'selected' : ''}>(unset)</option>
-                        <option value="powered" ${doorMode === 'powered' ? 'selected' : ''}>powered</option>
-                        <option value="never" ${doorMode === 'never' ? 'selected' : ''}>never</option>
-                        <option value="always" ${doorMode === 'always' ? 'selected' : ''}>always</option>
-                      </select></div></div>`
-                    : ''
-                }
-              </div>
-            </div>`;
-          })()}
+          ${renderBlock016OptionsHtml(project.meta, (v) => escapeHtml(v), this.store.targetVersion)}
 
           <!-- Dynamic / Custom Block Parameters -->
           <div class="dcc-sec-hdr">
@@ -754,8 +808,9 @@ export class BlocksPanel {
     this.attachAutocompletes();
     this.attachFieldMenus(project);
     bindBlockExtras(this.container, project.meta, {
+      beforeEdit: (key, discrete) => this.recordMetaUndo(key, discrete),
       touch: () => this.touch(project),
-      preview: () => this.blockPreview?.setBlock(blockJson, this.buildTextureBank(), typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined, project, this.store.entities.emissionTextures),
+      preview: () => this.blockPreview?.setBlock(this.toBlockJSON(project), this.buildTextureBank(), typeof project.meta.modelObj === 'string' ? project.meta.modelObj : undefined, project, this.store.entities.emissionTextures),
       rerender: () => this.render(),
     });
     const doorBtn = this.container.querySelector('#blk-door-test') as HTMLButtonElement | null;
@@ -1028,11 +1083,17 @@ export class BlocksPanel {
         container: dynContainer,
         record: metaWithCustom.customParams,
         knownKeys: [
-          'ID', 'Name', 'Category', 'Type', 'Mass', 'Durability', 'PowerToDrill',
-          'Drop', 'DropQuantity', 'Size', 'Textures', 'Cannon', 'Explosive', 'Generator', 'StorageSize',
+          'ID', 'Name', 'Description', 'Category', 'Type', 'Components', 'Mass', 'Durability', 'PowerToDrill',
+          'Drop', 'DropQuantity', 'Size', 'Textures', 'TextureFit', 'CellPixels', 'IsTransparent', 'FrontDirection',
+          'Rotatable', 'Upright', 'FacesPlayer', 'Steps', 'Climbable', 'GlowsWhenDropped', 'SenseColor', 'LightColor',
+          'Sounds', 'Frame', 'Sign', 'Door', 'Seat', 'Airlock', 'Assembler', 'Charger', 'Consumer', 'Dispenser',
+          'FuelPort', 'Gyroscope', 'Neon', 'NeonSign', 'RepairBench', 'Repellent', 'Sorter', 'Spotlight', 'Tank',
+          'Gravity', 'OxygenGenerator', 'Pipe', 'Thruster', 'Disassembler', 'Vent', 'WaypointBeacon',
+          'Cannon', 'Explosive', 'Generator', 'StorageSize',
         ],
-        suggestions: ['IsTransparent', 'LightColor', 'LightRadius', 'Sound', 'MaxSpeed', 'ThrustForce', 'PowerUsage'],
+        suggestions: ['LightRadius', 'Sound', 'MaxSpeed', 'ThrustForce', 'PowerUsage'],
         onChange: (updated) => {
+          this.recordMetaUndo('customParams', true);
           metaWithCustom.customParams = updated;
           this.touch(project);
         },
@@ -1130,11 +1191,9 @@ export class BlocksPanel {
     dupBtn?.addEventListener('click', () => {
       this.store.pushUndo();
       const copy = cloneStudioProject(project);
+      copy.meta = JSON.parse(JSON.stringify(project.meta)) as StudioProject['meta'];
       copy.meta.blockId = `${project.meta.blockId}_copy`;
       copy.meta.name = `${project.meta.name || 'Block'} Copy`;
-      if (project.meta.textures) {
-        copy.meta.textures = JSON.parse(JSON.stringify(project.meta.textures));
-      }
       projects.push(copy);
       this.selectedIndex = projects.length - 1;
       this.store.activeBlockIndex = this.selectedIndex;
@@ -1331,56 +1390,79 @@ export class BlocksPanel {
     szY?.addEventListener('input', updateSize);
     szZ?.addEventListener('input', updateSize);
 
-    // Type Selector switching
+    // Type Selector switching (supports all Spacebox 0.1.5.1 + 16 Spacebox 0.1.6 block types)
     const typeSelect = this.container.querySelector('#blk-type-select') as HTMLSelectElement | null;
     typeSelect?.addEventListener('change', () => {
-      project.meta.type = typeSelect.value as StudioProject['meta']['type'];
+      const nextType = typeSelect.value.trim().toLowerCase() || 'block';
+      this.recordMetaUndo('blk-type-select', true);
+      project.meta.rawType = nextType;
+      if ((STUDIO_BLOCK_TYPES as readonly string[]).includes(nextType)) {
+        project.meta.type = nextType as StudioBlockType;
+      } else {
+        project.meta.type = 'cube';
+      }
+      if (!isPlainRecord(project.meta.rawBlockJson)) project.meta.rawBlockJson = {};
+      project.meta.rawBlockJson.Type = nextType;
+      const m016: StudioBlockMeta016Compat = project.meta;
+      const defaultTypeSec: Record<string, [string, StudioBlockSecPropKey, Record<string, unknown>]> = {
+        airlock: ['Airlock', 'airlock', { Range: 2, PullSeconds: 1.5, PowerShare: 300 }],
+        assembler: ['Assembler', 'assembler', { CraftTime: 4, Power: 20, InputSlots: 6, OutputSlots: 2 }],
+        charger: ['Charger', 'charger', { Resource: 'power', Capacity: 200, Rate: 25 }],
+        consumer: ['Consumer', 'consumer', { Power: 10 }],
+        fuelport: ['FuelPort', 'fuelPort', { FuelItem: 'fuel_canister', UnitsPerItem: 100 }],
+        gyroscope: ['Gyroscope', 'gyroscope', { Torque: 40, Power: 12 }],
+        neonsign: ['Neon', 'neon', { DefaultColor: 'cyan' }],
+        repairbench: ['RepairBench', 'repairBench', { Power: 25 }],
+        repellent: ['Repellent', 'repellent', { Radius: 24, Mobs: ['mineral_parasite'] }],
+        sorter: ['Sorter', 'sorter', { TransferInterval: 0.25, Power: 10, FilterSlots: 6, InputSides: ['Down'] }],
+        spotlight: ['Spotlight', 'spotlight', { Power: 8, Range: 40, BeamLength: 40, Angle: 20, Intensity: 1.4 }],
+        tank: ['Tank', 'tank', { Capacity: 1000, FuelItem: 'fuel_canister', UnitsPerItem: 100 }],
+        gravity: ['Gravity', 'gravity', { Radius: 32, Strength: 9.81, Power: 200, PlayerGravityScale: 2.5 }],
+      };
+      const initSpec = defaultTypeSec[nextType];
+      if (initSpec) {
+        const [secKey, propKey, secDefaults] = initSpec;
+        if (!isPlainRecord(project.meta.rawBlockJson[secKey]) && !isPlainRecord(m016[propKey])) {
+          const cloned = JSON.parse(JSON.stringify(secDefaults)) as Record<string, unknown>;
+          project.meta.rawBlockJson[secKey] = cloned;
+          m016[propKey] = cloned;
+        }
+      }
+      if (nextType === 'door' && !project.meta.door) {
+        project.meta.door = { MoveDirection: 'Up', Speed: 1, OpenTime: 3, AutoClose: true };
+        project.meta.rawBlockJson.Door = project.meta.door;
+      }
       this.render();
-      this.touch(project);
-    });
-
-    // Spacebox 0.1.6 version-gated placement/door fields
-    this.container.querySelectorAll<HTMLInputElement>('input[data-v016-bool]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const key = inp.dataset.v016Bool;
-        if (!key) return;
-        if (!project.meta.rawBlockJson || typeof project.meta.rawBlockJson !== 'object') project.meta.rawBlockJson = {};
-        const raw = project.meta.rawBlockJson as Record<string, unknown>;
-        if (inp.checked) raw[key] = true;
-        else delete raw[key];
-        this.touch(project);
-      });
-    });
-    const doorAutoClose = this.container.querySelector('#blk-v016-door-autoclose') as HTMLSelectElement | null;
-    doorAutoClose?.addEventListener('change', () => {
-      if (!project.meta.door) project.meta.door = {};
-      const d = project.meta.door as Record<string, unknown>;
-      if (doorAutoClose.value) d.AutoCloseMode = doorAutoClose.value;
-      else delete d.AutoCloseMode;
       this.touch(project);
     });
 
     // Cannon fields
     const cannonProj = this.container.querySelector('#blk-cannon-projectile') as HTMLInputElement | null;
     cannonProj?.addEventListener('input', () => {
+      this.recordMetaUndo('blk-cannon-projectile', false);
       if (!project.meta.cannon) project.meta.cannon = { Projectile: '' };
       project.meta.cannon.Projectile = cannonProj.value;
+      if (isPlainRecord(project.meta.rawBlockJson)) project.meta.rawBlockJson.Cannon = project.meta.cannon;
       this.touch(project);
     });
 
     // Explosive fields
     const expRadius = this.container.querySelector('#blk-exp-radius') as HTMLInputElement | null;
     expRadius?.addEventListener('input', () => {
+      this.recordMetaUndo('blk-exp-radius', false);
       if (!project.meta.explosive) project.meta.explosive = {};
       project.meta.explosive.Radius = parseFloat(expRadius.value) || 0;
+      if (isPlainRecord(project.meta.rawBlockJson)) project.meta.rawBlockJson.Explosive = project.meta.explosive;
       this.touch(project);
     });
 
     // Generator fields
     const genPower = this.container.querySelector('#blk-gen-power') as HTMLInputElement | null;
     genPower?.addEventListener('input', () => {
+      this.recordMetaUndo('blk-gen-power', false);
       if (!project.meta.generator) project.meta.generator = {};
       project.meta.generator.Power = parseFloat(genPower.value) || 0;
+      if (isPlainRecord(project.meta.rawBlockJson)) project.meta.rawBlockJson.Generator = project.meta.generator;
       this.touch(project);
     });
 
@@ -1388,9 +1470,11 @@ export class BlocksPanel {
     const storX = this.container.querySelector('#blk-stor-x') as HTMLInputElement | null;
     const storY = this.container.querySelector('#blk-stor-y') as HTMLInputElement | null;
     const updateStor = () => {
+      this.recordMetaUndo('blk-stor', false);
       if (!project.meta.storageSize) project.meta.storageSize = { x: 8, y: 5 };
       project.meta.storageSize.x = parseInt(storX?.value || '8', 10) || 1;
       project.meta.storageSize.y = parseInt(storY?.value || '5', 10) || 1;
+      if (isPlainRecord(project.meta.rawBlockJson)) project.meta.rawBlockJson.StorageSize = project.meta.storageSize;
       this.touch(project);
     };
     storX?.addEventListener('input', updateStor);
@@ -1421,10 +1505,12 @@ export class BlocksPanel {
       this.rawJsonModal = new RawJsonEditorComponent({
         title: `Raw Block JSON — ${project.meta.blockId}`,
         filePath: `Blocks/${project.meta.category || 'Custom'}/${project.meta.blockId}/${project.meta.blockId}.json`,
-        initialValue: blockJson,
+        initialValue: this.toBlockJSON(project),
         onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
             const p = parsed as BlockJSON;
+            this.recordMetaUndo('blk-raw-json', true);
+            project.meta.rawBlockJson = JSON.parse(JSON.stringify(p)) as Record<string, unknown>;
             if (p.ID && p.ID !== project.meta.blockId) {
               const oldId = String(project.meta.blockId || '');
               this.store.renameProjectBlockId(project, p.ID);
@@ -1432,16 +1518,60 @@ export class BlocksPanel {
               blockThumbCache.invalidate(p.ID);
             }
             if (p.Name) project.meta.name = p.Name;
+            if (p.Description !== undefined) project.meta.description = p.Description;
             if (p.Category) project.meta.category = p.Category;
             if (p.Type) {
-              project.meta.type = p.Type as StudioProject['meta']['type'];
+              const lowerT = p.Type.trim().toLowerCase();
               project.meta.rawType = p.Type;
+              project.meta.type = (STUDIO_BLOCK_TYPES as readonly string[]).includes(lowerT)
+                ? (lowerT as StudioBlockType)
+                : 'cube';
             }
             if (p.Mass !== undefined) project.meta.mass = p.Mass;
             if (p.Durability !== undefined) project.meta.durability = p.Durability;
             if (p.PowerToDrill !== undefined) project.meta.powerToDrill = p.PowerToDrill;
             if (p.Drop !== undefined) project.meta.drop = p.Drop;
             if (p.DropQuantity !== undefined) project.meta.dropQuantity = p.DropQuantity;
+            if (typeof p.IsTransparent === 'boolean') project.meta.isTransparent = p.IsTransparent;
+            if (isPlainRecord(p.FrontDirection)) {
+              project.meta.frontDirection = {
+                x: Number(p.FrontDirection.x ?? 0),
+                y: Number(p.FrontDirection.y ?? 0),
+                z: Number(p.FrontDirection.z ?? 1),
+              };
+            }
+            if (typeof p.TextureFit === 'boolean') project.meta.textureFit = p.TextureFit;
+            if (typeof p.CellPixels === 'number') project.meta.cellPixels = p.CellPixels;
+            if (p.LightColor !== undefined) project.meta.lightColor = p.LightColor;
+            if (isPlainRecord(p.Frame)) project.meta.frame = p.Frame as StudioProject['meta']['frame'];
+            if (isPlainRecord(p.Sign)) project.meta.sign = p.Sign;
+            if (isPlainRecord(p.Door)) project.meta.door = p.Door;
+            const m016: StudioBlockMeta016Compat = project.meta;
+            m016.components = Array.isArray(p.Components) ? [...p.Components] : undefined;
+            m016.rotatable = typeof p.Rotatable === 'boolean' ? p.Rotatable : undefined;
+            m016.upright = typeof p.Upright === 'boolean' ? p.Upright : undefined;
+            m016.facesPlayer = typeof p.FacesPlayer === 'boolean' ? p.FacesPlayer : undefined;
+            m016.steps = typeof p.Steps === 'boolean' ? p.Steps : undefined;
+            m016.climbable = typeof p.Climbable === 'boolean' ? p.Climbable : undefined;
+            m016.glowsWhenDropped = typeof p.GlowsWhenDropped === 'boolean' ? p.GlowsWhenDropped : undefined;
+            m016.senseColor = p.SenseColor;
+            m016.airlock = isPlainRecord(p.Airlock) ? p.Airlock : undefined;
+            m016.assembler = isPlainRecord(p.Assembler) ? p.Assembler : undefined;
+            m016.charger = isPlainRecord(p.Charger) ? p.Charger : undefined;
+            m016.consumer = isPlainRecord(p.Consumer) ? p.Consumer : undefined;
+            m016.dispenser = isPlainRecord(p.Dispenser) ? p.Dispenser : undefined;
+            m016.fuelPort = isPlainRecord(p.FuelPort) ? p.FuelPort : undefined;
+            m016.gravity = isPlainRecord(p.Gravity) ? p.Gravity : undefined;
+            m016.gyroscope = isPlainRecord(p.Gyroscope) ? p.Gyroscope : undefined;
+            m016.neon = isPlainRecord(p.Neon) ? p.Neon : undefined;
+            m016.repairBench = isPlainRecord(p.RepairBench) ? p.RepairBench : undefined;
+            m016.repellent = isPlainRecord(p.Repellent) ? p.Repellent : undefined;
+            m016.seat = isPlainRecord(p.Seat) ? p.Seat : undefined;
+            m016.sorter = isPlainRecord(p.Sorter) ? p.Sorter : undefined;
+            m016.spotlight = isPlainRecord(p.Spotlight) ? p.Spotlight : undefined;
+            m016.tank = isPlainRecord(p.Tank) ? p.Tank : undefined;
+            if (isPlainRecord(p.Sounds)) project.meta.sounds = p.Sounds as StudioProject['meta']['sounds'];
+            if (isPlainRecord(p.Disassembler)) project.meta.disassembler = p.Disassembler;
             if (p.Cannon) project.meta.cannon = p.Cannon;
             if (p.Explosive) project.meta.explosive = p.Explosive;
             if (p.Generator) project.meta.generator = p.Generator;
