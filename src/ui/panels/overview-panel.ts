@@ -206,9 +206,9 @@ export class OverviewPanel {
               .map(
                 (m) => `
               <div class="dcc-prop-row">
-                <span class="dcc-prop-label">${m.label}</span>
+                <span class="dcc-prop-label">${escapeHtml(m.label)}</span>
                 <div class="dcc-prop-val" style="justify-content:flex-end;">
-                  <strong id="${m.id}" class="mono" style="font-size:11.5px;color:var(--text);">${m.count}</strong>
+                  <strong id="${escapeHtml(m.id)}" class="mono" style="font-size:11.5px;color:var(--text);">${escapeHtml(m.count)}</strong>
                 </div>
               </div>
             `,
@@ -218,7 +218,7 @@ export class OverviewPanel {
           </div>
 
           <div class="dcc-sec-hdr">
-            <span>Schema Validation (${this.store.targetVersion})</span>
+            <span>Schema Validation (${escapeHtml(this.store.targetVersion)})</span>
             <span class="badge ${validation.counts.error ? 'bad' : totalIssues ? 'warn' : 'ok'}" id="ov-val-badge">
               ${validation.counts.error ? `${validation.counts.error} err` : totalIssues ? `${totalIssues} warn` : 'Clean'}
             </span>
@@ -226,7 +226,7 @@ export class OverviewPanel {
           <div class="dcc-sec-body" id="ov-val-body" style="padding:6px 8px;font-size:11px;display:flex;flex-direction:column;gap:4px;">
             ${
               totalIssues === 0
-                ? `<div style="color:var(--ok);">No version schema issues for Spacebox ${this.store.targetVersion}.</div>`
+                ? `<div style="color:var(--ok);">No version schema issues for Spacebox ${escapeHtml(this.store.targetVersion)}.</div>`
                 : validation.diagnostics.slice(0, 6).map((d) => `
                   <div style="border-left:2px solid ${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};padding:2px 6px;background:var(--panel2);">
                     <strong style="color:${d.severity === 'error' ? 'var(--bad)' : 'var(--warn)'};">${d.severity.toUpperCase()}</strong>
@@ -241,7 +241,7 @@ export class OverviewPanel {
                     <div style="color:var(--dim);font-size:10.5px;">
                       ${
                         migPreview.changes.length > 0
-                          ? `0.1.6 preview: <strong style="color:var(--text);">${migPreview.changes.length}</strong> planned update${migPreview.changes.length === 1 ? '' : 's'} when upgrading.`
+                          ? `0.1.6 preview: <strong style="color:var(--text);">${escapeHtml(migPreview.changes.length)}</strong> planned update${migPreview.changes.length === 1 ? '' : 's'} when upgrading.`
                           : 'Ready to upgrade workspace schema profile to Spacebox 0.1.6.'
                       }
                     </div>
@@ -336,8 +336,8 @@ export class OverviewPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Target Spacebox</span>
               <div class="dcc-prop-val" style="display:flex;align-items:center;gap:6px;">
-                <select id="ov-target-version" value="${this.store.targetVersion}" style="flex:1;min-width:130px;width:auto;">
-                  ${SUPPORTED_VERSIONS.map((p) => `<option value="${p.id}" ${p.id === this.store.targetVersion ? 'selected' : ''}>${p.label}</option>`).join('')}
+                <select id="ov-target-version" value="${escapeHtml(this.store.targetVersion)}" style="flex:1;min-width:130px;width:auto;">
+                  ${SUPPORTED_VERSIONS.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === this.store.targetVersion ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
                 </select>
                 ${
                   migPreview
@@ -819,7 +819,7 @@ export class OverviewPanel {
 
       html += `
         <div class="dcc-sec-hdr">
-          <span>Start Presets (Presets/ · ${sortedPresets.length})</span>
+          <span>Start Presets (Presets/ · ${escapeHtml(sortedPresets.length)})</span>
           <span class="chev">▾</span>
         </div>
         <div id="ov-presets-section" class="dcc-sec-body" style="padding:8px;display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:8px;">
@@ -871,7 +871,7 @@ export class OverviewPanel {
 
       html += `
         <div class="dcc-sec-hdr">
-          <span>Localization Packs (Languages/ · ${languagesMap.size} files across ${byLocale.size} locale${byLocale.size === 1 ? '' : 's'})</span>
+          <span>Localization Packs (Languages/ · ${escapeHtml(languagesMap.size)} files across ${escapeHtml(byLocale.size)} locale${byLocale.size === 1 ? '' : 's'})</span>
           <span class="chev">▾</span>
         </div>
         <div id="ov-languages-section" class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:7px;">
@@ -881,7 +881,7 @@ export class OverviewPanel {
               return `<div class="ov-locale-group" data-locale="${escapeHtml(locale)}" style="padding:7px 9px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
                   <strong>Locale <code>${escapeHtml(locale.toUpperCase())}</code></strong>
-                  <span class="mono" style="color:var(--dim);font-size:10px;">${files.length} file${files.length === 1 ? '' : 's'} · ${keyTotal} entries</span>
+                  <span class="mono" style="color:var(--dim);font-size:10px;">${escapeHtml(files.length)} file${files.length === 1 ? '' : 's'} · ${keyTotal} entries</span>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">
                   ${files

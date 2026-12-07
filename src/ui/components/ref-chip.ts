@@ -21,7 +21,7 @@ export function refChipHtml(store: StudioStore, kind: RefKind, id: string, opts:
     glyph = proj ? 'cube' : 'fileImage';
   } else if (kind === 'projectile') {
     const c = store.entities.projectiles.get(id)?.Color;
-    if (c) return chipShell(`<span style="width:${size}px;height:${size}px;background:rgb(${c.r},${c.g},${c.b});border:1px solid var(--line2);flex-shrink:0;"></span>`, name, id, opts.showId);
+    if (c) return chipShell(`<span style="width:${size}px;height:${size}px;background:rgb(${escapeHtml(c.r)},${escapeHtml(c.g)},${escapeHtml(c.b)});border:1px solid var(--line2);flex-shrink:0;"></span>`, name, id, opts.showId);
     glyph = 'fileJson';
   } else if (kind === 'sound') {
     glyph = 'fileAudio';

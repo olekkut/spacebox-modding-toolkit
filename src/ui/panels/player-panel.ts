@@ -235,10 +235,10 @@ export class PlayerPanel {
               </select>
             </td>
             <td style="padding:4px 8px;">
-              <input type="number" class="pl-slotid-in dcc-input" data-idx="${idx}" value="${it.SlotId ?? -1}" style="width:60px;" />
+              <input type="number" class="pl-slotid-in dcc-input" data-idx="${idx}" value="${escapeHtml(it.SlotId ?? -1)}" style="width:60px;" />
             </td>
             <td style="padding:4px 8px;">
-              <input type="number" class="pl-count-in dcc-input" data-idx="${idx}" min="1" max="255" value="${it.Count}" style="width:60px;" />
+              <input type="number" class="pl-count-in dcc-input" data-idx="${idx}" min="1" max="255" value="${escapeHtml(it.Count)}" style="width:60px;" />
             </td>
             <td style="padding:4px 8px;text-align:right;">
               <button type="button" class="pl-item-up-btn" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding:1px 5px;font-size:10px;">▲</button>
@@ -332,27 +332,27 @@ export class PlayerPanel {
           <div class="dcc-sec-body dcc-prop-grid">
             <div class="dcc-prop-row" data-help-field="HealthOnSpawn">
               <div class="dcc-prop-label">HealthOnSpawn (1-100)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-health-in" class="dcc-input" min="1" max="100" value="${s.HealthOnSpawn ?? 100}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-health-in" class="dcc-input" min="1" max="100" value="${escapeHtml(s.HealthOnSpawn ?? 100)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="PowerOnSpawn">
               <div class="dcc-prop-label">PowerOnSpawn (0-100)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-power-in" class="dcc-input" min="0" max="100" value="${s.PowerOnSpawn ?? 100}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-power-in" class="dcc-input" min="0" max="100" value="${escapeHtml(s.PowerOnSpawn ?? 100)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="OxygenOnSpawn">
               <div class="dcc-prop-label">OxygenOnSpawn (0-100)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-oxygen-in" class="dcc-input" min="0" max="100" value="${s.OxygenOnSpawn ?? 100}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-oxygen-in" class="dcc-input" min="0" max="100" value="${escapeHtml(s.OxygenOnSpawn ?? 100)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="MinAsteroidRadius">
               <div class="dcc-prop-label">MinAsteroidRadius</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-min-radius-in" class="dcc-input" min="0" value="${s.MinAsteroidRadius ?? 24}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-min-radius-in" class="dcc-input" min="0" value="${escapeHtml(s.MinAsteroidRadius ?? 24)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="MinDistanceFromCenter">
               <div class="dcc-prop-label">MinDistFromCenter</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-min-dist-in" class="dcc-input" min="0" value="${s.MinDistanceFromCenter ?? 0}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-min-dist-in" class="dcc-input" min="0" value="${escapeHtml(s.MinDistanceFromCenter ?? 0)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="MaxDistanceFromCenter">
               <div class="dcc-prop-label">MaxDistFromCenter</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-max-dist-in" class="dcc-input" min="0" value="${s.MaxDistanceFromCenter ?? 0}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-max-dist-in" class="dcc-input" min="0" value="${escapeHtml(s.MaxDistanceFromCenter ?? 0)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="PreferredSpawnBiome">
               <div class="dcc-prop-label">PreferredSpawnBiome</div>
@@ -414,7 +414,7 @@ export class PlayerPanel {
             <span style="display:inline-block;padding:1px 6px;background:${escapeHtml(m.TagColor || '#d9822b')};color:#fff;font-weight:bold;font-size:10px;">${escapeHtml(m.Tag || 'M')}</span>
             <div style="flex:1;overflow:hidden;">
               <div class="label" style="font-weight:600;font-size:11px;">${escapeHtml(m.Name)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(m.Key)}, ID: ${m.Id}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(m.Key)}, ID: ${escapeHtml(m.Id)}</div>
             </div>
           </div>
         `;
@@ -461,7 +461,7 @@ export class PlayerPanel {
           <div class="dcc-sec-body dcc-prop-grid">
             <div class="dcc-prop-row" data-help-field="Id">
               <div class="dcc-prop-label">Id (0-31)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-mode-id" class="dcc-input" value="${currentMode.Id}" min="0" max="31" ${currentMode.Id <= 2 ? 'disabled' : ''} /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-mode-id" class="dcc-input" value="${escapeHtml(currentMode.Id)}" min="0" max="31" ${currentMode.Id <= 2 ? 'disabled' : ''} /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="Key">
               <div class="dcc-prop-label">Key</div>
@@ -494,11 +494,11 @@ export class PlayerPanel {
             </div>
             <div class="dcc-prop-row" data-help-type="GameModeRulesJSON" data-help-field="HotbarSlots">
               <div class="dcc-prop-label">Hotbar Slots (1-20)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-hotbar-slots" class="dcc-input" min="1" max="20" value="${rules.HotbarSlots ?? 10}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-hotbar-slots" class="dcc-input" min="1" max="20" value="${escapeHtml(rules.HotbarSlots ?? 10)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-type="GameModeRulesJSON" data-help-field="HotbarRows">
               <div class="dcc-prop-label">Hotbar Rows (1-3)</div>
-              <div class="dcc-prop-val"><input type="number" id="pl-hotbar-rows" class="dcc-input" min="1" max="3" value="${rules.HotbarRows ?? 1}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="pl-hotbar-rows" class="dcc-input" min="1" max="3" value="${escapeHtml(rules.HotbarRows ?? 1)}" /></div>
             </div>
           </div>
 

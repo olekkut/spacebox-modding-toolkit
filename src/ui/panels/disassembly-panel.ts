@@ -128,7 +128,7 @@ export class DisassemblyPanel {
         <!-- Topbar Navigation -->
         <div class="dis-topbar" style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--panel2);min-height:28px;">
           <div class="dis-subtabs" style="display:flex;gap:4px;">
-            <button type="button" id="dis-subtab-items" class="${this.currentSubtab === 'items' ? 'active' : ''}" style="padding:3px 10px;border-radius:2px;border:1px solid ${this.currentSubtab === 'items' ? 'var(--accent)' : 'var(--line2)'};cursor:pointer;background:${this.currentSubtab === 'items' ? 'var(--sel)' : 'var(--panel3)'};color:var(--text);font-weight:600;font-size:11px;">Items (${items.length})</button>
+            <button type="button" id="dis-subtab-items" class="${this.currentSubtab === 'items' ? 'active' : ''}" style="padding:3px 10px;border-radius:2px;border:1px solid ${this.currentSubtab === 'items' ? 'var(--accent)' : 'var(--line2)'};cursor:pointer;background:${this.currentSubtab === 'items' ? 'var(--sel)' : 'var(--panel3)'};color:var(--text);font-weight:600;font-size:11px;">Items (${escapeHtml(items.length)})</button>
             <button type="button" id="dis-subtab-defaults" class="${this.currentSubtab === 'defaults' ? 'active' : ''}" style="padding:3px 10px;border-radius:2px;border:1px solid ${this.currentSubtab === 'defaults' ? 'var(--accent)' : 'var(--line2)'};cursor:pointer;background:${this.currentSubtab === 'defaults' ? 'var(--sel)' : 'var(--panel3)'};color:var(--text);font-weight:600;font-size:11px;">Defaults</button>
           </div>
           <div style="display:flex;gap:4px;">
@@ -172,7 +172,7 @@ export class DisassemblyPanel {
       <!-- Left Column: Items List -->
       <div class="dis-left-col dcc-pane" style="width:300px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);">
         <div class="dcc-pane-hdr">
-          <span>Disassembly Rules (${filtered.length})</span>
+          <span>Disassembly Rules (${escapeHtml(filtered.length)})</span>
           <button type="button" id="dis-add-item-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
@@ -191,7 +191,7 @@ export class DisassemblyPanel {
                         <div style="overflow:hidden;flex:1;margin-right:6px;">
                           <div style="font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:flex;align-items:center;gap:6px;">${this.iconHtml(it.Item, 18)}<span>${escapeHtml(it.Item)}</span></div>
                           <div style="font-size:10px;color:${it.Disabled ? 'var(--bad)' : 'var(--dim)'};margin-top:2px;">
-                            ${it.Disabled ? 'Disabled' : `${it.ReturnPercent ?? cfg.DefaultReturnPercent ?? 50}% return, ${it.DurationSec ?? cfg.DefaultDurationSec ?? 10}s`}
+                            ${it.Disabled ? 'Disabled' : `${escapeHtml(it.ReturnPercent ?? cfg.DefaultReturnPercent ?? 50)}% return, ${escapeHtml(it.DurationSec ?? cfg.DefaultDurationSec ?? 10)}s`}
                           </div>
                         </div>
                       </div>
@@ -210,10 +210,10 @@ export class DisassemblyPanel {
             ? `<div style="padding:32px;text-align:center;color:var(--dim);font-size:11px;">No item selected. Select or create a disassembly rule.</div>`
             : `
               <div class="dis-toolbar" style="display:flex;gap:4px;padding:4px 8px;">
-                <button type="button" class="dis-dup-btn dcc-icon-btn" data-index="${this.selectedItemIndex}">Duplicate</button>
-                <button type="button" class="dis-delete-btn dcc-icon-btn btn-danger" data-index="${this.selectedItemIndex}">Delete</button>
-                <button type="button" class="dis-move-up-btn dcc-icon-btn" data-index="${this.selectedItemIndex}" ${this.selectedItemIndex <= 0 ? 'disabled' : ''}>Move up</button>
-                <button type="button" class="dis-move-down-btn dcc-icon-btn" data-index="${this.selectedItemIndex}" ${this.selectedItemIndex >= items.length - 1 ? 'disabled' : ''}>Move down</button>
+                <button type="button" class="dis-dup-btn dcc-icon-btn" data-index="${escapeHtml(this.selectedItemIndex)}">Duplicate</button>
+                <button type="button" class="dis-delete-btn dcc-icon-btn btn-danger" data-index="${escapeHtml(this.selectedItemIndex)}">Delete</button>
+                <button type="button" class="dis-move-up-btn dcc-icon-btn" data-index="${escapeHtml(this.selectedItemIndex)}" ${this.selectedItemIndex <= 0 ? 'disabled' : ''}>Move up</button>
+                <button type="button" class="dis-move-down-btn dcc-icon-btn" data-index="${escapeHtml(this.selectedItemIndex)}" ${this.selectedItemIndex >= items.length - 1 ? 'disabled' : ''}>Move down</button>
               </div>
               ${this.eqBarHtml(selectedItem, cfg)}
               <div class="dcc-sec">
@@ -235,15 +235,15 @@ export class DisassemblyPanel {
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Input Quantity</label>
-                    <div class="dcc-prop-val"><input type="number" id="dis-item-quantity-in" min="1" max="255" value="${selectedItem.InputQuantity ?? 1}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="dis-item-quantity-in" min="1" max="255" value="${escapeHtml(selectedItem.InputQuantity ?? 1)}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Return Percent</label>
-                    <div class="dcc-prop-val"><input type="number" id="dis-item-return-in" min="0" max="100" placeholder="Default: ${cfg.DefaultReturnPercent ?? 50}%" value="${selectedItem.ReturnPercent !== undefined ? selectedItem.ReturnPercent : ''}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="dis-item-return-in" min="0" max="100" placeholder="Default: ${escapeHtml(cfg.DefaultReturnPercent ?? 50)}%" value="${escapeHtml(selectedItem.ReturnPercent)}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Duration (Sec)</label>
-                    <div class="dcc-prop-val"><input type="number" id="dis-item-duration-in" min="0.1" step="0.5" placeholder="Default: ${cfg.DefaultDurationSec ?? 10}s" value="${selectedItem.DurationSec !== undefined ? selectedItem.DurationSec : ''}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="dis-item-duration-in" min="0.1" step="0.5" placeholder="Default: ${escapeHtml(cfg.DefaultDurationSec ?? 10)}s" value="${escapeHtml(selectedItem.DurationSec)}" /></div>
                   </div>
                 </div>
               </div>
@@ -266,7 +266,7 @@ export class DisassemblyPanel {
                             <div class="dis-product-row" data-pindex="${pIdx}" style="display:flex;gap:4px;align-items:center;background:var(--bg);padding:4px 6px;border-radius:2px;border:1px solid var(--line);">
                               <input type="text" class="dis-prod-item-in" data-pindex="${pIdx}" value="${escapeHtml(p.Item)}" style="flex:2;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                               <button type="button" class="dis-prod-pick-btn" data-pindex="${pIdx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
-                              <input type="number" class="dis-prod-qty-in" data-pindex="${pIdx}" min="1" max="255" value="${p.Quantity}" style="width:65px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                              <input type="number" class="dis-prod-qty-in" data-pindex="${pIdx}" min="1" max="255" value="${escapeHtml(p.Quantity)}" style="width:65px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                               <button type="button" class="dis-prod-del-btn btn-danger" data-pindex="${pIdx}" style="padding:2px 6px;font-size:10px;">✕</button>
                             </div>
                           `
@@ -286,7 +286,7 @@ export class DisassemblyPanel {
                       ${preview?.disabled ? '[!] Disassembly Inactive / Disabled' : 'Real-Time Calculated Disassembly Return'}
                     </span>
                     <span style="font-size:10px;color:var(--dim);font-family:var(--mono);">
-                      ${preview ? `${preview.returnPercent}% yield, ${preview.durationSec}s cycle` : ''}
+                      ${preview ? `${escapeHtml(preview.returnPercent)}% yield, ${escapeHtml(preview.durationSec)}s cycle` : ''}
                     </span>
                   </div>
 
@@ -295,14 +295,14 @@ export class DisassemblyPanel {
                       ? `<div style="font-size:11px;color:var(--bad);">This item cannot be disassembled: it is explicitly disabled or its ingredients round down to 0 return (virtual items like $health and $power are excluded).</div>`
                       : `
                         <div style="font-size:11px;color:var(--dim);margin-bottom:6px;">
-                          Disassembling <strong>${preview.inputQuantity}x ${escapeHtml(selectedItem.Item)}</strong> yields:
+                          Disassembling <strong>${escapeHtml(preview.inputQuantity)}x ${escapeHtml(selectedItem.Item)}</strong> yields:
                         </div>
                         <div style="display:flex;flex-wrap:wrap;gap:6px;">
                           ${preview.products
                             .map(
                               (pr) => `
                               <div style="display:flex;align-items:center;gap:4px;background:var(--bg);padding:3px 8px;border-radius:2px;border:1px solid var(--line2);font-size:11px;font-family:var(--mono);">
-                                <span style="color:var(--accent);font-weight:600;">${pr.Quantity}x</span>
+                                <span style="color:var(--accent);font-weight:600;">${escapeHtml(pr.Quantity)}x</span>
                                 <span style="color:var(--text);">${escapeHtml(pr.Item)}</span>
                               </div>
                             `
@@ -332,14 +332,14 @@ export class DisassemblyPanel {
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Default Return %</label>
               <div class="dcc-prop-val" style="display:flex;align-items:center;gap:6px;">
-                <input type="range" id="dis-default-return-range" min="0" max="100" value="${cfg.DefaultReturnPercent ?? 50}" style="flex:1;" />
-                <input type="number" id="dis-default-return-in" min="0" max="100" value="${cfg.DefaultReturnPercent ?? 50}" style="width:70px;" />
+                <input type="range" id="dis-default-return-range" min="0" max="100" value="${escapeHtml(cfg.DefaultReturnPercent ?? 50)}" style="flex:1;" />
+                <input type="number" id="dis-default-return-in" min="0" max="100" value="${escapeHtml(cfg.DefaultReturnPercent ?? 50)}" style="width:70px;" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <label class="dcc-prop-label">Default Duration (s)</label>
               <div class="dcc-prop-val">
-                <input type="number" id="dis-default-duration-in" min="0.1" step="0.5" value="${cfg.DefaultDurationSec ?? 10}" />
+                <input type="number" id="dis-default-duration-in" min="0.1" step="0.5" value="${escapeHtml(cfg.DefaultDurationSec ?? 10)}" />
               </div>
             </div>
           </div>
@@ -648,10 +648,10 @@ export class DisassemblyPanel {
   /** [icon] xN -> [icon] xM ... Ts (last loaded state): what disassembling this item returns. */
   private eqBarHtml(it: DisassemblyItemJSON, cfg: DisassemblyConfig): string {
     const part = (id: string, qty: number) =>
-      `<span style="display:inline-flex;align-items:center;gap:4px;">${this.iconHtml(id, 28)}<span class="mono" style="color:var(--dim);">x${qty}</span></span>`;
+      `<span style="display:inline-flex;align-items:center;gap:4px;">${this.iconHtml(id, 28)}<span class="mono" style="color:var(--dim);">x${escapeHtml(qty)}</span></span>`;
     const out = (it.Products ?? []).map((p: { Item?: string; Quantity?: number }) => part(p.Item ?? '', p.Quantity ?? 1)).join('');
     const secs = it.DurationSec ?? cfg.DefaultDurationSec ?? 10;
-    return `<div class="dis-eq" style="display:flex;align-items:center;gap:10px;padding:6px 8px;flex-wrap:wrap;">${part(it.Item, it.InputQuantity ?? 1)}<span style="color:var(--dim);">-&gt;</span>${out || '<span style="color:var(--dim);">(recipe ingredients)</span>'}<span class="mono" style="color:var(--dim);">${secs}s (last loaded state)</span></div>`;
+    return `<div class="dis-eq" style="display:flex;align-items:center;gap:10px;padding:6px 8px;flex-wrap:wrap;">${part(it.Item, it.InputQuantity ?? 1)}<span style="color:var(--dim);">-&gt;</span>${out || '<span style="color:var(--dim);">(recipe ingredients)</span>'}<span class="mono" style="color:var(--dim);">${escapeHtml(secs)}s (last loaded state)</span></div>`;
   }
 
   private bindDefaultsEvents(cfg: DisassemblyConfig): void {

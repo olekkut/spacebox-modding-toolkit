@@ -173,7 +173,7 @@ export class ModPackHubPanel {
 
   private renderShell(): void {
     const starterCards = STUDIO_PRESETS.map((p) =>
-      `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`,
+      `<button type="button" class="st-tplcard" data-tpl="${escapeHtml(p.key)}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`,
     ).join('') +
       `<button type="button" class="st-tplcard" data-tpl="__blank"><b>Blank 1x1 Cube</b><small>Clean cube ready for sculpting from scratch</small></button>`;
 

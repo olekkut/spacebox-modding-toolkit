@@ -1,7 +1,11 @@
 // Pure TypeScript syntax highlighters for Spacebox JSON and MediaWiki wikitext / PortableInfobox XML.
 // Zero DOM or Three.js imports so Vitest runs directly.
 
-export function escapeHtml(s: string): string {
+/**
+ * Escapes text for HTML text and quoted attribute values. Accepts any value because mod JSON is not type-checked:
+ * a field the editor expects to be a number can hold a string with markup.
+ */
+export function escapeHtml(s: unknown): string {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
