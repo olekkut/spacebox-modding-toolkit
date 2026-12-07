@@ -4,6 +4,7 @@
 import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } from '../../core/loot';
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -169,7 +170,7 @@ export class LootPanel {
                               <div style="font-weight:600;font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">${escapeHtml(id)}</div>
                               <div style="font-size:10px;color:var(--dim);margin-top:2px;">${escapeHtml(tbl.length)} drop entries</div>
                             </div>
-                            <div style="display:flex;gap:3px;" onclick="event.stopPropagation();">
+                            <div style="display:flex;gap:3px;" data-stop-click>
                               <button type="button" class="lt-table-dup-btn" data-id="${escapeHtml(id)}" title="Duplicate" style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Copy</button>
                               <button type="button" class="lt-table-del-btn btn-danger" data-id="${escapeHtml(id)}" title="Delete" style="padding:1px 5px;font-size:10px;">✕</button>
                             </div>
@@ -392,6 +393,7 @@ export class LootPanel {
   }
 
   private bindEvents(currentTable: LootTable | null): void {
+    bindStopClick(this.container);
     // Undo / Redo
     this.container.querySelector('#lt-undo-btn')?.addEventListener('click', () => {
       this.store.undo();

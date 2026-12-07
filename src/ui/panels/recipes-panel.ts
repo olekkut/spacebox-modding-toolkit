@@ -2,6 +2,7 @@
 // Milestone 3 — Feature 10.
 
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
@@ -466,7 +467,7 @@ export class RecipesPanel {
                 <div class="dcc-sec-hdr">
                   <span class="chev">▾</span>
                   <span>Recipe Ingredients</span>
-                  <div style="margin-left:auto;display:flex;gap:4px;" onclick="event.stopPropagation();">
+                  <div style="margin-left:auto;display:flex;gap:4px;" data-stop-click>
                     <button type="button" id="rcp-quick-power" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);color:var(--text);border-radius:2px;cursor:pointer;font-size:10px;">+ $power</button>
                     <button type="button" id="rcp-quick-health" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);color:var(--text);border-radius:2px;cursor:pointer;font-size:10px;">+ $health</button>
                     <button type="button" id="rcp-add-ing-btn" style="padding:1px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ Add Ingredient</button>
@@ -839,6 +840,7 @@ export class RecipesPanel {
   // ==========================================================================
 
   private bindEvents(): void {
+    bindStopClick(this.container);
     // Subtab Buttons
     this.container.querySelector('#rcp-tab-crafting')?.addEventListener('click', () => this.setSubtab('crafting'));
     this.container.querySelector('#rcp-tab-processing')?.addEventListener('click', () => this.setSubtab('processing'));

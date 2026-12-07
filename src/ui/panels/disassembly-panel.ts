@@ -4,6 +4,7 @@
 import type { DisassemblyConfig, DisassemblyItemJSON, DisassemblyProductJSON, CalculatedDisassemblyReturn } from '../../core/disassembly';
 import { calculateDisassemblyReturn } from '../../core/disassembly';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -253,7 +254,7 @@ export class DisassemblyPanel {
                 <div class="dcc-sec-hdr">
                   <span class="chev">▾</span>
                   <span>Explicit Return Products Override</span>
-                  <button type="button" id="dis-add-product-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;font-weight:600;" onclick="event.stopPropagation();">+ Add Product</button>
+                  <button type="button" id="dis-add-product-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;font-weight:600;" data-stop-click>+ Add Product</button>
                 </div>
                 <div class="dcc-sec-body" style="padding:6px 8px;">
                   ${
@@ -349,6 +350,7 @@ export class DisassemblyPanel {
   }
 
   private bindEvents(cfg: DisassemblyConfig): void {
+    bindStopClick(this.container);
     // Navigation Subtabs
     this.container.querySelector('#dis-subtab-items')?.addEventListener('click', () => {
       this.setSubtab('items');

@@ -10,6 +10,7 @@ import type {
 } from '../../core/tutorials';
 import { substituteTutorialTokens } from '../../core/tutorials';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -330,7 +331,7 @@ export class TutorialsPanel {
                           </div>
                           <div style="font-size:10px;color:var(--dim);">${escapeHtml(steps.length)} steps ${ch.Optional ? 'Optional' : ''}</div>
                         </div>
-                        <div style="display:flex;gap:2px;" onclick="event.stopPropagation();">
+                        <div style="display:flex;gap:2px;" data-stop-click>
                           <button type="button" class="tut-ch-move-up" data-chindex="${chIdx}" ${isFirstCh ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isFirstCh ? 'not-allowed' : 'pointer'};opacity:${isFirstCh ? 0.3 : 1};font-size:9px;">▲</button>
                           <button type="button" class="tut-ch-move-down" data-chindex="${chIdx}" ${isLastCh ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isLastCh ? 'not-allowed' : 'pointer'};opacity:${isLastCh ? 0.3 : 1};font-size:9px;">▼</button>
                           <button type="button" class="tut-ch-dup" data-chindex="${chIdx}" title="Duplicate Chapter" style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:9px;">Copy</button>
@@ -354,7 +355,7 @@ export class TutorialsPanel {
                                   </div>
                                   <div style="font-size:9px;color:var(--dim);">${taskCount} tasks</div>
                                 </div>
-                                <div style="display:flex;gap:2px;" onclick="event.stopPropagation();">
+                                <div style="display:flex;gap:2px;" data-stop-click>
                                   <button type="button" class="tut-step-move-up" data-chindex="${chIdx}" data-stepindex="${stIdx}" ${isFirstStep ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isFirstStep ? 'not-allowed' : 'pointer'};opacity:${isFirstStep ? 0.3 : 1};font-size:9px;">▲</button>
                                   <button type="button" class="tut-step-move-down" data-chindex="${chIdx}" data-stepindex="${stIdx}" ${isLastStep ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isLastStep ? 'not-allowed' : 'pointer'};opacity:${isLastStep ? 0.3 : 1};font-size:9px;">▼</button>
                                   <button type="button" class="tut-step-dup" data-chindex="${chIdx}" data-stepindex="${stIdx}" title="Duplicate Step" style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:9px;">Copy</button>
@@ -545,7 +546,7 @@ export class TutorialsPanel {
         <div class="dcc-sec-hdr">
           <span class="chev">▾</span>
           <span>Step Tasks (${escapeHtml(step.Tasks?.length ?? 0)})</span>
-          <div style="margin-left:auto;display:flex;gap:4px;align-items:center;" onclick="event.stopPropagation();">
+          <div style="margin-left:auto;display:flex;gap:4px;align-items:center;" data-stop-click>
             <select id="tut-add-task-dropdown" style="padding:1px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;">
               ${ALL_26_TASK_TYPES.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}
             </select>
@@ -772,6 +773,7 @@ export class TutorialsPanel {
     chapter: TutorialChapterJSON | null,
     step: TutorialStepJSON | null
   ): void {
+    bindStopClick(this.container);
     // Undo / Redo
     this.container.querySelector('#tut-undo-btn')?.addEventListener('click', () => {
       this.store.undo();

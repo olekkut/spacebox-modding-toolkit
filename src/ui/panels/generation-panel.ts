@@ -17,6 +17,7 @@ import { preserveRender } from '../components/render-preserve';
 import { installFieldTooltips } from '../components/field-help-tooltip';
 import { isRealBrowserDom, mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 import { parseLooseJson } from '../../core/gameset';
 import {
@@ -294,6 +295,7 @@ export class GenerationPanel {
 
     this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-generation');
     this.attachSubTabListeners();
+    bindStopClick(this.container);
     if (this.activeSubTab === 'asteroids') {
       this.mountAsteroidTab();
     } else if (this.activeSubTab === 'biome_map') {
@@ -460,7 +462,7 @@ export class GenerationPanel {
             <div class="dcc-sec-hdr">
               <span class="chev">▾</span>
               <span>Concentric Layers (Shell-to-Core)</span>
-              <button type="button" id="gen-add-layer-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;" onclick="event.stopPropagation();">+ Add Layer</button>
+              <button type="button" id="gen-add-layer-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;" data-stop-click>+ Add Layer</button>
             </div>
             <div id="gen-layers-list" class="dcc-sec-body" style="padding:6px 8px;display:flex;flex-direction:column;gap:4px;">
               ${layers
