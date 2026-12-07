@@ -13,6 +13,7 @@ import {
   type WorkspaceFileEntry,
 } from '../../core/studio-workspace';
 import { globalProgress } from '../../core/async-progress';
+import { findWorkspaceRootPrefix } from '../../core/workspace/workspace-types';
 import { parseFieldHelpFile, type FieldSchemaRegistry } from '../../core/field-schema';
 import { parseLooseJson } from '../../core/gameset';
 import type { ItemJSON } from '../../core/items';
@@ -855,6 +856,15 @@ export async function loadMobAssetFilesOnHost(
   return loaded > 0 ? `Loaded ${loaded} mob asset file(s).` : 'Select .obj model and/or .png texture files.';
 }
 
+/** The handle of the folder `prefix` (as returned by findWorkspaceRootPrefix) below `root`. */
+export async function resolveModFolder<T extends DirectoryWritable>(root: T, prefix: string): Promise<T> {
+  let cur = root;
+  for (const seg of prefix.split('/').filter(Boolean)) {
+    cur = (await cur.getDirectoryHandle(seg)) as T;
+  }
+  return cur;
+}
+
 export async function openWithDirectoryPickerOnHost(host: WorkspaceIoHost): Promise<string> {
   const picker = getDirectoryPicker();
   if (!picker) throw new Error('DIRECT_PICKER_UNAVAILABLE');
@@ -880,11 +890,15 @@ export async function openWithDirectoryPickerOnHost(host: WorkspaceIoHost): Prom
       await walk(dir, '');
       reporter.update(72, 'Parsing workspace...');
       const ws = importWorkspaceFromFiles(raw);
-      host.replaceWorkspace(ws, dir);
+      // When the picked folder holds the mod one or more levels down (a wrapper folder, Extensions/ or the install
+      // root), the import reads the mod from there, so Save must write there too, not into the picked folder.
+      const modDir = await resolveModFolder(dir, findWorkspaceRootPrefix(raw));
+      host.replaceWorkspace(ws, modDir);
       reporter.update(90, 'Hydrating install resources...');
       await hydrateInstallResourcesOnHost(host);
       reporter.update(100, 'Ready');
-      return `Opened folder "${dir.name}" (${ws.projects.length} blocks, direct save enabled)`;
+      const where = modDir === dir ? `"${dir.name}"` : `"${modDir.name}" inside "${dir.name}"`;
+      return `Opened folder ${where} (${ws.projects.length} blocks, direct save enabled)`;
     },
   );
   return host.trackAsync ? host.trackAsync(run, 'open directory') : run;

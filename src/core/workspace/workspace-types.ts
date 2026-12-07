@@ -2,7 +2,8 @@
 // Zero DOM / Three.js imports.
 import { parseLooseJson, type GameSet } from "../gameset";
 import { TILES } from "../mechworks-tex";
-import { STUDIO_BLOCK_TYPES, nextElementId, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
+import { studioTypeForRawType } from "../studio/types";
+import { nextElementId, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
 import type { PlayerSpawnParameters, GameMode } from "../player";
 import type { ItemJSON } from "../items";
 import type { ProjectileJSON } from "../projectiles";
@@ -82,6 +83,36 @@ export interface StudioWorkspace {
   installResources?: Map<string, Uint8Array>;
   extraFiles?: Map<string, Uint8Array> | Record<string, Uint8Array>;
   rawFiles?: Map<string, Uint8Array> | Record<string, Uint8Array>;
+  /**
+   * The mod's files exactly as they were opened (paths relative to the mod folder). Save writes these bytes back for
+   * anything left unchanged, so opening and saving a mod does not reformat or rewrite it. Not kept in autosaves.
+   */
+  sourceFiles?: Map<string, Uint8Array>;
+  /** Where each imported entity was loaded from, keyed `<kind>:<id>` (see `sourcePathKey`). */
+  sourcePaths?: Record<string, string>;
+}
+
+/** Kinds of entity whose file path is remembered on import. */
+export type SourcePathKind = 'block' | 'blueprint' | 'item' | 'itemSprite' | 'tutorial' | 'asteroid' | 'biome' | 'recipe';
+
+export const sourcePathKey = (kind: SourcePathKind, id: string): string => `${kind}:${id}`;
+
+/** The key of `obj` that equals `key` ignoring case (Spacebox reads JSON keys case-insensitively), if any. */
+export function findKeyCI(obj: Record<string, unknown>, key: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(obj, key)) return key;
+  const low = key.toLowerCase();
+  return Object.keys(obj).find((k) => k.toLowerCase() === low);
+}
+
+/** The value of `obj[key]` matched ignoring case. */
+export function getCI(obj: Record<string, unknown>, key: string): unknown {
+  const k = findKeyCI(obj, key);
+  return k === undefined ? undefined : obj[k];
+}
+
+/** Normalizes a config.json ModId to the lowercase identifier the studio uses internally. */
+export function normalizeModId(raw: unknown): string {
+  return String(raw ?? 'imported_mod').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'imported_mod';
 }
 
 export interface TileLabel {
@@ -262,14 +293,9 @@ export function titleFromId(id: string): string {
   return joined.slice(0, 20).trim();
 }
 
-const STUDIO_BLOCK_TYPE_SET: ReadonlySet<string> = new Set(STUDIO_BLOCK_TYPES);
-
 export function blockTypeForId(id: string, rawType?: unknown): StudioBlockType {
-  if (typeof rawType === 'string') {
-    const low = rawType.trim().toLowerCase();
-    if (low === 'block' || low === 'cube') return 'cube';
-    if (STUDIO_BLOCK_TYPE_SET.has(low)) return low as StudioBlockType;
-  }
+  // A block that states its Type keeps it; only blocks without one get a type guessed from their ID.
+  if (typeof rawType === 'string' && rawType.trim()) return studioTypeForRawType(rawType);
   if (id.includes('furnace')) return 'furnace';
   if (id.includes('crusher')) return 'crusher';
   if (id.includes('crate') || id === 'safe') return 'storage';
@@ -402,6 +428,35 @@ export interface PreparedWorkspaceImport {
   installResources: Map<string, Uint8Array>;
   extraFiles: Map<string, Uint8Array>;
   fieldHelp: FieldHelpDefinitions;
+  /** Paths of asteroid and biome files, keyed by `sourcePathKey`. */
+  sourcePaths: Record<string, string>;
+}
+
+/**
+ * The folder prefix (ending in "/") of the mod inside a picked folder, or "" when the picked folder is the mod itself.
+ * A user may pick a wrapper folder (an unzipped `MyMod-main/`), the Extensions folder or the game's install root.
+ */
+export function findWorkspaceRootPrefix(files: Record<string, Uint8Array>): string {
+  if (files['config.json'] || files['pack.json']) return '';
+  const cfgCandidates = Object.keys(files)
+    .filter((k) => k.endsWith('/config.json') || k.endsWith('/pack.json'))
+    .sort((a, b) => a.split('/').length - b.split('/').length);
+  if (cfgCandidates.length > 0) {
+    const cfg = cfgCandidates[0]!;
+    return cfg.slice(0, cfg.lastIndexOf('/') + 1);
+  }
+  const allKeys = Object.keys(files);
+  if (allKeys.length > 0) {
+    const firstSlash = allKeys[0]!.indexOf('/');
+    if (firstSlash > 0) {
+      const candidatePrefix = allKeys[0]!.slice(0, firstSlash + 1);
+      const firstSeg = candidatePrefix.slice(0, -1);
+      if (!SPACEBOX_TOP_DIRS.has(firstSeg) && allKeys.every((k) => k.startsWith(candidatePrefix))) {
+        return candidatePrefix;
+      }
+    }
+  }
+  return '';
 }
 
 export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>): PreparedWorkspaceImport {
@@ -411,29 +466,8 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
     if (cleanKey) files[cleanKey] = v;
   }
 
-  // Find root prefix if user picked a parent folder containing config.json or common top-level directory
-  let rootPrefix = '';
-  if (!files['config.json'] && !files['pack.json']) {
-    const cfgCandidates = Object.keys(files)
-      .filter((k) => k.endsWith('/config.json') || k.endsWith('/pack.json'))
-      .sort((a, b) => a.split('/').length - b.split('/').length);
-    if (cfgCandidates.length > 0) {
-      const cfg = cfgCandidates[0]!;
-      rootPrefix = cfg.slice(0, cfg.lastIndexOf('/') + 1);
-    } else {
-      const allKeys = Object.keys(files);
-      if (allKeys.length > 0) {
-        const firstSlash = allKeys[0]!.indexOf('/');
-        if (firstSlash > 0) {
-          const candidatePrefix = allKeys[0]!.slice(0, firstSlash + 1);
-          const firstSeg = candidatePrefix.slice(0, -1);
-          if (!SPACEBOX_TOP_DIRS.has(firstSeg) && allKeys.every((k) => k.startsWith(candidatePrefix))) {
-            rootPrefix = candidatePrefix;
-          }
-        }
-      }
-    }
-  }
+  // The user may have picked a parent folder holding the mod (see findWorkspaceRootPrefix).
+  const rootPrefix = findWorkspaceRootPrefix(files);
   const byRel: Record<string, Uint8Array> = {};
   for (const [k, v] of Object.entries(files)) {
     if (k.startsWith(rootPrefix)) {
@@ -461,12 +495,13 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
       if (isPlainRecord(parsed)) cfg = parsed;
     } catch { cfg = {}; }
   }
-  const modId = String(cfg.ModId ?? cfg.Id ?? 'imported_mod').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'imported_mod';
-  const modName = String(cfg.ModName ?? cfg.Name ?? modId);
-  const description = String(cfg.Description ?? 'Imported Spacebox Extension workspace.');
-  const author = String(cfg.Author ?? 'Community');
-  const version = String(cfg.Version ?? '0.1.0');
-  const extendsMod = String(cfg.Extends ?? 'default');
+  // Spacebox reads config keys case-insensitively, so "ModID" and "modid" mean ModId too.
+  const modId = normalizeModId(getCI(cfg, 'ModId') ?? getCI(cfg, 'Id'));
+  const modName = String(getCI(cfg, 'ModName') ?? getCI(cfg, 'Name') ?? modId);
+  const description = String(getCI(cfg, 'Description') ?? 'Imported Spacebox Extension workspace.');
+  const author = String(getCI(cfg, 'Author') ?? 'Community');
+  const version = String(getCI(cfg, 'Version') ?? '0.1.0');
+  const extendsMod = String(getCI(cfg, 'Extends') ?? 'default');
 
   // Index block PNGs, Models/Blocks/*.obj, and read-only installResources
   const pngByBase = new Map<string, Uint8Array>();
@@ -535,6 +570,7 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
   const asteroids = new Map<string, AsteroidConfig>();
   const biomes = new Map<string, BiomeConfig>();
   let generatorSettings: GeneratorSettings | null = null;
+  const sourcePaths: Record<string, string> = {};
   for (const [path, bytes] of Object.entries(byRel)) {
     if (path.startsWith('Generation/Asteroids/') && path.endsWith('.json')) {
       const id = path.slice('Generation/Asteroids/'.length).replace(/\.json$/i, '');
@@ -542,7 +578,9 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
         const rawAst = parseLooseJson(dec.decode(bytes));
         if (isPlainRecord(rawAst)) {
           const ast = rawAst as unknown as AsteroidConfig;
-          asteroids.set(typeof ast.Id === 'string' && ast.Id ? ast.Id : id, ast);
+          const key = typeof ast.Id === 'string' && ast.Id ? ast.Id : id;
+          asteroids.set(key, ast);
+          sourcePaths[sourcePathKey('asteroid', key)] = path;
         }
       } catch {}
     } else if (path.startsWith('Generation/Biomes/') && path.endsWith('.json')) {
@@ -551,7 +589,9 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
         const rawBiome = parseLooseJson(dec.decode(bytes));
         if (isPlainRecord(rawBiome)) {
           const b = rawBiome as unknown as BiomeConfig;
-          biomes.set(typeof b.Id === 'string' && b.Id ? b.Id : id, b);
+          const key = typeof b.Id === 'string' && b.Id ? b.Id : id;
+          biomes.set(key, b);
+          sourcePaths[sourcePathKey('biome', key)] = path;
         }
       } catch {}
     } else if (path.toLowerCase() === 'generation/generator.json') {
@@ -672,7 +712,7 @@ export function prepareWorkspaceImportIndex(rawFiles: Record<string, Uint8Array>
     pngByBase, emByBase, blockTexturePathByStem, emissionTexturePathByStem,
     objByBase, asteroids, biomes, generatorSettings,
     structures, shipPhysics, presets, languages,
-    soundFiles, installResources, extraFiles, fieldHelp,
+    soundFiles, installResources, extraFiles, fieldHelp, sourcePaths,
   };
 }
 
