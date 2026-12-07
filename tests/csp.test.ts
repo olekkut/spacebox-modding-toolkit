@@ -38,7 +38,8 @@ describe('Content-Security-Policy', () => {
   it('only allows scripts from the site itself', () => {
     const d = cspDirectives();
     expect(d.get('default-src')).toEqual(["'self'"]);
-    expect(d.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    // Cloudflare Pages adds its Web Analytics beacon to the deployed page; it is the only outside script allowed.
+    expect(d.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'", 'https://static.cloudflareinsights.com']);
     expect(d.get('object-src')).toEqual(["'none'"]);
     expect(d.get('base-uri')).toEqual(["'self'"]);
     for (const [name, values] of d) {
@@ -50,6 +51,8 @@ describe('Content-Security-Policy', () => {
 
   it('allows the remote GameSet mirror the app downloads from', () => {
     expect(cspDirectives().get('connect-src')).toContain(new URL(REMOTE_GAMESETS_BASE_URL).origin);
+    // Where the Web Analytics beacon sends its reports.
+    expect(cspDirectives().get('connect-src')).toContain('https://cloudflareinsights.com');
   });
 
   it('index.html has no inline scripts', () => {

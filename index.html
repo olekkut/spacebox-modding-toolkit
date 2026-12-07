@@ -2,10 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <!-- Mod files are untrusted input. Scripts may only come from this site (wasm is allowed for Minecraft structure import);
+    <!-- Mod files are untrusted input. Scripts may only come from this site (wasm is allowed for Minecraft structure import)
+         and Cloudflare Web Analytics, which Cloudflare Pages adds to the page and which reports to cloudflareinsights.com;
          inline style attributes are used throughout the UI, so styles allow 'unsafe-inline'. Any new external host the app fetches from must be added to
          connect-src, or the browser blocks the request. Keep in sync with tests/csp.test.ts. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://olekkut.github.io; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://olekkut.github.io https://cloudflareinsights.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content="Modding Toolkit for Spacebox: author Spacebox Mods &amp; Atlases, model and paint custom 3D blocks (.obj + Active/Inactive/Emissions PNGs), and convert or sculpt ship blueprints (.sbs) in your browser." />
     <title>Modding Toolkit for Spacebox - Mod IDE, 3D Block Designer &amp; Ship Builder</title>
