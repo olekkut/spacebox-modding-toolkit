@@ -690,7 +690,7 @@ describe('texture resolution and pixel-preserving UV layouts', () => {
     expect(switchCubeMapping(p, 'six_face', 16)).toBe(true);
     expect(detectCubeMapping(p)).toBe('six_face');
     const cross = composeCubeCross(p, 'on');
-    expect([cross.width, cross.height, cross.faceSize]).toEqual([64, 48, 16]);
+    expect([cross.width, cross.height, cross.layout.density]).toEqual([64, 48, 16]);
 
     // Paint distinct RGB per Spacebox face onto the 4x3 unfolded cross and flush back
     const colors: Record<string, [number, number, number, number]> = {
@@ -704,13 +704,13 @@ describe('texture resolution and pixel-preserving UV layouts', () => {
     for (const cell of CUBE_CROSS_LAYOUT) {
       const cx = cell.col * 16 + 3;
       const cy = cell.row * 16 + 3;
-      const hit = cubeCrossCellAt(cx, cy, 16);
+      const hit = cubeCrossCellAt(cx, cy, cross.layout);
       expect(hit?.spaceboxFace).toBe(cell.spaceboxFace);
       const col = colors[cell.spaceboxFace]!;
       const idx = (cy * cross.width + cx) * 4;
       cross.rgba.set(col, idx);
     }
-    applyCrossBufferToSlots(p, 'on', cross.rgba, 16);
+    applyCrossBufferToSlots(p, 'on', cross.rgba, cross.layout);
 
     const verify = composeCubeCross(p, 'on');
     for (const cell of CUBE_CROSS_LAYOUT) {

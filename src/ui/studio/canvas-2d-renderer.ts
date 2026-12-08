@@ -3,9 +3,9 @@
 
 import type * as THREE from 'three';
 import {
-  CUBE_CROSS_LAYOUT, activeTextureSlotId, composeCubeCross, computeElementUvSegments,
-  cubeCrossCellAt, detectCubeMapping, elementUvRects, findTextureSlot, isUnitCubicBox,
-  type StudioBox, type StudioFaceName, type StudioProject, type StudioTextureSlot, type UVRectPx,
+  activeTextureSlotId, composeCubeCross, computeElementUvSegments,
+  cubeCrossCellAt, detectCubeMapping, elementUvRects, findTextureSlot, isUnitCubicBox, planCubeCross,
+  type CubeCrossLayout, type StudioBox, type StudioFaceName, type StudioProject, type StudioTextureSlot, type UVRectPx,
 } from '../../core/model-studio';
 import {
   CYLINDER_SURFACES, SPACEBOX_FACE_SHORT, UV_FACES, UV_FACE_LETTER, getMeshUvBoundsPx, normalizeUv,
@@ -13,13 +13,13 @@ import {
 import { previewShapePixels } from '../../core/pixel-paint';
 import { isCrossMode, q, selectedElement, type StudioContext } from './studio-state-and-shell';
 
-export function getCanvasTexDims(ctx: StudioContext): { width: number; height: number; crossFaceSize: number } {
+export function getCanvasTexDims(ctx: StudioContext): { width: number; height: number; cross: CubeCrossLayout | null } {
   const proj = ctx.store.project;
-  if (isCrossMode(ctx) && ctx.editMode === 'paint') {
-    const faceSize = ctx.activeCrossSession?.faceSize ?? composeCubeCross(proj, ctx.store.activeLayer).faceSize;
-    return { width: faceSize * 4, height: faceSize * 3, crossFaceSize: faceSize };
+  if (isCrossMode(ctx)) {
+    const cross = ctx.activeCrossSession?.layout ?? planCubeCross(proj);
+    return { width: cross.width, height: cross.height, cross };
   }
-  return { width: proj.texture.width, height: proj.texture.height, crossFaceSize: 0 };
+  return { width: proj.texture.width, height: proj.texture.height, cross: null };
 }
 
 export function effectiveZoom(ctx: StudioContext): number {
@@ -101,7 +101,42 @@ export function ensureCompareSnap(ctx: StudioContext): void {
   captureCompareSnap(ctx, false);
 }
 
+/** Texture the resolution select describes: the Forward face's texture in 6-Face mode, else the edited one. */
+export function texSizeReference(ctx: StudioContext): { width: number; height: number } {
+  const proj = ctx.store.project;
+  if (isCrossMode(ctx)) {
+    const box = proj.elements[0] as StudioBox;
+    return findTextureSlot(proj, box.faces.south.textureId);
+  }
+  return proj.texture;
+}
+
+/** Labels the resolution options with the real aspect (32x64, not 32x32) and selects the current width. */
+export function syncTexSizeSelect(ctx: StudioContext): void {
+  const sel = ctx.root.querySelector<HTMLSelectElement>('#st-tex-size');
+  if (!sel) return;
+  const ref = texSizeReference(ctx);
+  const aspect = ref.height / Math.max(1, ref.width);
+  sel.querySelector('option[data-custom]')?.remove();
+  const opts = () => Array.from(sel.querySelectorAll<HTMLOptionElement>('option') ?? []);
+  for (const o of opts()) {
+    const w = Number(o.value);
+    o.textContent = `${w}x${Math.max(1, Math.round(w * aspect))}`;
+  }
+  const list = opts();
+  if (list.length && !list.some((o) => Number(o.value) === ref.width)) {
+    // Odd sizes (48x96 from a game file) still show as the current value instead of a blank select.
+    const o = document.createElement('option');
+    o.value = String(ref.width);
+    o.dataset.custom = '1';
+    o.textContent = `${ref.width}x${ref.height}`;
+    sel.insertBefore(o, list.find((x) => Number(x.value) > ref.width) ?? null);
+  }
+  sel.value = String(ref.width);
+}
+
 export function syncCubeMapBar(ctx: StudioContext): void {
+  syncTexSizeSelect(ctx);
   const bar = ctx.root.querySelector<HTMLElement>('#st-cube-map-bar');
   if (!bar) return;
   const isUnitCube = isUnitCubicBox(ctx.store.project);
@@ -294,10 +329,10 @@ export function renderMini3dCanvas(ctx: StudioContext): void {
   const proj = ctx.store.project;
   const layer = ctx.store.activeLayer;
   const cross = isCrossMode(ctx);
-  let src: Uint8Array, width: number, height: number, faceSize = 0;
+  let src: Uint8Array, width: number, height: number, layout: CubeCrossLayout | null = null;
   if (cross) {
     const c = composeCubeCross(proj, layer);
-    src = c.rgba; width = c.width; height = c.height; faceSize = c.faceSize;
+    src = c.rgba; width = c.width; height = c.height; layout = c.layout;
   } else {
     src = proj.texture[layer]; width = proj.texture.width; height = proj.texture.height;
   }
@@ -319,9 +354,16 @@ export function renderMini3dCanvas(ctx: StudioContext): void {
   if (ctx.hover3dTexel) {
     let hx = ctx.hover3dTexel.px, hy = ctx.hover3dTexel.py;
     let show = ctx.hover3dTexel.slotId === activeTextureSlotId(proj);
-    if (cross && faceSize > 0) {
-      const cell = CUBE_CROSS_LAYOUT.find((c) => c.studioFace === ctx.hover3dTexel!.face);
-      if (cell) { hx += cell.col * faceSize; hy += cell.row * faceSize; show = true; }
+    if (layout) {
+      const cell = layout.cells.find((c) => c.studioFace === ctx.hover3dTexel!.face);
+      if (cell) {
+        // The hover texel is in the face's own texture; scale it into the face's cross cell.
+        const uv = (proj.elements[0] as StudioBox).faces[cell.studioFace].uv;
+        const fw = Math.max(1, Math.abs(uv[2] - uv[0])), fh = Math.max(1, Math.abs(uv[3] - uv[1]));
+        hx = cell.rect[0] + ((hx - Math.min(uv[0], uv[2])) * (cell.rect[2] - cell.rect[0])) / fw;
+        hy = cell.rect[1] + ((hy - Math.min(uv[1], uv[3])) * (cell.rect[3] - cell.rect[1])) / fh;
+        show = true;
+      }
     }
     if (show) {
       mctx.strokeStyle = '#ffffff';
@@ -335,7 +377,7 @@ export function renderCanvas2d(ctx: StudioContext): void {
   const c2d = q<HTMLCanvasElement>(ctx, '#st-canvas');
   const proj = ctx.store.project;
   const layer = ctx.store.activeLayer;
-  const { width, height, crossFaceSize } = getCanvasTexDims(ctx);
+  const { width, height, cross } = getCanvasTexDims(ctx);
   const z = effectiveZoom(ctx);
   const targetW = width * z;
   const targetH = height * z;
@@ -344,13 +386,13 @@ export function renderCanvas2d(ctx: StudioContext): void {
 
   const ctx2d = c2d.getContext('2d')!;
   let src: Uint8Array;
-  if (crossFaceSize > 0) {
+  if (cross) {
     if (ctx.compareHeld && ctx.compareCrossTex && ctx.compareCrossTex.width === width && ctx.compareCrossTex.height === height) {
       src = ctx.compareCrossTex[layer];
-    } else if (ctx.activeCrossSession && ctx.activeCrossSession.faceSize === crossFaceSize) {
+    } else if (ctx.activeCrossSession && ctx.activeCrossSession.layout === cross) {
       src = ctx.activeCrossSession.tex[layer];
     } else {
-      src = composeCubeCross(proj, layer).rgba;
+      src = composeCubeCross(proj, layer, cross).rgba;
     }
   } else if (
     ctx.compareHeld && ctx.compareSnap && ctx.compareSnap.slotId === activeTextureSlotId(proj) &&
@@ -363,15 +405,18 @@ export function renderCanvas2d(ctx: StudioContext): void {
 
   compositeRgbaToCtx(ctx, ctx2d, width, height, src);
 
-  if (crossFaceSize > 0) {
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 4; c++) {
-        if (!CUBE_CROSS_LAYOUT.some((x) => x.col === c && x.row === r)) {
-          ctx2d.fillStyle = '#111114';
-          ctx2d.fillRect(c * crossFaceSize * z, r * crossFaceSize * z, crossFaceSize * z, crossFaceSize * z);
-        }
-      }
+  if (cross) {
+    // The margins around the cross belong to no face: shade them so only the six faces read as paintable.
+    ctx2d.save();
+    ctx2d.fillStyle = '#111114';
+    ctx2d.beginPath();
+    ctx2d.rect(0, 0, width * z, height * z);
+    for (const cell of cross.cells) {
+      const [x0, y0, x1, y1] = cell.rect;
+      ctx2d.rect(x0 * z, y0 * z, (x1 - x0) * z, (y1 - y0) * z);
     }
+    ctx2d.fill('evenodd');
+    ctx2d.restore();
   }
 
   if (ctx.showPixelGrid && z >= 4) {
@@ -383,30 +428,38 @@ export function renderCanvas2d(ctx: StudioContext): void {
     ctx2d.stroke();
   }
 
-  if (crossFaceSize > 0) {
+  if (cross) {
     ctx2d.font = '10px "Cascadia Mono", Consolas, monospace';
     ctx2d.textBaseline = 'top';
-    const cw = crossFaceSize * z;
-    for (const cell of CUBE_CROSS_LAYOUT) {
-      const x0 = cell.col * cw, y0 = cell.row * cw;
-      ctx2d.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx2d.lineWidth = 1;
-      ctx2d.strokeRect(x0 + 0.5, y0 + 0.5, cw - 1, cw - 1);
-      if (cw >= 32) {
-        const lbl = cell.spaceboxFace;
-        const tw = lbl.length * 6 + 6;
+    const box = proj.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+    for (const cell of cross.cells) {
+      const x0 = cell.rect[0] * z, y0 = cell.rect[1] * z;
+      const cw = (cell.rect[2] - cell.rect[0]) * z, ch = (cell.rect[3] - cell.rect[1]) * z;
+      const selected = ctx.editMode === 'edit' && ctx.selectedFace === cell.studioFace;
+      ctx2d.strokeStyle = selected ? '#d9822b' : 'rgba(255, 255, 255, 0.25)';
+      ctx2d.lineWidth = selected ? 2 : 1;
+      ctx2d.strokeRect(x0 + 0.5, y0 + 0.5, cw - 1, ch - 1);
+      if (cw >= 32 && ch >= 14) {
+        // Face name, the face's own texture size, and a link mark when other faces paint the same pixels.
+        const uv = box?.faces[cell.studioFace].uv;
+        const res = uv ? `${Math.round(Math.abs(uv[2] - uv[0]))}x${Math.round(Math.abs(uv[3] - uv[1]))}` : '';
+        const parts: string[] = [cell.spaceboxFace];
+        if (cw >= 90 && res) parts.push(res);
+        if (cell.sharedWith.length) parts.push(cw >= 130 ? `shared x${cell.sharedWith.length + 1}` : '\u21c4');
+        const lbl = parts.join(' \u00b7 ');
+        const tw = Math.min(cw - 2, lbl.length * 6 + 6);
         ctx2d.fillStyle = 'rgba(14, 14, 18, 0.72)';
-        ctx2d.fillRect(x0 + 1, y0 + 1, Math.min(cw - 2, tw), 13);
-        ctx2d.fillStyle = '#d9822b';
-        ctx2d.fillText(lbl, x0 + 4, y0 + 2);
+        ctx2d.fillRect(x0 + 1, y0 + 1, tw, 13);
+        ctx2d.fillStyle = cell.sharedWith.length ? '#9fc5eb' : '#d9822b';
+        ctx2d.fillText(lbl, x0 + 4, y0 + 2, Math.max(1, tw - 4));
       }
     }
   }
 
   if (ctx.editMode === 'paint' && ctx.symmetryMode !== 'off') {
     const symRect: UVRectPx =
-      crossFaceSize > 0 && ctx.hover2dPx
-        ? cubeCrossCellAt(ctx.hover2dPx[0], ctx.hover2dPx[1], crossFaceSize)?.cellRect ?? [0, 0, width, height]
+      cross && ctx.hover2dPx
+        ? cubeCrossCellAt(ctx.hover2dPx[0], ctx.hover2dPx[1], cross)?.cellRect ?? [0, 0, width, height]
         : ctx.hover2dPx
         ? findFaceClipRect2d(ctx, ctx.hover2dPx[0], ctx.hover2dPx[1]) ?? [0, 0, width, height]
         : [0, 0, width, height];
@@ -423,7 +476,7 @@ export function renderCanvas2d(ctx: StudioContext): void {
     ctx2d.restore();
   }
 
-  if (crossFaceSize === 0 && ctx.showTileGuides && proj.uvRegions?.length) {
+  if (!cross && ctx.showTileGuides && proj.uvRegions?.length) {
     ctx2d.font = '10px "Cascadia Mono", Consolas, monospace';
     ctx2d.textBaseline = 'top';
     for (const r of proj.uvRegions) {
@@ -446,11 +499,11 @@ export function renderCanvas2d(ctx: StudioContext): void {
     if (ctx.painting2d && ctx.shapeStartPx && ctx.lastPaintPx && (ctx.drawTool === 'line' || ctx.drawTool === 'rect' || ctx.drawTool === 'circle')) {
       const [sx, sy] = ctx.shapeStartPx;
       const [ex, ey] = ctx.lastPaintPx;
-      const clipRect = crossFaceSize > 0
-        ? (ctx.clipToFace ? cubeCrossCellAt(sx, sy, crossFaceSize)?.cellRect : undefined)
+      const clipRect = cross
+        ? (ctx.clipToFace ? cubeCrossCellAt(sx, sy, cross)?.cellRect : undefined)
         : findFaceClipRect2d(ctx, sx, sy);
-      const symBounds: UVRectPx = crossFaceSize > 0
-        ? cubeCrossCellAt(sx, sy, crossFaceSize)?.cellRect ?? [0, 0, width, height]
+      const symBounds: UVRectPx = cross
+        ? cubeCrossCellAt(sx, sy, cross)?.cellRect ?? [0, 0, width, height]
         : clipRect ?? [0, 0, width, height];
       const pts = previewShapePixels(ctx.drawTool, sx, sy, ex, ey, {
         fillShapes: ctx.fillShapes, symmetry: ctx.symmetryMode, symmetryBounds: symBounds, clipRect,
@@ -473,9 +526,9 @@ export function renderCanvas2d(ctx: StudioContext): void {
     }
   }
 
-  if (ctx.editMode === 'edit' && crossFaceSize === 0) {
+  if (ctx.editMode === 'edit' && !cross) {
     drawUvEditOverlay(ctx, ctx2d, z);
-  } else if (ctx.editMode === 'paint' && crossFaceSize === 0 && ctx.showUvOverlay) {
+  } else if (ctx.editMode === 'paint' && !cross && ctx.showUvOverlay) {
     const segs = computeElementUvSegments(projectOnActiveSlot(ctx));
     ctx2d.lineWidth = 1;
     ctx2d.strokeStyle = 'rgba(89, 194, 255, 0.50)';

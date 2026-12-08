@@ -7,7 +7,7 @@ import type { TransformControls } from 'three/examples/jsm/controls/TransformCon
 import {
   DEFAULT_GRID_STEPS, GRID_STEP_OPTIONS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS, STUDIO_TEX_SIZES,
   detectCubeMapping, gridStepLabel, isGridSteps, isUnitCubicBox,
-  type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
+  type CubeCrossLayout, type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
 } from '../../core/model-studio';
 import { BLOCK_FIELD_HELP } from '../../core/spacebox-help';
@@ -144,7 +144,7 @@ export interface StudioContext {
   hover3dTexel: { slotId: string; px: number; py: number; face: string } | null;
   hover2dPx: [number, number] | null;
   paintVisited: Set<number> | null;
-  activeCrossSession: { faceSize: number; tex: StudioTexture; clipRect?: UVRectPx } | null;
+  activeCrossSession: { layout: CubeCrossLayout; tex: StudioTexture; base: StudioTexture; clipRect?: UVRectPx } | null;
   panning2d: { startX: number; startY: number; scrollLeft: number; scrollTop: number } | null;
   spaceHeld: boolean;
   tempOrbitLmb: boolean;
@@ -461,9 +461,9 @@ export function renderStudioShell(ctx: StudioContext): void {
           <div class="tp-cubebar" id="st-cube-map-bar">
             <span style="font-size:10px;color:var(--dim);font-weight:600;">CUBE MAP</span>
             <div class="seg" id="st-cubemap-seg">
-              <button type="button" data-cubemap="single" title="One texture applied to all 6 faces (All)">1-Face (All)</button>
-              <button type="button" data-cubemap="six_face" title="Unfolded 4x3 cross: paint Up, Down, Left, Right, Forward, Back">6-Face Cross</button>
-              <button type="button" data-cubemap="custom" title="Custom Box Net / per-face UVs">Custom UV</button>
+              <button type="button" data-cubemap="single" title="One texture on all six faces. Switching here keeps the Forward face's art (asks first if other faces differ).">1-Face (All)</button>
+              <button type="button" data-cubemap="six_face" title="Each face has its own texture, shown on an unfolded cross in the block's real proportions. Switching here copies every face 1:1, nothing is resized.">6-Face Cross</button>
+              <button type="button" data-cubemap="custom" title="Free UV rectangles: place each face anywhere on the texture (Box Net, atlases). Switching here keeps the current UVs.">Custom UV</button>
             </div>
           </div>
           <div class="box" id="st-uv-edit-bar" style="padding:5px 6px;">

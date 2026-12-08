@@ -3,10 +3,10 @@
 
 import type * as THREE from 'three';
 import {
-  activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt,
-  detectCubeMapping, dimGlowColor, elementUvRects, readPixel, resizeProjectTexture,
-  stampBevel, stampHazardStripes, stampRivets, switchCubeMapping,
-  type CubeMappingMode, type StudioTexSize, type StudioTexture, type TextureLayer, type UVRectPx,
+  CUBE_CROSS_LAYOUT, activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt,
+  detectCubeMapping, dimGlowColor, elementUvRects, facesDifferingFromForward, planCubeCross, readPixel,
+  resizeProjectTexture, scaleCubeFaceTextures, stampBevel, stampHazardStripes, stampRivets, switchCubeMapping,
+  type CubeMappingMode, type StudioTexture, type TextureLayer, type UVRectPx,
 } from '../../core/model-studio';
 import {
   applyShapeTool, bucketFill, shiftTexturePixels, stampBrushDab, strokeBrushLine,
@@ -17,6 +17,7 @@ import { CompactColorPicker } from '../components/color-picker';
 import {
   captureCompareSnap, effectiveZoom, ensureCompareSnap, findFaceClipRect2d,
   findFaceClipRect3d, getCanvasTexDims, getCurrentPaletteRgba, renderCanvas2d, renderMini3dCanvas,
+  texSizeReference,
 } from './canvas-2d-renderer';
 import {
   ZOOM_STEPS, emitStoreChange, hexToRgba, isCrossMode, pushStudioUndo, q,
@@ -143,14 +144,16 @@ export function setActiveLayer(ctx: StudioContext, layer: TextureLayer): void {
 export function openCrossSession(
   ctx: StudioContext,
   clipAt?: [number, number],
-): { faceSize: number; tex: StudioTexture; clipRect?: UVRectPx } {
+): NonNullable<StudioContext['activeCrossSession']> {
   const proj = ctx.store.project;
-  const onC = composeCubeCross(proj, 'on');
-  const offC = composeCubeCross(proj, 'off');
-  const emC = composeCubeCross(proj, 'em');
+  const layout = planCubeCross(proj);
+  const onC = composeCubeCross(proj, 'on', layout);
+  const offC = composeCubeCross(proj, 'off', layout);
+  const emC = composeCubeCross(proj, 'em', layout);
   const tex: StudioTexture = { width: onC.width, height: onC.height, on: onC.rgba, off: offC.rgba, em: emC.rgba };
-  const clipRect = ctx.clipToFace && clipAt ? cubeCrossCellAt(clipAt[0], clipAt[1], onC.faceSize)?.cellRect : undefined;
-  ctx.activeCrossSession = { faceSize: onC.faceSize, tex, clipRect };
+  const base: StudioTexture = { width: tex.width, height: tex.height, on: tex.on.slice(), off: tex.off.slice(), em: tex.em.slice() };
+  const clipRect = ctx.clipToFace && clipAt ? cubeCrossCellAt(clipAt[0], clipAt[1], layout)?.cellRect : undefined;
+  ctx.activeCrossSession = { layout, tex, base, clipRect };
   return ctx.activeCrossSession;
 }
 
@@ -158,7 +161,7 @@ export function flushCrossSession(ctx: StudioContext, allLayers: boolean): void 
   const sess = ctx.activeCrossSession;
   if (!sess) return;
   const layers: TextureLayer[] = allLayers ? ['on', 'off', 'em'] : [ctx.store.activeLayer];
-  for (const l of layers) applyCrossBufferToSlots(ctx.store.project, l, sess.tex[l], sess.faceSize);
+  for (const l of layers) applyCrossBufferToSlots(ctx.store.project, l, sess.tex[l], sess.layout, sess.base[l]);
   syncGpuTextures(ctx);
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);
@@ -224,12 +227,24 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     const mode = btn.dataset.cubemap as CubeMappingMode;
     const proj = ctx.store.project;
     if (mode === detectCubeMapping(proj)) return;
+    if (mode === 'single') {
+      // Only the Forward face survives; say which faces would change before doing it.
+      const differ = facesDifferingFromForward(proj);
+      if (differ.length) {
+        const names = differ.map((f) => CUBE_CROSS_LAYOUT.find((c) => c.studioFace === f)?.spaceboxFace ?? f).join(', ');
+        const ok = typeof confirm !== 'function' || confirm(
+          `1-Face (All) puts the Forward face's texture on all six faces.\n\n` +
+          `${names} ${differ.length === 1 ? 'has' : 'have'} different art that will be replaced. Undo (Ctrl+Z) brings it back.\n\nContinue?`,
+        );
+        if (!ok) return;
+      }
+    }
     pushStudioUndo(ctx);
+    ctx.activeCrossSession = null;
     if (mode === 'custom') {
       proj.meta.cubeMapping = 'custom';
     } else {
       switchCubeMapping(proj, mode);
-      if (mode === 'six_face' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
     }
     captureCompareSnap(ctx, true);
     allocateGpuTextures(ctx);
@@ -238,25 +253,37 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     emitStoreChange(ctx, 'paint');
     ctx.cb.onStatus(
       mode === 'six_face'
-        ? 'Switched to 6-Face Unfolded Cross (Up/Down/Left/Right/Forward/Back)'
+        ? '6-Face Cross: every face now has its own texture, copied 1:1. Paint each face on the unfolded cross.'
         : mode === 'single'
-        ? 'Switched to 1-Face (All) native block mapping'
-        : 'Switched to Custom per-face UV mapping',
+        ? '1-Face (All): the Forward face texture is on all six faces.'
+        : 'Custom UV: place each face rectangle freely on the texture.',
     );
   });
 
   q(ctx, '#st-tex-size').addEventListener('change', (e) => {
-    const nextSize = Number((e.target as HTMLSelectElement).value) as StudioTexSize;
+    const sel = e.target as HTMLSelectElement;
+    const nextW = Number(sel.value);
     const proj = ctx.store.project;
-    if (isCrossMode(ctx)) {
-      if (nextSize === composeCubeCross(proj, 'on').faceSize) return;
-      pushStudioUndo(ctx);
-      switchCubeMapping(proj, 'six_face', nextSize);
-    } else {
-      if (nextSize === proj.texture.width && nextSize === proj.texture.height) return;
-      pushStudioUndo(ctx);
-      resizeProjectTexture(proj, nextSize, nextSize);
+    const cross = isCrossMode(ctx);
+    // The select shows the width of the edited texture (the Forward face in 6-Face mode); height keeps its aspect.
+    const ref = texSizeReference(ctx);
+    if (!(nextW > 0) || nextW === ref.width) return;
+    const factor = nextW / ref.width;
+    const nextH = Math.max(1, Math.round(ref.height * factor));
+    if (factor < 1) {
+      const what = cross ? 'all six face textures' : 'the texture';
+      const ok = typeof confirm !== 'function' || confirm(
+        `Lower ${what} from ${ref.width}x${ref.height} to ${nextW}x${nextH}?\n\n` +
+        `Pixels get merged, so fine detail is lost and the texture will look different. ` +
+        `Going back up will not restore it; Undo (Ctrl+Z) will.`,
+      );
+      if (!ok) { sel.value = String(ref.width); return; }
     }
+    pushStudioUndo(ctx);
+    ctx.activeCrossSession = null;
+    if (cross) scaleCubeFaceTextures(proj, factor);
+    else resizeProjectTexture(proj, nextW, nextH);
+    ctx.cb.onStatus(`Texture ${factor < 1 ? 'lowered' : 'raised'} to ${nextW}x${nextH}${cross ? ' (all faces scaled alike)' : ''}`);
     captureCompareSnap(ctx, true);
     blockThumbCache.invalidate(proj.meta.blockId);
     allocateGpuTextures(ctx);
@@ -411,7 +438,7 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
 
     if (crossMode) {
       const sess = openCrossSession(ctx, [px, py]);
-      const cell = cubeCrossCellAt(px, py, sess.faceSize);
+      const cell = cubeCrossCellAt(px, py, sess.layout);
       const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
       if (ctx.drawTool === 'fill') {
         if (cell) bucketFill(sess.tex, px, py, paintOptsFor(ctx, 'fill', cell.cellRect, symBounds));
@@ -457,8 +484,8 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     const layer = ctx.store.activeLayer;
     if (hoverChanged) {
       const dims = getCanvasTexDims(ctx);
-      if (dims.crossFaceSize > 0) {
-        const cell = cubeCrossCellAt(px, py, dims.crossFaceSize);
+      if (dims.cross) {
+        const cell = cubeCrossCellAt(px, py, dims.cross);
         q(ctx, '#st-px-readout').textContent = cell
           ? `Px ${cell.localX}, ${cell.localY} (${layer}) • ${cell.spaceboxFace}`
           : `Px ${px}, ${py} (empty cross margin)`;
@@ -495,7 +522,7 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
       if (dx !== 0 || dy !== 0) {
         ctx.shapeStartPx = [px, py];
         if (ctx.activeCrossSession) {
-          const cell = cubeCrossCellAt(px, py, ctx.activeCrossSession.faceSize);
+          const cell = cubeCrossCellAt(px, py, ctx.activeCrossSession.layout);
           if (cell) shiftTexturePixels(ctx.activeCrossSession.tex, dx, dy, 'all', cell.cellRect, true);
           flushCrossSession(ctx, true);
         } else {
@@ -514,7 +541,7 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
       const [lx, ly] = ctx.lastPaintPx ?? [px, py];
       if (ctx.activeCrossSession) {
         const sess = ctx.activeCrossSession;
-        const cell = cubeCrossCellAt(px, py, sess.faceSize);
+        const cell = cubeCrossCellAt(px, py, sess.layout);
         const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
         strokeBrushLine(sess.tex, lx, ly, px, py, paintOptsFor(ctx, ctx.drawTool, sess.clipRect, symBounds), ctx.paintVisited ?? undefined);
         ctx.lastPaintPx = [px, py];
@@ -544,7 +571,7 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     if (ctx.drawTool === 'line' || ctx.drawTool === 'rect' || ctx.drawTool === 'circle') {
       if (ctx.activeCrossSession) {
         const sess = ctx.activeCrossSession;
-        const cell = cubeCrossCellAt(sx, sy, sess.faceSize);
+        const cell = cubeCrossCellAt(sx, sy, sess.layout);
         const symBounds: UVRectPx = cell?.cellRect ?? [0, 0, sess.tex.width, sess.tex.height];
         applyShapeTool(sess.tex, ctx.drawTool, sx, sy, px, py, paintOptsFor(ctx, ctx.drawTool, sess.clipRect, symBounds));
         flushCrossSession(ctx, false);

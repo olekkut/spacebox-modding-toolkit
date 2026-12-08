@@ -151,7 +151,9 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'encodeLayerPng',
   'ensureTextureSlots',
   'exportBbmodel',
+  'faceNativeSize',
   'faceTexelAt',
+  'facesDifferingFromForward',
   'findTextureSlot',
   'flattenTextureSlots',
   'floodFill',
@@ -169,11 +171,13 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'paintPixel',
   'parseObjToStudioMesh',
   'planBoxNet',
+  'planCubeCross',
   'pxToBlock',
   'readPixel',
   'registerCustomBlockInGameSet',
   'renderStudioModIcon',
   'resizeProjectTexture',
+  'scaleCubeFaceTextures',
   'rotatePointDeg',
   'setActiveTextureSlot',
   'setElementPivot',
@@ -262,7 +266,7 @@ describe('Barrel Export & Characterization Contracts — model-studio & studio-w
     expect(cross.rgba.length).toBe(cross.width * cross.height * 4);
     cross.rgba[0] = 255;
     cross.rgba[3] = 255;
-    modelStudio.applyCrossBufferToSlots(cubeProj, 'on', cross.rgba, cross.faceSize);
+    modelStudio.applyCrossBufferToSlots(cubeProj, 'on', cross.rgba, cross.layout);
     expect(cubeProj.textures?.length).toBe(6);
 
     // Multi-slot flatten + UV segments characterization

@@ -120,13 +120,18 @@ export {
   composeCubeCross,
   cubeCrossCellAt,
   detectCubeMapping,
+  faceNativeSize,
   faceTexelAt,
+  facesDifferingFromForward,
   isUnitCubicBox,
   packFaceRects,
   planBoxNet,
+  planCubeCross,
+  scaleCubeFaceTextures,
   switchCubeMapping,
   unwrapSingleBoxNet,
 } from "./studio/cube-mapping";
+export type { CubeCrossCellRect, CubeCrossLayout } from "./studio/cube-mapping";
 
 export {
   allocateElementUv,

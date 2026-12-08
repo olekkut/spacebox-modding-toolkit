@@ -28,7 +28,7 @@ import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
 import { UV_FACES } from '../../core/uv-edit';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { downloadBlob } from '../components/render-preserve';
-import { captureCompareSnap, renderCanvas2d } from './canvas-2d-renderer';
+import { captureCompareSnap, renderCanvas2d, syncTexSizeSelect } from './canvas-2d-renderer';
 import {
   effectiveStudioBlockType,
   emitStoreChange,
@@ -200,7 +200,7 @@ export function renderMeta(ctx: StudioContext): void {
   q<HTMLInputElement>(ctx, '#st-transp').checked = m.isTransparent;
   q<HTMLInputElement>(ctx, '#st-ispatch').checked = Boolean(m.isPatch);
   q<HTMLInputElement>(ctx, '#st-recipe').value = m.ingredients.map((r) => `${r.item}:${r.qty}`).join(', ');
-  q<HTMLSelectElement>(ctx, '#st-tex-size').value = String(proj.texture.width);
+  syncTexSizeSelect(ctx);
   renderValidation(ctx);
   if (ctx.showRawJson) renderRawJson(ctx);
 }

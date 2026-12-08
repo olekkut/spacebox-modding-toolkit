@@ -6,6 +6,7 @@ import {
   activeTextureSlotId,
   addTextureSlot,
   applyBoxNetUnwrap,
+  cubeCrossCellAt,
   decodePngToRgba,
   findTextureSlot,
   setActiveTextureSlot,
@@ -215,6 +216,13 @@ export function texPxAt(ctx: StudioContext, ev: { clientX: number; clientY: numb
 
 export function uvPointerDown(ctx: StudioContext, e: PointerEvent): void {
   const [px, py] = texPxAt(ctx, e);
+  const cross = getCanvasTexDims(ctx).cross;
+  if (cross) {
+    // 6-Face Cross: every face fills its own texture, so a click just picks the face (no rectangles to drag).
+    const cell = cubeCrossCellAt(px, py, cross);
+    if (cell) selectFace(ctx, cell.studioFace);
+    return;
+  }
   const grab = Math.max(0.75, 6 / effectiveZoom(ctx));
   const proj = ctx.store.project;
   const sel = selectedElement(ctx);
@@ -306,6 +314,8 @@ export function uvHoverCursor(ctx: StudioContext, e: PointerEvent): string {
   const el = selectedElement(ctx);
   if (!el) return 'default';
   const [px, py] = texPxAt(ctx, e);
+  const cross = getCanvasTexDims(ctx).cross;
+  if (cross) return cubeCrossCellAt(px, py, cross) ? 'pointer' : 'default';
   const grab = Math.max(0.75, 6 / effectiveZoom(ctx));
   let handle: UvHandle | null = null;
   if (el.kind === 'box') {
