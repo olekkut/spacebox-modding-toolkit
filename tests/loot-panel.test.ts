@@ -42,6 +42,21 @@ describe('LootPanel Component Unit Tests', () => {
     vi.restoreAllMocks();
   });
 
+  it('renaming a table onto a taken id says so and keeps the field in step', () => {
+    const errors: string[] = [];
+    const panel = new LootPanel(container as any, store, { ...cb, onError: (m: string) => errors.push(m) });
+    panel.mount();
+    const idIn = container.querySelector<MockElement>('#lt-table-id-in')!;
+    const current = idIn.value;
+    const other = current === 'alien_chest' ? 'spacer_salvage' : 'alien_chest';
+    idIn.value = other;
+    idIn.dispatchEvent({ type: 'change' } as any);
+    expect(errors.at(-1)).toContain('already uses');
+    expect(idIn.value).toBe(current);
+    expect(store.entities.lootTables.size).toBe(2);
+    panel.destroy();
+  });
+
   it('duplicating one table twice keeps both copies', () => {
     const panel = new LootPanel(container as any, store, cb);
     panel.mount();

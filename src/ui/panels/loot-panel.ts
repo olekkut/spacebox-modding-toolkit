@@ -511,6 +511,10 @@ export class LootPanel {
           before: beforeSnap,
           after: afterSnap,
         });
+      } else if (newId !== this.selectedTableId) {
+        // Said nothing before: the field kept the typed id while the table kept its old one.
+        this.cb.onError(newId ? `Another loot table already uses the id "${newId}"` : 'A loot table needs an id');
+        tableIdIn.value = this.selectedTableId ?? '';
       }
     };
     renameBtn?.addEventListener('click', handleRename);
