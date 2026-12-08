@@ -341,7 +341,17 @@ export class StudioStore {
   // --- Undo / Redo Stacks ---
 
   historyForCurrent(): { undo: ProjectSnapshot[]; redo: ProjectSnapshot[] } { return historyForCurrentBlock(this); }
-  renameProjectBlockId(project: StudioProject, nextId: string): void { renameProjectBlockIdOnHost(this, project, nextId); }
+  /** Renames a block. Refuses (returns false) an empty id or one another block in the mod already uses. */
+  renameProjectBlockId(project: StudioProject, nextId: string): boolean {
+    const id = nextId.trim();
+    if (!id || this.blockIdTaken(id, project)) return false;
+    renameProjectBlockIdOnHost(this, project, id);
+    return true;
+  }
+  /** Whether a block other than `except` has this id. */
+  blockIdTaken(id: string, except?: StudioProject): boolean {
+    return this.workspace.projects.some((p) => p !== except && p.meta.blockId === id);
+  }
 
   historyTimeline(): { past: Array<{ label: string; at?: number; parts?: number }>; future: number } {
     return buildHistoryTimeline(this);

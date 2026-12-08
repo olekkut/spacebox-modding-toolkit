@@ -84,9 +84,8 @@ export function renameProjectBlockIdOnHost(
   if (prevId !== nextId && host.undoMap.has(prevId)) {
     const hist = host.undoMap.get(prevId)!;
     host.undoMap.delete(prevId);
-    if (!host.undoMap.has(nextId)) {
-      host.undoMap.set(nextId, hist);
-    }
+    // History left under the new id belongs to a block that is gone (callers refuse ids in use): this block's wins.
+    host.undoMap.set(nextId, hist);
   }
 }
 

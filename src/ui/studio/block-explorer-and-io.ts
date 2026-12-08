@@ -28,6 +28,7 @@ import { buildWorkspaceZip, splitMeshComponents } from '../../core/studio-worksp
 import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
 import { UV_FACES } from '../../core/uv-edit';
 import { blockThumbCache } from '../block-thumb-renderer';
+import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
 import { downloadBlob } from '../components/render-preserve';
 import { captureCompareSnap, renderCanvas2d, syncTexSizeSelect } from './canvas-2d-renderer';
 import {
@@ -433,7 +434,13 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
       emitStoreChange(ctx, 'meta');
     });
   };
-  bindMeta('#st-blockid', (v) => { ctx.store.renameProjectBlockId(ctx.store.project, v.trim()); });
+  bindMeta('#st-blockid', (v) => {
+    const input = q<HTMLInputElement>(ctx, '#st-blockid');
+    const id = v.trim();
+    const ok = ctx.store.renameProjectBlockId(ctx.store.project, id);
+    markIdField(input, ok ? null : blockIdProblem(id, ctx.store.blockIdTaken(id, ctx.store.project)));
+  });
+  resetIdField(q<HTMLInputElement>(ctx, '#st-blockid'), () => ctx.store.project.meta.blockId);
   bindMeta('#st-name', (v) => { ctx.store.project.meta.name = v; });
   bindMeta('#st-desc', (v) => { ctx.store.project.meta.description = v; });
   q(ctx, '#st-type').addEventListener('change', (e) => {

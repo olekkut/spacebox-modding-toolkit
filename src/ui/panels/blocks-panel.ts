@@ -1,5 +1,6 @@
 import { StudioStore, cloneStudioProject } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
+import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
 import type { BlockJSON, CubeFace } from '../../core/blocks';
 import { BlockPreview } from '../preview/block-preview';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -1308,9 +1309,15 @@ export class BlocksPanel {
     // Core Input bindings
     const idInput = this.container.querySelector('#blk-id') as HTMLInputElement | null;
     idInput?.addEventListener('input', () => {
-      this.store.renameProjectBlockId(project, idInput.value);
+      const id = idInput.value.trim();
+      if (!this.store.renameProjectBlockId(project, id)) {
+        markIdField(idInput, blockIdProblem(id, this.store.blockIdTaken(id, project)));
+        return;
+      }
+      markIdField(idInput, null);
       this.touch(project);
     });
+    if (idInput) resetIdField(idInput, () => project.meta.blockId);
 
     const nameInput = this.container.querySelector('#blk-name') as HTMLInputElement | null;
     nameInput?.addEventListener('input', () => {
@@ -1509,9 +1516,13 @@ export class BlocksPanel {
             project.meta.rawBlockJson = JSON.parse(JSON.stringify(p)) as Record<string, unknown>;
             if (p.ID && p.ID !== project.meta.blockId) {
               const oldId = String(project.meta.blockId || '');
-              this.store.renameProjectBlockId(project, p.ID);
-              if (oldId) blockThumbCache.invalidate(oldId);
-              blockThumbCache.invalidate(p.ID);
+              if (this.store.renameProjectBlockId(project, p.ID)) {
+                if (oldId) blockThumbCache.invalidate(oldId);
+                blockThumbCache.invalidate(p.ID);
+              } else {
+                (project.meta.rawBlockJson as Record<string, unknown>).ID = oldId;
+                this.callbacks?.onError(`The block keeps the id "${oldId}": ${blockIdProblem(String(p.ID).trim(), this.store.blockIdTaken(String(p.ID).trim(), project))}.`);
+              }
             }
             if (p.Name) project.meta.name = p.Name;
             if (p.Description !== undefined) project.meta.description = p.Description;
