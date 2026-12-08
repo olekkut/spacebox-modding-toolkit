@@ -37,6 +37,7 @@ import {
   type StudioContext,
 } from './studio-state-and-shell';
 import { loadSizeAnchor, saveSizeAnchor, setElementSizeAnchored, type SizeAnchor } from './size-anchor';
+import { referenceDensity, texelDensityWarning } from './texel-density';
 import { selectTextureSlot } from './uv-editor-2d';
 import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizmo } from './viewport-3d';
 
@@ -293,6 +294,11 @@ export function renderElementProps(ctx: StudioContext): void {
   } else if (el.kind === 'mesh') {
     const islands = elementUvRects({ ...ctx.store.project, uvRegions: undefined, elements: [el] }).length;
     extraHtml = `<div class="muted" style="font-size:11px;margin-top:6px">Mesh assembly: ${Math.floor(el.indices.length / 3)} tris, ${islands} UV island${islands === 1 ? '' : 's'}</div>`;
+  }
+
+  const densityWarn = texelDensityWarning(el, referenceDensity(ctx.store.project));
+  if (densityWarn) {
+    extraHtml += `<div class="st-density-warn" role="note" title="Faces whose pixels per block differ from the rest of the model look sharper or blurrier in game. Resize the UV rectangle or the part to match.">Texel density: ${escapeHtml(densityWarn)}</div>`;
   }
 
   host.innerHTML = `
