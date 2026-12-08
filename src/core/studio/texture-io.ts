@@ -449,11 +449,98 @@ export function ensureTextureSlots(project: StudioProject, name = `${project.met
 /** Adds a slot (optionally with RGBA pixels for the Active layer) and makes it the edited texture. */
 export function addTextureSlot(project: StudioProject, name: string, width: number, height: number, onPixels?: Uint8Array): StudioTextureSlot {
   ensureTextureSlots(project);
-  const slot = createTextureSlot(name, width, height);
+  let id = nextTextureSlotId();
+  while (project.textures!.some((t) => t.id === id)) id = nextTextureSlotId();
+  const slot = createTextureSlot(name, width, height, id);
   if (onPixels && onPixels.length === slot.on.length) slot.on.set(onPixels);
   project.textures!.push(slot);
   project.texture = slot;
   return slot;
+}
+
+/**
+ * Gives a new id to every slot whose id an earlier slot already has (saved by older versions, whose ids restarted
+ * after a reload). Faces always found the first slot with an id, so nothing changes on screen. Returns how many
+ * slots got a new id.
+ */
+export function repairDuplicateSlotIds(project: StudioProject): number {
+  const seen = new Set<string>();
+  let fixed = 0;
+  for (const slot of project.textures ?? []) {
+    if (seen.has(slot.id)) {
+      let id = nextTextureSlotId();
+      while (seen.has(id) || project.textures!.some((t) => t.id === id)) id = nextTextureSlotId();
+      slot.id = id;
+      fixed++;
+    }
+    seen.add(slot.id);
+  }
+  return fixed;
+}
+
+/** A part (and, for a box, the face) that shows a texture slot. */
+export interface TextureSlotUse {
+  elementId: string;
+  elementName: string;
+  face?: StudioFaceName;
+}
+
+/** Every visible face or part that samples slot `slotId` (faces without a `textureId` sample the first slot). */
+export function textureSlotUses(project: StudioProject, slotId: string): TextureSlotUse[] {
+  const slot = project.textures?.find((t) => t.id === slotId);
+  if (!slot) return [];
+  const out: TextureSlotUse[] = [];
+  for (const el of project.elements) {
+    if (el.kind === 'box') {
+      for (const face of FACE_ORDER) {
+        if (!el.faces[face].hidden && findTextureSlot(project, el.faces[face].textureId) === slot) {
+          out.push({ elementId: el.id, elementName: el.name, face });
+        }
+      }
+    } else if (findTextureSlot(project, el.textureId) === slot) {
+      out.push({ elementId: el.id, elementName: el.name });
+    }
+  }
+  return out;
+}
+
+/**
+ * Removes slot `slotId` when nothing visible uses it and another slot is left. Hidden faces that still point at it
+ * move to the first remaining slot. Returns false (and changes nothing) otherwise.
+ */
+export function removeTextureSlot(project: StudioProject, slotId: string): boolean {
+  const slots = project.textures;
+  if (!slots || slots.length < 2) return false;
+  const idx = slots.findIndex((t) => t.id === slotId);
+  if (idx < 0 || textureSlotUses(project, slotId).length) return false;
+  const [removed] = slots.splice(idx, 1);
+  const fallback = slots[0]!;
+  for (const el of project.elements) {
+    if (el.kind === 'box') {
+      for (const face of FACE_ORDER) if (el.faces[face].textureId === slotId) el.faces[face].textureId = fallback.id;
+    } else if (el.textureId === slotId) {
+      el.textureId = fallback.id;
+    }
+  }
+  if (project.texture === removed) project.texture = slots[Math.min(idx, slots.length - 1)]!;
+  return true;
+}
+
+/**
+ * Renames slot `slotId`. The name is trimmed, path separators and characters Windows refuses become `_`, `.png` is
+ * added when missing, and a name another slot already has (ignoring case) gets `_2`, `_3`... Returns the name used,
+ * or null when the slot does not exist or the name is empty.
+ */
+export function renameTextureSlot(project: StudioProject, slotId: string, name: string): string | null {
+  const slot = project.textures?.find((t) => t.id === slotId);
+  if (!slot) return null;
+  const base = name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\.png$/i, '').trim();
+  if (!base || /^\.+$/.test(base)) return null;
+  const taken = new Set(project.textures!.filter((t) => t !== slot).map((t) => t.name.toLowerCase()));
+  let candidate = `${base}.png`;
+  for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${base}_${n}.png`;
+  slot.name = candidate;
+  return candidate;
 }
 
 /** Deep copy of the texture(s); `texture` stays on the same slot index. */

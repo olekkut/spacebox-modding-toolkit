@@ -826,6 +826,25 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     slotRows[1]!.click();
     expect(activeTextureSlotId(store.project)).toBe(secondSlotId);
 
+    // Textures panel: rename by double-click, delete an unused texture, keep a used one.
+    addBtn?.click();
+    renderTextureList(ctx);
+    const spareId = activeTextureSlotId(store.project);
+    const nameSpan = [...root.querySelectorAll<HTMLElement>('#st-tex-list [data-slot-rename]')].find((el) => el.dataset.slotRename === spareId)!;
+    nameSpan.dispatchEvent(domEv('dblclick'));
+    const renameInput = root.querySelector<HTMLInputElement>('#st-tex-list .st-tex-rename')!;
+    renameInput.value = 'Spare Panel';
+    renameInput.dispatchEvent(domEv('keydown', { key: 'Enter' }));
+    expect(store.project.textures!.find((t) => t.id === spareId)!.name).toBe('Spare Panel.png');
+    const slotCount = store.project.textures!.length;
+    const delFor = (id: string) => [...root.querySelectorAll<HTMLElement>('#st-tex-list [data-slot-del]')].find((b) => b.dataset.slotDel === id)!;
+    const usedId = store.project.textures![0]!.id;
+    delFor(usedId).click();
+    expect(store.project.textures!.length).toBe(slotCount);
+    delFor(spareId).click();
+    expect(store.project.textures!.length).toBe(slotCount - 1);
+    expect(statuses.at(-1)).toBe('Deleted Spare Panel.png');
+
     const cyl = createCylinderElement({ name: 'UvCyl' });
     const meshEl = parseObjToStudioMesh(
       'o UvMesh\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.1 0.1\nvt 0.9 0.1\nvt 0.5 0.9\nf 1/1 2/2 3/3\n',

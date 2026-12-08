@@ -547,5 +547,8 @@ export interface NetFaceRequest {
   h: number;
 }
 
+// Saved projects keep their slot ids, so a plain counter would hand out `tex_1` again after a reload. The random
+// per-load prefix keeps new ids apart from saved ones; addTextureSlot also checks the project's own ids.
+const slotSession = Math.random().toString(36).slice(2, 7);
 let slotSeq = 1;
-export const nextTextureSlotId = (): string => `tex_${(slotSeq++).toString(36)}`;
+export const nextTextureSlotId = (): string => `tex_${slotSession}${(slotSeq++).toString(36)}`;

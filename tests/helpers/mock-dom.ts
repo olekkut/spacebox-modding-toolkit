@@ -157,6 +157,20 @@ export class MockElement {
     }
   }
 
+  replaceWith(node: MockElement): void {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const idx = parent.children.indexOf(this);
+    if (idx < 0) return;
+    node.parentElement = parent;
+    parent.children[idx] = node;
+    this.parentElement = null;
+  }
+
+  focus(): void {}
+
+  select(): void {}
+
   replaceChildren(...nodes: MockElement[]): void {
     for (const c of this.children) c.parentElement = null;
     this.children = [];

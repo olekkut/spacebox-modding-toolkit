@@ -57,6 +57,10 @@ export type {
 export {
   activeTextureSlotId,
   addTextureSlot,
+  removeTextureSlot,
+  renameTextureSlot,
+  repairDuplicateSlotIds,
+  textureSlotUses,
   blitIntoRect,
   cloneStudioTexture,
   cloneTextureSlots,

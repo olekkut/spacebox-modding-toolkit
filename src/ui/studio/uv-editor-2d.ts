@@ -9,7 +9,10 @@ import {
   cubeCrossCellAt,
   decodePngToRgba,
   findTextureSlot,
+  removeTextureSlot,
+  renameTextureSlot,
   setActiveTextureSlot,
+  textureSlotUses,
   type StudioBox,
   type StudioCylinder,
   type StudioElement,
@@ -72,15 +75,24 @@ export function renderTextureList(ctx: StudioContext): void {
     ? proj.textures
     : [{ ...(proj.texture as StudioTextureSlot), id: '', name: `${proj.meta.texName || proj.meta.blockId}.png` }];
   const active = activeTextureSlotId(proj);
+  const slotted = Boolean(proj.textures?.length);
   host.innerHTML = slots
-    .map(
-      (s) => `
-      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" title="Edit ${escapeHtml(s.name)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+    .map((s) => {
+      const used = slotted ? describeSlotUses(ctx, s.id) : '';
+      const name = escapeHtml(s.name);
+      const rowTitle = !slotted ? `Edit ${s.name}` : used ? `Edit ${s.name}. Used by ${used}` : `Edit ${s.name}. Not used by any face`;
+      const delTitle = used
+        ? `Used by ${used}. Give those faces another texture first`
+        : slots.length < 2 ? 'A model needs at least one texture' : `Delete ${s.name} (not used by any face)`;
+      return `
+      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" title="${escapeHtml(rowTitle)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
         <img src="${slotThumbUrl(ctx, s)}" alt="" width="24" height="24" style="image-rendering:pixelated;flex:none;border:1px solid var(--line2);background:var(--bg);" />
-        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.name)}</span>
+        <span class="st-tex-name"${slotted ? ` data-slot-rename="${escapeHtml(s.id)}" title="${escapeHtml(`${s.name}. Double-click to rename`)}"` : ''} style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
+        ${slotted && !used ? '<small style="color:#d9822b">unused</small>' : ''}
         <small class="muted mono">${s.width}x${s.height}px</small>
-      </div>`,
-    )
+        ${slotted ? `<button type="button" class="st-tex-del" data-slot-del="${escapeHtml(s.id)}"${used || slots.length < 2 ? ' disabled' : ''} title="${escapeHtml(delTitle)}" aria-label="Delete texture ${name}" style="flex:none;padding:0 5px;line-height:16px;">&times;</button>` : ''}
+      </div>`;
+    })
     .join('');
   const el = selectedElement(ctx);
   const hasSlots = Boolean(proj.textures?.length);
@@ -348,6 +360,73 @@ export function uvHoverCursor(ctx: StudioContext, e: PointerEvent): string {
  * After a face gets another texture, a 1-Face / 6-Face block follows what its faces now use (one texture on all six
  * reads as 1-Face, several as 6-Face) instead of keeping a stale mode. Custom UV stays as chosen.
  */
+/** "Up, Down" on a lone cube, "Body (Up), Pipe" on a model with several parts; long lists end in "+N more". */
+function describeSlotUses(ctx: StudioContext, slotId: string): string {
+  const proj = ctx.store.project;
+  const lone = proj.elements.length === 1;
+  const names = textureSlotUses(proj, slotId).map((u) =>
+    u.face ? (lone ? SPACEBOX_FACE_LABEL[u.face] : `${u.elementName} (${SPACEBOX_FACE_LABEL[u.face]})`) : u.elementName,
+  );
+  return names.length > 6 ? `${names.slice(0, 6).join(', ')} +${names.length - 6} more` : names.join(', ');
+}
+
+function deleteTextureSlot(ctx: StudioContext, id: string): void {
+  const proj = ctx.store.project;
+  const slot = proj.textures?.find((t) => t.id === id);
+  if (!slot) return;
+  const used = describeSlotUses(ctx, id);
+  if (used || proj.textures!.length < 2) {
+    ctx.cb.onStatus(used ? `${slot.name} is used by ${used}; give those faces another texture first` : 'A model needs at least one texture');
+    return;
+  }
+  pushStudioUndo(ctx);
+  removeTextureSlot(proj, id);
+  selectTextureSlot(ctx, activeTextureSlotId(proj));
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus(`Deleted ${slot.name}`);
+}
+
+function startTextureRename(ctx: StudioContext, span: HTMLElement, id: string): void {
+  const proj = ctx.store.project;
+  const slot = proj.textures?.find((t) => t.id === id);
+  if (!slot) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = slot.name;
+  input.className = 'st-tex-rename';
+  input.setAttribute('aria-label', `Rename ${slot.name}`);
+  input.style.cssText = 'flex:1;min-width:0;font:inherit;padding:0 3px;';
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (apply: boolean) => {
+    if (done) return;
+    done = true;
+    const before = slot.name;
+    if (apply && input.value.trim() && input.value.trim() !== before) {
+      const next = renameTextureSlot(proj, id, input.value);
+      if (next && next !== before) {
+        // Undo needs the snapshot from before the rename.
+        slot.name = before;
+        pushStudioUndo(ctx);
+        slot.name = next;
+        emitStoreChange(ctx, 'paint');
+        ctx.cb.onStatus(`Renamed ${before} to ${next}`);
+      } else if (!next) {
+        ctx.cb.onStatus('A texture needs a name');
+      }
+    }
+    renderTextureList(ctx);
+  };
+  input.addEventListener('keydown', (ev) => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
 /** Drops a stored 1-Face / 6-Face mode after an edit that may have changed the layout, so the bar shows what the UVs are now. */
 export function redetectCubeMapping(ctx: StudioContext): void {
   const meta = ctx.store.project.meta;
@@ -452,8 +531,19 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
   });
 
   q(ctx, '#st-tex-list').addEventListener('click', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-slot]');
+    const target = e.target as HTMLElement;
+    if (target.closest('.st-tex-rename')) return;
+    const del = target.closest<HTMLButtonElement>('[data-slot-del]');
+    if (del) {
+      if (!del.disabled && del.dataset.slotDel) deleteTextureSlot(ctx, del.dataset.slotDel);
+      return;
+    }
+    const row = target.closest<HTMLElement>('[data-slot]');
     if (row && row.dataset.slot) selectTextureSlot(ctx, row.dataset.slot);
+  });
+  q(ctx, '#st-tex-list').addEventListener('dblclick', (e) => {
+    const span = (e.target as HTMLElement).closest<HTMLElement>('[data-slot-rename]');
+    if (span && span.dataset.slotRename) startTextureRename(ctx, span, span.dataset.slotRename);
   });
   q(ctx, '#st-tex-add').addEventListener('click', () => {
     const proj = ctx.store.project;
