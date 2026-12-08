@@ -45,6 +45,16 @@ describe('pixel-paint engine', () => {
     expect(pal).toEqual(['#ff0000', '#00ff00']);
   });
 
+  it('leaves near-identical shades out of the texture palette', () => {
+    const tex = createStudioTexture(16);
+    for (let x = 0; x < 4; x++) paintPixel(tex, x, 0, [157, 157, 157, 255], 'on', 'on');
+    for (let x = 4; x < 7; x++) paintPixel(tex, x, 0, [158, 157, 157, 255], 'on', 'on');
+    for (let x = 7; x < 9; x++) paintPixel(tex, x, 0, [160, 160, 158, 255], 'on', 'on');
+    paintPixel(tex, 9, 0, [120, 120, 120, 255], 'on', 'on');
+    expect(extractTexturePalette(tex.on)).toEqual(['#9d9d9d', '#787878']);
+    expect(extractTexturePalette(tex.on, 24, 0)).toHaveLength(4);
+  });
+
   it('recolors RGBA hue while preserving alpha and transparent pixels', () => {
     const src = new Uint8Array([
       255, 0, 0, 255,

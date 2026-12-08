@@ -55,6 +55,15 @@ export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
   renderMini3dCanvas(ctx);
 }
 
+/** Eyedropper result: a fully transparent pixel keeps the current colour instead of picking black. */
+function pickColor(ctx: StudioContext, rgba: readonly [number, number, number, number]): void {
+  if (rgba[3] === 0) {
+    ctx.cb.onStatus('Eyedropper: transparent pixel, colour unchanged');
+    return;
+  }
+  setActiveColor(ctx, rgbaToHex([rgba[0], rgba[1], rgba[2], rgba[3]]));
+}
+
 export function setActiveColor(ctx: StudioContext, hex: string, opacity?: number): void {
   ctx.colorHex = hex;
   const colIn = ctx.root.querySelector<HTMLInputElement>('#st-color');
@@ -168,7 +177,7 @@ export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THR
   const px = Math.min(proj.texture.width - 1, Math.max(0, Math.floor(u * proj.texture.width)));
   const py = Math.min(proj.texture.height - 1, Math.max(0, Math.floor((1 - v) * proj.texture.height)));
   if (ctx.drawTool === 'eyedropper') {
-    setActiveColor(ctx, rgbaToHex(readPixel(proj.texture, ctx.store.activeLayer, px, py)));
+    pickColor(ctx, readPixel(proj.texture, ctx.store.activeLayer, px, py));
     return;
   }
   const clipRect = findFaceClipRect3d(ctx, hit);
@@ -389,9 +398,9 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
       if (crossMode) {
         const cross = composeCubeCross(proj, ctx.store.activeLayer);
         const idx = (py * cross.width + px) * 4;
-        setActiveColor(ctx, rgbaToHex([cross.rgba[idx]!, cross.rgba[idx + 1]!, cross.rgba[idx + 2]!, cross.rgba[idx + 3]!]));
+        pickColor(ctx, [cross.rgba[idx]!, cross.rgba[idx + 1]!, cross.rgba[idx + 2]!, cross.rgba[idx + 3]!]);
       } else {
-        setActiveColor(ctx, rgbaToHex(readPixel(proj.texture, ctx.store.activeLayer, px, py)));
+        pickColor(ctx, readPixel(proj.texture, ctx.store.activeLayer, px, py));
       }
       return;
     }

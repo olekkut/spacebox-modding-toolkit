@@ -91,21 +91,32 @@ export function hsvToRgb(h: number, s: number, v: number): [number, number, numb
 }
 
 /** Extracts up to `maxColors` hex colors present in `rgba`, sorted most-frequent first. */
-export function extractTexturePalette(rgba: Uint8Array, maxColors = 24): string[] {
-  const counts = new Map<string, number>();
+/**
+ * Most frequent colours of a texture. Colours closer than `minDistance` (RGB distance) to a
+ * more frequent one are left out, so near-identical shades from noise or dithering do not
+ * fill the swatch list with look-alikes.
+ */
+export function extractTexturePalette(rgba: Uint8Array, maxColors = 24, minDistance = 12): string[] {
+  const counts = new Map<number, number>();
   for (let i = 0; i + 3 < rgba.length; i += 4) {
     if (rgba[i + 3]! <= 10) continue;
-    const hex =
-      '#' +
-      rgba[i]!.toString(16).padStart(2, '0') +
-      rgba[i + 1]!.toString(16).padStart(2, '0') +
-      rgba[i + 2]!.toString(16).padStart(2, '0');
-    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+    const key = (rgba[i]! << 16) | (rgba[i + 1]! << 8) | rgba[i + 2]!;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, Math.max(1, maxColors))
-    .map(([hex]) => hex);
+  const limit = Math.max(1, maxColors);
+  const minSq = minDistance * minDistance;
+  const kept: number[] = [];
+  for (const [key] of Array.from(counts.entries()).sort((a, b) => b[1] - a[1])) {
+    const r = key >> 16, g = (key >> 8) & 255, b = key & 255;
+    const near = kept.some((k) => {
+      const dr = (k >> 16) - r, dg = ((k >> 8) & 255) - g, db = (k & 255) - b;
+      return dr * dr + dg * dg + db * db < minSq;
+    });
+    if (near) continue;
+    kept.push(key);
+    if (kept.length >= limit) break;
+  }
+  return kept.map((k) => '#' + k.toString(16).padStart(6, '0'));
 }
 
 /** Shifts Hue/Saturation/Value across all non-transparent pixels in a copy of `rgba`. */

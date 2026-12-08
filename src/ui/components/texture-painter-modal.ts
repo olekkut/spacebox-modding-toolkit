@@ -701,6 +701,8 @@ export class TexturePainterModal {
       const [px, py] = pxAt(e);
       if (this.tool === 'eyedropper') {
         const c = readPixel(this.tex, this.activeLayer, px, py);
+        // A fully transparent pixel keeps the current colour instead of picking black.
+        if (c[3] === 0) return;
         this.colorHex = rgbaToHex(c);
         this.colorPicker?.setColor(this.colorHex, undefined, true);
         return;
