@@ -187,6 +187,19 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'typeSectionFor',
   'unwrapSingleBoxNet',
   'validateStudioProject',
+  // grid snapping (3D Design viewport)
+  'DEFAULT_GRID_STEPS',
+  'GRID_STEP_OPTIONS',
+  'ROTATION_SNAP_DEG',
+  'getElementWorldMin',
+  'gridStepLabel',
+  'isGridSteps',
+  'isSnapActive',
+  'snapAngleDeg',
+  'snapBoundsToGrid',
+  'snapResizedBounds',
+  'snapToGrid',
+  'snapTranslationDelta',
 ].sort();
 
 const EXPECTED_PRESETS_EXPORTS = ['STUDIO_PRESETS', 'createPresetProject'].sort();

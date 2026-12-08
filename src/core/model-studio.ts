@@ -95,6 +95,21 @@ export {
   setElementSize,
   translateElementBy,
 } from "./studio/mesh-compiler";
+export {
+  DEFAULT_GRID_STEPS,
+  GRID_STEP_OPTIONS,
+  ROTATION_SNAP_DEG,
+  getElementWorldMin,
+  gridStepLabel,
+  isGridSteps,
+  isSnapActive,
+  snapAngleDeg,
+  snapBoundsToGrid,
+  snapResizedBounds,
+  snapToGrid,
+  snapTranslationDelta,
+} from "./studio/grid-snap";
+export type { GridStepsPerBlock } from "./studio/grid-snap";
 
 export {
   applyBoxNetUnwrap,

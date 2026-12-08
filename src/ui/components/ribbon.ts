@@ -115,7 +115,7 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
       b('rb-rotate', 'Rotate', 'rotate', 'Rotate around the pivot [3]', { click: `${S}#st-vp-tools button[data-vptool="rotate"]` }, `${S}#st-vp-tools button[data-vptool="rotate"]`),
       b('rb-pivot', 'Pivot', 'pivot', 'Move the pivot point [4]', { click: `${S}#st-vp-tools button[data-vptool="pivot"]` }, `${S}#st-vp-tools button[data-vptool="pivot"]`),
       b('rb-space', 'World / Local', 'rotate', 'Toggle World / Local gizmo axes [X]', { click: '#st-gizmo-space' }, undefined, undefined, 'Options'),
-      b('rb-snap', 'Snap', 'grid', 'Snap transforms to 1/32 block increments', { click: '#st-snap-grid' }, '#st-snap-grid', undefined, 'Options'),
+      b('rb-snap', 'Snap', 'grid', 'Snap parts to the grid (pick the step next to Snap in the viewport; hold Ctrl while dragging to invert)', { click: '#st-snap-grid' }, '#st-snap-grid', undefined, 'Options'),
     ] },
     { name: 'Arrange', buttons: [
       b('rb-mx', 'Mirror X', 'mirror', 'Mirror the part on X', { click: `${S}button[data-qact="mirror-x"]` }, undefined, undefined, 'Mirror'),

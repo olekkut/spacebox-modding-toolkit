@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
-  STUDIO_BLOCK_TYPES, STUDIO_PRESETS, STUDIO_TEX_SIZES, detectCubeMapping, isUnitCubicBox,
-  type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
+  DEFAULT_GRID_STEPS, GRID_STEP_OPTIONS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS, STUDIO_TEX_SIZES,
+  detectCubeMapping, gridStepLabel, isGridSteps, isUnitCubicBox,
+  type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
 } from '../../core/model-studio';
 import { BLOCK_FIELD_HELP } from '../../core/spacebox-help';
@@ -104,6 +105,10 @@ export interface StudioContext {
   vpTool: ViewportTool;
   gizmoSpace: 'world' | 'local';
   snapGrid: boolean;
+  /** Grid step for snapping, in steps per block (16 = one texel). */
+  gridSteps: GridStepsPerBlock;
+  /** True while Ctrl is held: snapping is temporarily inverted. */
+  snapInvert: boolean;
   previewInactive: boolean;
   autoRotate: boolean;
   showCellBounds: boolean;
@@ -203,11 +208,40 @@ export interface StudioContext {
   boundPointerMove: ((e: PointerEvent) => void) | null;
 }
 
+const SNAP_PREFS_KEY = 'sbx.studio.snap.v1';
+
+/** Snap toggle and grid step, kept in localStorage between sessions. */
+export function loadSnapPrefs(): { on: boolean; steps: GridStepsPerBlock } {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SNAP_PREFS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as { on?: unknown; steps?: unknown };
+      return { on: p.on !== false, steps: isGridSteps(p.steps) ? p.steps : DEFAULT_GRID_STEPS };
+    }
+  } catch { /* storage unavailable or bad JSON */ }
+  return { on: true, steps: DEFAULT_GRID_STEPS };
+}
+
+export function saveSnapPrefs(on: boolean, steps: GridStepsPerBlock): void {
+  try { localStorage.setItem(SNAP_PREFS_KEY, JSON.stringify({ on, steps })); } catch { /* storage unavailable */ }
+}
+
+/** Tooltip for the Snap toggle, naming the step and the Ctrl modifier. */
+export function snapButtonTitle(on: boolean, steps: number): string {
+  const px = 16 / steps;
+  const stepText = `${gridStepLabel(steps)} block (${px} px)`;
+  return on
+    ? `Snap is on: parts move and resize on the ${stepText} grid, rotation in ${ROTATION_SNAP_DEG}° steps. Hold Ctrl while dragging to move freely.`
+    : `Snap is off: parts move freely. Hold Ctrl while dragging to snap to the ${stepText} grid.`;
+}
+
 export function createStudioContext(root: HTMLElement, store: StudioStore, cb: StudioCallbacks): StudioContext {
+  const snapPrefs = loadSnapPrefs();
   return {
     root, store, cb, syncAll: () => {},
     inspectorTab: 'parts', showRawJson: false, blockFilter: '', unitMode: 'px',
-    vpTool: 'translate', gizmoSpace: 'world', snapGrid: true, previewInactive: false,
+    vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
+    previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
     drawTool: 'pencil', viewLayout: 'split', showUvOverlay: true, showTileGuides: true, showPixelGrid: true,
     brushSize: 1, brushOpacity: 1, toolStrength: 0.25, shadeDir: 'lighten',
@@ -524,10 +558,14 @@ export function renderStudioShell(ctx: StudioContext): void {
           </div>
           <div class="seg">
             <button type="button" id="st-gizmo-space" title="Toggle World / Local gizmo axes [X]">World</button>
-            <button type="button" id="st-snap-grid" class="on" title="Snap transforms to 1/32 block increments">Snap</button>
           </div>
         </div>
-        <div class="st-vp-cams" id="st-cam-btns" title="Camera">
+        <div class="st-vp-cams" id="st-cam-btns">
+          <span class="st-snap-ctl" role="group" aria-label="Grid snap">
+            <button type="button" id="st-snap-grid" class="${ctx.snapGrid ? 'on' : ''}" aria-pressed="${ctx.snapGrid}" title="${escapeHtml(snapButtonTitle(ctx.snapGrid, ctx.gridSteps))}">Snap</button>
+            <select id="st-snap-step" title="Grid step in blocks (1/16 = one texel)" aria-label="Grid step">${GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join('')}</select>
+          </span>
+          <span class="st-vp-sep"></span>
           <button type="button" data-cam="iso" title="Home (isometric)">${ribbonIconSvg('home', 14)}</button>
           <button type="button" data-cam="front">Front</button>
           <button type="button" data-cam="top">Top</button>

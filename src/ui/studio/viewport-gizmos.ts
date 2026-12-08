@@ -3,11 +3,19 @@
 
 import * as THREE from 'three';
 import {
+  ROTATION_SNAP_DEG,
   getElementBounds,
   getElementWorldCenter,
+  getElementWorldMin,
+  gridStepLabel,
+  isGridSteps,
+  isSnapActive,
   setElementPivot,
+  setElementPosition,
   setElementSize,
-  snapBlock,
+  snapAngleDeg,
+  snapResizedBounds,
+  snapTranslationDelta,
   translateElementBy,
   type StudioElement,
   type StudioFaceName,
@@ -26,7 +34,9 @@ import {
   emitStoreChange,
   pushStudioUndo,
   q,
+  saveSnapPrefs,
   selectedElement,
+  snapButtonTitle,
   type StudioContext,
   type ViewportTool,
 } from './studio-state-and-shell';
@@ -100,57 +110,108 @@ export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
   syncTransformGizmo(ctx);
 }
 
+/** Grid step (steps per block) in effect right now, or null when snapping is off (Ctrl inverts the toggle). */
+export function activeSnapSteps(ctx: StudioContext): number | null {
+  return isSnapActive(ctx.snapGrid, ctx.snapInvert) ? ctx.gridSteps : null;
+}
+
+function activeRotationSnap(ctx: StudioContext): number | null {
+  return isSnapActive(ctx.snapGrid, ctx.snapInvert) ? ROTATION_SNAP_DEG : null;
+}
+
+/** Resizes a part to new local bounds (any part kind). */
+function setElementBoundsTo(el: StudioElement, min: V3, max: V3): void {
+  setElementSize(el, [max[0] - min[0], max[1] - min[1], max[2] - min[2]]);
+  setElementPosition(el, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]);
+}
+
 export function applyTransformDrag(ctx: StudioContext): void {
   const base = ctx.dragBaseElement;
   const target = selectedElement(ctx);
   if (!base || !target) return;
-  const step = ctx.snapGrid ? 32 : 1000;
+  const steps = activeSnapSteps(ctx);
+  const proxy = ctx.transformProxy;
+  const start = ctx.dragStartPos;
+  const raw: V3 = [proxy.position.x - start.x, proxy.position.y - start.y, proxy.position.z - start.z];
 
   if (ctx.dragPivotSnapshot) {
-    const dx = snapBlock(ctx.transformProxy.position.x - ctx.dragStartPos.x, step);
-    const dy = snapBlock(ctx.transformProxy.position.y - ctx.dragStartPos.y, step);
-    const dz = snapBlock(ctx.transformProxy.position.z - ctx.dragStartPos.z, step);
+    const d = snapTranslationDelta(base.pivot, raw, steps);
     const restored = cloneElement(base);
-    setElementPivot(restored, [base.pivot[0] + dx, base.pivot[1] + dy, base.pivot[2] + dz], true);
+    setElementPivot(restored, [base.pivot[0] + d[0], base.pivot[1] + d[1], base.pivot[2] + d[2]], true);
     Object.assign(target, restored);
+    proxy.position.set(start.x + d[0], start.y + d[1], start.z + d[2]);
     rebuildMeshOnly(ctx);
     ctx.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
     return;
   }
 
   if (ctx.vpTool === 'translate') {
-    const dx = snapBlock(ctx.transformProxy.position.x - ctx.dragStartPos.x, step);
-    const dy = snapBlock(ctx.transformProxy.position.y - ctx.dragStartPos.y, step);
-    const dz = snapBlock(ctx.transformProxy.position.z - ctx.dragStartPos.z, step);
+    // Snap the part's lowest corner onto the grid, so its edges sit on the grid lines, not just its offset.
+    const d = snapTranslationDelta(getElementWorldMin(base), raw, steps);
     const restored = cloneElement(base);
-    translateElementBy(restored, [dx, dy, dz]);
+    translateElementBy(restored, d);
     Object.assign(target, restored);
+    proxy.position.set(start.x + d[0], start.y + d[1], start.z + d[2]);
     rebuildMeshOnly(ctx);
     ctx.pivotMarker.position.set(target.pivot[0], target.pivot[1], target.pivot[2]);
   } else if (ctx.vpTool === 'scale') {
-    const sx = Math.max(0.05, ctx.transformProxy.scale.x);
-    const sy = Math.max(0.05, ctx.transformProxy.scale.y);
-    const sz = Math.max(0.05, ctx.transformProxy.scale.z);
-    const nextSize: V3 = [
-      Math.max(1 / 64, snapBlock(ctx.dragStartSize[0] * sx, step)),
-      Math.max(1 / 64, snapBlock(ctx.dragStartSize[1] * sy, step)),
-      Math.max(1 / 64, snapBlock(ctx.dragStartSize[2] * sz, step)),
-    ];
+    const scale: V3 = [Math.max(0.05, proxy.scale.x), Math.max(0.05, proxy.scale.y), Math.max(0.05, proxy.scale.z)];
+    const b = getElementBounds(base);
+    const next = snapResizedBounds(b.min, b.max, scale, steps);
     const restored = cloneElement(base);
-    setElementSize(restored, nextSize);
+    setElementBoundsTo(restored, next.min, next.max);
     Object.assign(target, restored);
+    // Show the snapped size on the gizmo handles too.
+    const nb = getElementBounds(target);
+    proxy.scale.set(
+      b.size[0] > 1e-6 ? nb.size[0] / b.size[0] : 1,
+      b.size[1] > 1e-6 ? nb.size[1] / b.size[1] : 1,
+      b.size[2] > 1e-6 ? nb.size[2] / b.size[2] : 1,
+    );
     rebuildMeshOnly(ctx);
   } else if (ctx.vpTool === 'rotate') {
     const r2d = 180 / Math.PI;
-    const inc = ctx.snapGrid ? 5 : 1;
-    const snapDeg = (d: number) => Math.round(d / inc) * inc;
+    const inc = activeRotationSnap(ctx);
     target.rotation = [
-      snapDeg(ctx.transformProxy.rotation.x * r2d),
-      snapDeg(ctx.transformProxy.rotation.y * r2d),
-      snapDeg(ctx.transformProxy.rotation.z * r2d),
+      snapAngleDeg(proxy.rotation.x * r2d, inc),
+      snapAngleDeg(proxy.rotation.y * r2d, inc),
+      snapAngleDeg(proxy.rotation.z * r2d, inc),
     ];
+    proxy.rotation.set(target.rotation[0] / r2d, target.rotation[1] / r2d, target.rotation[2] / r2d);
     rebuildMeshOnly(ctx);
   }
+}
+
+/** Re-applies the gizmo drag or the modal transform after the snap state changed mid-drag (Ctrl pressed/released). */
+export function reapplyActiveTransform(ctx: StudioContext): void {
+  if (ctx.transform?.dragging && ctx.dragBaseElement) {
+    applyTransformDrag(ctx);
+    requestStudioRender(ctx);
+  } else if (ctx.modalTransform.active && ctx.modalTransform.snapshot && ctx.modalTransform.mode !== 'idle') {
+    applyModalDeltaToSelected(ctx, ctx.modalTransform.snapshot, ctx.modalTransform.delta, ctx.modalTransform.mode);
+    updateModalGuidesAndHud(ctx);
+  }
+}
+
+/** Ctrl held or released: inverts snapping while it is down. */
+export function setSnapInvert(ctx: StudioContext, held: boolean): void {
+  if (ctx.snapInvert === held) return;
+  ctx.snapInvert = held;
+  reapplyActiveTransform(ctx);
+}
+
+/** Mirrors the snap toggle and grid step into the viewport controls, inspector steps and preferences. */
+export function syncSnapControls(ctx: StudioContext): void {
+  const btn = ctx.root.querySelector<HTMLButtonElement>('#st-snap-grid');
+  if (btn) {
+    btn.classList.toggle('on', ctx.snapGrid);
+    btn.setAttribute('aria-pressed', String(ctx.snapGrid));
+    btn.title = snapButtonTitle(ctx.snapGrid, ctx.gridSteps);
+  }
+  const sel = ctx.root.querySelector<HTMLSelectElement>('#st-snap-step');
+  if (sel) sel.value = String(ctx.gridSteps);
+  saveSnapPrefs(ctx.snapGrid, ctx.gridSteps);
+  renderElementProps(ctx);
 }
 
 export function setBlenderCameraView(ctx: StudioContext, view: BlenderCameraView): void {
@@ -211,29 +272,21 @@ export function applyModalDeltaToSelected(
 ): void {
   const target = ctx.store.project.elements.find((x) => x.id === snap.elementId);
   if (!target) return;
-  const restored = cloneElement(snap.originalElement as StudioElement);
-  const step = ctx.snapGrid ? 32 : 1000;
+  const original = snap.originalElement as StudioElement;
+  const restored = cloneElement(original);
+  const steps = activeSnapSteps(ctx);
   if (mode === 'grab') {
-    const dx = snapBlock(delta.translate[0] / 16, step);
-    const dy = snapBlock(delta.translate[1] / 16, step);
-    const dz = snapBlock(delta.translate[2] / 16, step);
-    translateElementBy(restored, [dx, dy, dz]);
+    const raw: V3 = [delta.translate[0] / 16, delta.translate[1] / 16, delta.translate[2] / 16];
+    translateElementBy(restored, snapTranslationDelta(getElementWorldMin(original), raw, steps));
   } else if (mode === 'rotate') {
-    const inc = ctx.snapGrid ? 5 : 1;
-    const snapDeg = (d: number) => Math.round(d / inc) * inc;
-    restored.rotation = [
-      snapDeg(snap.rotation[0] + delta.rotateDeg[0]),
-      snapDeg(snap.rotation[1] + delta.rotateDeg[1]),
-      snapDeg(snap.rotation[2] + delta.rotateDeg[2]),
-    ];
+    const inc = activeRotationSnap(ctx);
+    restored.rotation = [0, 1, 2].map((i) =>
+      delta.rotateDeg[i] ? snapAngleDeg(snap.rotation[i]! + delta.rotateDeg[i]!, inc) : snap.rotation[i]!,
+    ) as V3;
   } else if (mode === 'scale') {
-    const baseSize: V3 = [snap.size[0] / 16, snap.size[1] / 16, snap.size[2] / 16];
-    const nextSize: V3 = [
-      Math.max(1 / 64, snapBlock(baseSize[0] * delta.scale[0], step)),
-      Math.max(1 / 64, snapBlock(baseSize[1] * delta.scale[1], step)),
-      Math.max(1 / 64, snapBlock(baseSize[2] * delta.scale[2], step)),
-    ];
-    setElementSize(restored, nextSize);
+    const b = getElementBounds(original);
+    const next = snapResizedBounds(b.min, b.max, [delta.scale[0], delta.scale[1], delta.scale[2]], steps);
+    setElementBoundsTo(restored, next.min, next.max);
   }
   Object.assign(target, restored);
   rebuildMeshOnly(ctx);
@@ -245,7 +298,9 @@ export function updateModalGuidesAndHud(ctx: StudioContext): void {
   const ro = ctx.root.querySelector<HTMLElement>('#st-vp-readout');
   if (ro) {
     if (ctx.modalTransform.active) {
-      ro.textContent = ctx.modalTransform.formatHud();
+      const steps = activeSnapSteps(ctx);
+      const snapText = steps ? `Snap ${gridStepLabel(steps)}` : 'Snap off';
+      ro.textContent = `${ctx.modalTransform.formatHud()}  |  ${snapText} (Ctrl inverts)`;
       ro.style.display = '';
       ro.classList.add('modal-active');
     } else {
@@ -420,9 +475,18 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     b.classList.toggle('on', ctx.gizmoSpace === 'local');
     syncTransformGizmo(ctx);
   });
-  q(ctx, '#st-snap-grid').addEventListener('click', (e) => {
+  q(ctx, '#st-snap-grid').addEventListener('click', () => {
     ctx.snapGrid = !ctx.snapGrid;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.snapGrid);
+    syncSnapControls(ctx);
+    ctx.cb.onStatus(ctx.snapGrid ? `Snap on (${gridStepLabel(ctx.gridSteps)} block)` : 'Snap off');
+  });
+  q(ctx, '#st-snap-step').addEventListener('change', (e) => {
+    const n = Number((e.target as HTMLSelectElement).value);
+    if (!isGridSteps(n)) return;
+    ctx.gridSteps = n;
+    ctx.snapGrid = true;
+    syncSnapControls(ctx);
+    ctx.cb.onStatus(`Snap on, grid step ${gridStepLabel(n)} block`);
   });
   q(ctx, '#st-prev-state').addEventListener('click', (e) => {
     ctx.previewInactive = !ctx.previewInactive;

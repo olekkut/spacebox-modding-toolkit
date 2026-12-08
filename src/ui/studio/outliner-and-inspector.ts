@@ -16,7 +16,9 @@ import {
   setElementPivot,
   setElementPosition,
   setElementSize,
-  snapBlock,
+  ROTATION_SNAP_DEG,
+  gridStepLabel,
+  snapBoundsToGrid,
   translateElementBy,
   type AxisName,
   type StudioTextureSlot,
@@ -220,11 +222,12 @@ export function renderElementProps(ctx: StudioContext): void {
 
   const bounds = getElementBounds(el);
   const toUi = (v: number) => (ctx.unitMode === 'px' ? Number((v * 16).toFixed(2)) : Number(v.toFixed(4)));
-  const fromUi = (v: number) => {
-    const blk = ctx.unitMode === 'px' ? v / 16 : v;
-    return ctx.snapGrid ? snapBlock(blk, 32) : Number(blk.toFixed(4));
-  };
-  const step = ctx.unitMode === 'px' ? '0.5' : '0.03125';
+  // Typed values are kept as typed; the spinner and label scrubbing step by the grid step while snap is on.
+  const fromUi = (v: number) => Number((ctx.unitMode === 'px' ? v / 16 : v).toFixed(4));
+  const stepBlocks = ctx.snapGrid ? 1 / ctx.gridSteps : 1 / 64;
+  const step = String(ctx.unitMode === 'px' ? stepBlocks * 16 : stepBlocks);
+  const rotStep = ctx.snapGrid ? String(ROTATION_SNAP_DEG) : '1';
+  const gridName = `${gridStepLabel(ctx.gridSteps)} block`;
 
   const axisGroup = (group: string, vals: readonly [number, number, number], st: string, isDeg = false) => {
     const f = (n: number) => (isDeg ? Math.round(n * 10) / 10 : toUi(n));
@@ -272,7 +275,7 @@ export function renderElementProps(ctx: StudioContext): void {
     <div class="st-tgroup">
       <div class="st-thead"><b>Size</b>
         <span class="st-tacts">
-          <button type="button" data-qact="snap-px" title="Snap position & size cleanly to 1/16 px grid">Snap Px</button>
+          <button type="button" data-qact="snap-px" title="Move every edge of the part onto the ${gridName} grid">To Grid</button>
         </span>
       </div>
       ${axisGroup('size', bounds.size, step)}
@@ -294,7 +297,7 @@ export function renderElementProps(ctx: StudioContext): void {
           <button type="button" data-qact="rot-bake" title="Bake rotation into coordinates and zero angle">Bake</button>
         </span>
       </div>
-      ${axisGroup('rot', el.rotation, '5', true)}
+      ${axisGroup('rot', el.rotation, rotStep, true)}
     </div>
     <div class="st-qstrip">
       <button type="button" data-qact="mirror-x">Mirror X</button>
@@ -383,12 +386,9 @@ export function renderElementProps(ctx: StudioContext): void {
       if (act === 'center-xz') setElementPosition(el, [0, b.center[1], 0]);
       else if (act === 'floor-y') translateElementBy(el, [0, -0.5 - b.min[1], 0]);
       else if (act === 'snap-px') {
-        setElementPosition(el, [snapBlock(b.center[0], 16), snapBlock(b.center[1], 16), snapBlock(b.center[2], 16)]);
-        setElementSize(el, [
-          Math.max(1 / 16, snapBlock(b.size[0], 16)),
-          Math.max(1 / 16, snapBlock(b.size[1], 16)),
-          Math.max(1 / 16, snapBlock(b.size[2], 16)),
-        ]);
+        const g = snapBoundsToGrid(b.min, b.max, ctx.gridSteps);
+        setElementSize(el, [g.max[0] - g.min[0], g.max[1] - g.min[1], g.max[2] - g.min[2]]);
+        setElementPosition(el, [(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2, (g.min[2] + g.max[2]) / 2]);
       } else if (act === 'piv-center') setElementPivot(el, getElementWorldCenter(el), true);
       else if (act === 'piv-origin') setElementPivot(el, [0, 0, 0], true);
       else if (act === 'rot-90y') el.rotation[1] = (el.rotation[1] + 90) % 360;
