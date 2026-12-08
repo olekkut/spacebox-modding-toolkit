@@ -366,6 +366,8 @@ export function renderElementProps(ctx: StudioContext): void {
     saveSizeAnchor(sizeAnchor);
   });
 
+  // Each visit to the name field is one undo step, like the number fields.
+  host.querySelector('#st-el-name')?.addEventListener('focus', () => { pushedOnFocus = false; });
   host.querySelector('#st-el-name')?.addEventListener('input', (e) => {
     ensureUndo();
     el.name = (e.target as HTMLInputElement).value;
@@ -411,7 +413,16 @@ export function renderElementProps(ctx: StudioContext): void {
       const prop = inp.dataset.scalar as 'radiusTop' | 'radiusBottom';
       el[prop] = Math.max(0, fromUi(Number(inp.value) || 0));
       rebuildMeshOnly(ctx);
-      renderElementProps(ctx);
+      // Update the Position and Size fields in place: re-rendering the inspector here would replace the field being
+      // typed in and drop focus after the first keystroke.
+      const b = getElementBounds(el);
+      for (const [grp, vals] of [['pos', b.center], ['size', b.size]] as const) {
+        host.querySelectorAll<HTMLInputElement>(`input[data-grp="${grp}"]`).forEach((f) => {
+          f.value = String(toUi(vals[Number(f.dataset.a)]!));
+        });
+      }
+      syncTransformGizmo(ctx);
+      renderCanvas2d(ctx);
     });
   });
   host.querySelector<HTMLInputElement>('input[data-raw="segments"]')?.addEventListener('input', (e) => {

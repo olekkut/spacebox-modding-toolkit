@@ -465,6 +465,17 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     expect(addedCyl.kind).toBe('cylinder');
     expect(store.selectedPartId).toBe(addedCyl.id);
 
+    // Typing a radius keeps the same field (re-rendering the inspector used to drop focus after one keystroke) and
+    // keeps the Size fields in step.
+    const rTop = root.querySelector<HTMLInputElement>('#st-el-props input[data-scalar="radiusTop"]')!;
+    const rBot = root.querySelector<HTMLInputElement>('#st-el-props input[data-scalar="radiusBottom"]')!;
+    rBot.value = '4';
+    rBot.dispatchEvent(mockDomEvent('input'));
+    rTop.value = '6';
+    rTop.dispatchEvent(mockDomEvent('input'));
+    expect(root.querySelector('#st-el-props input[data-scalar="radiusTop"]')).toBe(rTop);
+    expect(root.querySelectorAll<HTMLInputElement>('#st-el-props input[data-grp="size"]')[0]!.value).toBe('12');
+
     // Duplicate Cylinder
     root.querySelector<HTMLButtonElement>('#st-dup-el')!.click();
     expect(store.project.elements.length).toBe(initialCount + 3);
