@@ -451,6 +451,11 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
 
     const initialCount = store.project.elements.length;
 
+    // Toggle and segment buttons report their state to screen readers, not only with the .on class
+    const pressed = (sel: string) => [...root.querySelectorAll<HTMLElement>(sel)].map((b) => b.getAttribute('aria-pressed'));
+    expect(pressed('#st-layers button')).toContain('true');
+    expect(pressed('#st-layers button').filter((v) => v === 'true').length).toBe(1);
+
     // Add Box
     root.querySelector<HTMLButtonElement>('#st-add-box')!.click();
     expect(store.project.elements.length).toBe(initialCount + 1);

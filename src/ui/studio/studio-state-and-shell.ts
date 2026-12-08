@@ -24,6 +24,7 @@ import type { ModHubSection } from '../mod-hub-panel';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { isStickToSurface } from './surface-placement';
+import { setPressed } from './pressed';
 
 export interface StudioCallbacks {
   onOpenModPack: (section?: ModHubSection) => void;
@@ -299,7 +300,7 @@ export function syncLayerButtons(ctx: StudioContext): void {
   const active = ctx.store.activeLayer as TextureLayer;
   for (const sel of ['#st-layers button', '#st-uv-layer-pills button']) {
     ctx.root.querySelectorAll(sel).forEach((b) =>
-      b.classList.toggle('on', (b as HTMLButtonElement).dataset.layer === active),
+      setPressed(b, (b as HTMLButtonElement).dataset.layer === active),
     );
   }
 }
@@ -655,4 +656,16 @@ export function renderStudioShell(ctx: StudioContext): void {
       </div>
     </div>
   `;
+  // Toggle and segment buttons start with their state in aria-pressed too; setPressed keeps both in step afterwards.
+  ctx.root.querySelectorAll<HTMLElement>(STUDIO_TOGGLE_BUTTONS).forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.classList.contains('on')));
+  });
 }
+
+/** Buttons that show an on/off or one-of-several state with the `.on` class. */
+const STUDIO_TOGGLE_BUTTONS = [
+  '#st-mode button', '#st-vp-tools button', '#st-draw-tools button', '#st-view-layout button',
+  '#st-layers button', '#st-uv-layer-pills button', '#st-rtabs button', '#st-cubemap-seg button',
+  '#st-3d-quickbar button[data-qop]', '#st-3d-quickbar button[data-qsize]',
+  '#st-wire-vis', '#st-grid-vis', '#st-cell-vis', '#st-auto-rot', '#st-prev-state',
+].join(', ');

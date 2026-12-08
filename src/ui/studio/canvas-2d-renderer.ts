@@ -12,6 +12,7 @@ import {
 } from '../../core/uv-edit';
 import { previewShapePixels } from '../../core/pixel-paint';
 import { isCrossMode, q, selectedElement, type StudioContext } from './studio-state-and-shell';
+import { setPressed } from './pressed';
 
 export function getCanvasTexDims(ctx: StudioContext): { width: number; height: number; cross: CubeCrossLayout | null } {
   const proj = ctx.store.project;
@@ -159,7 +160,7 @@ export function syncCubeMapBar(ctx: StudioContext): void {
   if (!isUnitCube) return;
   const mode = detectCubeMapping(ctx.store.project);
   bar.querySelectorAll<HTMLButtonElement>('#st-cubemap-seg button[data-cubemap]').forEach((b) =>
-    b.classList.toggle('on', b.dataset.cubemap === mode),
+    setPressed(b, b.dataset.cubemap === mode),
   );
 }
 

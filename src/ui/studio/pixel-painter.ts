@@ -27,6 +27,7 @@ import {
 import { selectTextureSlot, uvHoverCursor, uvPointerDown, uvPointerMove, uvPointerUp } from './uv-editor-2d';
 import { allocateGpuTextures, raycastMain, resizeViewport, syncGpuTextures } from './viewport-3d';
 import { setEditMode } from './viewport-gizmos';
+import { setPressed } from './pressed';
 
 /** Edit mode that was on before the 3D layout switched to Paint, restored when leaving it. */
 const EDIT_MODE_BEFORE_3D = new WeakMap<StudioContext, 'edit' | 'paint'>();
@@ -39,7 +40,7 @@ export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
     main.classList.toggle('layout-3d', mode === '3d');
   }
   ctx.root.querySelectorAll('#st-view-layout button[data-view]').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.view === mode),
+    setPressed(b, (b as HTMLButtonElement).dataset.view === mode),
   );
   if (mode === '3d') {
     if (ctx.editMode !== 'paint') {
@@ -78,7 +79,7 @@ export function setActiveColor(ctx: StudioContext, hex: string, opacity?: number
     const opLbl = ctx.root.querySelector<HTMLElement>('#st-opacity-val');
     if (opLbl) opLbl.textContent = `${opPct}%`;
     ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
-      b.classList.toggle('on', Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
+      setPressed(b, Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
     );
   }
 }
@@ -91,7 +92,7 @@ export function setBrushSize(ctx: StudioContext, sz: number): void {
   const sel = ctx.root.querySelector<HTMLSelectElement>('#st-brush');
   if (sel) sel.value = String(next);
   ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qsize]').forEach((b) =>
-    b.classList.toggle('on', Number(b.dataset.qsize) === next),
+    setPressed(b, Number(b.dataset.qsize) === next),
   );
 }
 
@@ -123,7 +124,7 @@ export function setDrawTool(ctx: StudioContext, tool: DrawTool): void {
   ctx.drawTool = tool;
   if (ctx.editMode === 'edit') setEditMode(ctx, 'paint');
   ctx.root.querySelectorAll('#st-draw-tools button').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.dtool === tool),
+    setPressed(b, (b as HTMLButtonElement).dataset.dtool === tool),
   );
   const strWrap = ctx.root.querySelector<HTMLElement>('#st-strength-wrap');
   if (strWrap) strWrap.style.display = tool === 'shade' || tool === 'noise' ? '' : 'none';
@@ -320,7 +321,7 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     q(ctx, '#st-opacity-val').textContent = `${pct}%`;
     ctx.colorPicker?.setOpacity(ctx.brushOpacity, true);
     ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
-      b.classList.toggle('on', Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
+      setPressed(b, Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
     );
   });
   q(ctx, '#st-strength').addEventListener('input', (e) => {

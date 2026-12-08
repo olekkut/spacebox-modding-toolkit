@@ -43,6 +43,7 @@ import {
   type StudioContext,
 } from './studio-state-and-shell';
 import { allocateGpuTextures, syncGpuTextures } from './viewport-3d';
+import { setPressed } from './pressed';
 
 export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
@@ -362,7 +363,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rtab]');
     if (!btn) return;
     ctx.inspectorTab = btn.dataset.rtab as InspectorTab;
-    ctx.root.querySelectorAll('#st-rtabs button').forEach((b) => b.classList.toggle('on', b === btn));
+    ctx.root.querySelectorAll('#st-rtabs button').forEach((b) => setPressed(b, b === btn));
     if (typeof CustomEvent === 'function') {
       ctx.root.dispatchEvent(
         new CustomEvent('st:focus-panel', {

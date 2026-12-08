@@ -35,6 +35,19 @@ export class MockElement {
     this.tagName = tagName.toUpperCase();
   }
 
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name: string): string | null {
+    return name in this.attributes ? this.attributes[name]! : null;
+  }
+  hasAttribute(name: string): boolean {
+    return name in this.attributes;
+  }
+  removeAttribute(name: string): void {
+    delete this.attributes[name];
+  }
+
   get id(): string {
     return this.attributes['id'] || '';
   }

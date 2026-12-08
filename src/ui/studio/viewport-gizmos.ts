@@ -52,6 +52,7 @@ import {
 } from './viewport-3d';
 import { maybeShowSnapHint } from './snap-hint';
 import { isStickToSurface, normalAxis, pendingPlacement, setPendingPlacement, setStickToSurface, surfacePlacementCenter } from './surface-placement';
+import { setPressed } from './pressed';
 
 export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   if (!ctx.orbit) return;
@@ -81,7 +82,7 @@ export function toggleGizmoSpace(ctx: StudioContext): void {
   const local = ctx.gizmoSpace === 'local';
   const b = q<HTMLButtonElement>(ctx, '#st-gizmo-space');
   b.textContent = local ? 'Local' : 'World';
-  b.classList.toggle('on', local);
+  setPressed(b, local);
   b.setAttribute('aria-pressed', String(local));
   b.title = `Gizmo axes: ${local ? 'Local' : 'World'}. Click or press X for ${local ? 'World' : 'Local'}`;
   syncTransformGizmo(ctx);
@@ -91,7 +92,7 @@ export function toggleGizmoSpace(ctx: StudioContext): void {
 export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
   ctx.editMode = mode;
   ctx.root.querySelectorAll('#st-mode button').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.mode === mode),
+    setPressed(b, (b as HTMLButtonElement).dataset.mode === mode),
   );
   if (mode === 'paint' && ctx.vpTool !== 'paint3d') setViewportTool(ctx, 'paint3d');
   if (mode === 'edit' && ctx.vpTool === 'paint3d') setViewportTool(ctx, 'translate');
@@ -110,7 +111,7 @@ export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
   ctx.vpTool = tool;
   if (tool === 'paint3d' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
   ctx.root.querySelectorAll('#st-vp-tools button').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.vptool === tool),
+    setPressed(b, (b as HTMLButtonElement).dataset.vptool === tool),
   );
   if (tool !== 'paint3d') {
     if (ctx.cursor3dMesh && ctx.cursor3dMesh.visible) {
@@ -218,7 +219,7 @@ export function setSnapInvert(ctx: StudioContext, held: boolean): void {
 export function syncSnapControls(ctx: StudioContext): void {
   const btn = ctx.root.querySelector<HTMLButtonElement>('#st-snap-grid');
   if (btn) {
-    btn.classList.toggle('on', ctx.snapGrid);
+    setPressed(btn, ctx.snapGrid);
     btn.setAttribute('aria-pressed', String(ctx.snapGrid));
     btn.title = snapButtonTitle(ctx.snapGrid, ctx.gridSteps);
   }
@@ -555,7 +556,8 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     if (b) setEditMode(ctx, b.dataset.mode as 'edit' | 'paint');
   });
   q(ctx, '#st-grid-vis').addEventListener('click', (e) => {
-    const on = (e.currentTarget as HTMLElement).classList.toggle('on');
+    const on = !(e.currentTarget as HTMLElement).classList.contains('on');
+    setPressed(e.currentTarget as HTMLElement, on);
     if (ctx.floorGrid) ctx.floorGrid.visible = on;
     requestStudioRender(ctx);
   });
@@ -568,7 +570,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     const on = !isStickToSurface();
     setStickToSurface(on);
     const b = e.currentTarget as HTMLButtonElement;
-    b.classList.toggle('on', on);
+    setPressed(b, on);
     b.setAttribute('aria-pressed', String(on));
     if (!on) setPendingPlacement(ctx, null);
     ctx.cb.onStatus(on ? 'Stick to surface on: new parts are placed on the face you click' : 'Stick to surface off');
@@ -588,21 +590,21 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   });
   q(ctx, '#st-prev-state').addEventListener('click', (e) => {
     ctx.previewInactive = !ctx.previewInactive;
-    const b = e.target as HTMLButtonElement;
-    b.classList.toggle('on', ctx.previewInactive);
+    const b = e.currentTarget as HTMLButtonElement;
+    setPressed(b, ctx.previewInactive);
     b.textContent = ctx.previewInactive ? 'State: Inactive (Off)' : 'State: Active';
     syncMaterialPreview(ctx);
   });
   q(ctx, '#st-wire-vis').addEventListener('click', (e) => {
     ctx.showMeshWire = !ctx.showMeshWire;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showMeshWire);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showMeshWire);
     rebuildMeshOnly(ctx);
   });
   q(ctx, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
   q(ctx, '#st-auto-rot').addEventListener('click', (e) => {
     ctx.autoRotate = !ctx.autoRotate;
     ctx.orbit.autoRotate = ctx.autoRotate;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.autoRotate);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.autoRotate);
     requestStudioRender(ctx);
   });
   q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
@@ -610,7 +612,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     // Only the 1x1x1 cell wireframe: the floor grid and origin axes have their own toggles.
     const cell = ctx.boundsGroup.getObjectByName('cell-bounds');
     if (cell) cell.visible = ctx.showCellBounds;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showCellBounds);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showCellBounds);
     requestStudioRender(ctx);
   });
   q(ctx, '#st-cam-btns').addEventListener('click', (e) => {
