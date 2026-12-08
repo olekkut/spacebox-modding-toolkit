@@ -61,7 +61,7 @@ export function attachCommandPalette(input: HTMLInputElement, results: HTMLEleme
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(shown.length - 1, active + 1); render(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); render(); }
     else if (e.key === 'Enter') { e.preventDefault(); runAt(active); }
-    else if (e.key === 'Escape') { e.preventDefault(); close(); input.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); input.value = ''; close(); input.blur(); }
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
   results.addEventListener('mousedown', (e) => {

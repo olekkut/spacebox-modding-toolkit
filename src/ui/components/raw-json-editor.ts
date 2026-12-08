@@ -3,6 +3,7 @@
 
 import { parseLooseJson, serializeJson } from '../../core/json';
 import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
+import { rememberFocus } from './dialog-focus';
 
 export interface RawJsonEditorOptions {
   title?: string;
@@ -28,6 +29,7 @@ export class RawJsonEditorComponent {
   private statusEl: HTMLElement | null = null;
   private applyBtnEl: HTMLButtonElement | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private restoreFocus: (() => void) | null = null;
 
   constructor(options: RawJsonEditorOptions) {
     this.options = {
@@ -60,6 +62,7 @@ export class RawJsonEditorComponent {
     this.destroy();
 
     const isModal = this.options.isModal !== false;
+    if (isModal) this.restoreFocus = rememberFocus();
 
     // Container / Modal element
     const wrap = document.createElement('div');
@@ -72,6 +75,15 @@ export class RawJsonEditorComponent {
       wrap.style.inset = '0';
       wrap.style.background = '#000a';
       wrap.style.zIndex = '100';
+      wrap.setAttribute?.('role', 'dialog');
+      wrap.setAttribute?.('aria-modal', 'true');
+      wrap.setAttribute?.('aria-label', this.options.title || 'Raw JSON Editor');
+      wrap.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        this.requestClose();
+      });
     } else {
       wrap.className = 'st-raw-json-inline';
     }
@@ -143,9 +155,11 @@ export class RawJsonEditorComponent {
       closeBtn.type = 'button';
       closeBtn.className = 'st-raw-close';
       closeBtn.innerHTML = '&times;';
+      closeBtn.title = 'Close (Esc)';
+      closeBtn.setAttribute?.('aria-label', 'Close');
       closeBtn.style.fontSize = '16px';
       closeBtn.style.padding = '0 6px';
-      closeBtn.addEventListener('click', () => this.close());
+      closeBtn.addEventListener('click', () => this.requestClose());
       actionsDiv.appendChild(closeBtn);
     }
     head.appendChild(actionsDiv);
@@ -190,6 +204,7 @@ export class RawJsonEditorComponent {
     const ta = document.createElement('textarea');
     ta.className = 'st-rawjson mono';
     ta.spellcheck = false;
+    ta.setAttribute?.('aria-label', 'JSON text');
     ta.wrap = 'off';
     ta.value = this.rawText;
     ta.readOnly = !!this.options.readOnly;
@@ -241,6 +256,20 @@ export class RawJsonEditorComponent {
     parent.appendChild(wrap);
 
     this.updateStatusUI();
+    if (isModal) ta.focus?.();
+  }
+
+  /** True when the text differs from what the editor opened with. */
+  get isDirty(): boolean {
+    const initial = this.options.initialValue;
+    const base = typeof initial === 'string' ? initial : serializeJson(initial);
+    return (this.textareaEl?.value ?? this.rawText) !== base;
+  }
+
+  /** Close from the close button or Escape; asks before dropping unapplied edits. */
+  requestClose(): void {
+    if (!this.options.readOnly && this.isDirty && typeof confirm === 'function' && !confirm('Discard unapplied JSON changes?')) return;
+    this.close();
   }
 
   private validateNow(): void {
@@ -344,5 +373,7 @@ export class RawJsonEditorComponent {
       this.modalEl.remove();
       this.modalEl = null;
     }
+    this.restoreFocus?.();
+    this.restoreFocus = null;
   }
 }

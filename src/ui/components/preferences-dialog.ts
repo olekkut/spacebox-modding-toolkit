@@ -3,6 +3,7 @@
 // written when applied; every value is stored in localStorage by its owner.
 
 import { ribbonIconSvg } from './icons';
+import { focusFirst, rememberFocus } from './dialog-focus';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_WORKSPACES, type RibbonPrefs, type RibbonWorkspace } from './ribbon';
 import { DEFAULT_NAV_PREFS, NAV_SLOTS, NAV_SLOT_MAX, type NavBarPrefs, type NavSlot } from './nav-bar';
@@ -214,6 +215,7 @@ export class PreferencesDialog {
   private presetJsonBuffer = '';
   private presetFeedback = '';
   private pendingApplyPresetId: string | null = null;
+  private restoreFocus: (() => void) | null = null;
 
   private keyHandler = (e: KeyboardEvent) => {
     if (!this.isOpen) return;
@@ -332,12 +334,14 @@ export class PreferencesDialog {
     this.pendingApplyPresetId = null;
     this.draft = this.hydrateDraft(this.cb.get());
     this.query = '';
+    if (this.root.hidden) this.restoreFocus = rememberFocus();
     this.root.hidden = false;
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this.keyHandler);
       window.addEventListener('keydown', this.keyHandler);
     }
     this.render();
+    focusFirst(this.root, '.pf-nav-btn.on', '.pf-nav-btn', 'button');
   }
 
   close(): void {
@@ -346,6 +350,8 @@ export class PreferencesDialog {
     this.pendingApplyPresetId = null;
     this.root.hidden = true;
     if (typeof window !== 'undefined') window.removeEventListener('keydown', this.keyHandler);
+    this.restoreFocus?.();
+    this.restoreFocus = null;
   }
 
   destroy(): void {
