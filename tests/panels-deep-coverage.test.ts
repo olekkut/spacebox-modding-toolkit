@@ -191,8 +191,8 @@ describe('Deep Coverage — Mod IDE Panels (Recipes, Player, Tutorials, Disassem
     });
     expect(store.entities.blueprints.get('new_recipe')?.Product?.Quantity).toBe(2);
 
-    container.querySelector('#rcp-undo-btn')!.click();
-    container.querySelector('#rcp-redo-btn')!.click();
+    store.undo();
+    store.redo();
     expect(store.entities.blueprints.get('new_recipe')?.Product?.Quantity).toBe(2);
 
     // Delete blueprint
@@ -654,8 +654,8 @@ describe('Deep Coverage — Mod IDE Panels (Recipes, Player, Tutorials, Disassem
     expect(ch0.Steps[0]!.Tasks!.length).toBe(26);
 
     // Undo / Redo + Raw JSON
-    container.querySelector('#tut-undo-btn')!.click();
-    container.querySelector('#tut-redo-btn')!.click();
+    store.undo();
+    store.redo();
 
     container.querySelector('#tut-raw-json-btn')!.click();
     applyOpenRawJsonModal({
@@ -743,8 +743,8 @@ describe('Deep Coverage — Mod IDE Panels (Recipes, Player, Tutorials, Disassem
     expect(store.entities.disassemblyConfig?.DefaultDurationSec).toBe(6.5);
 
     // Undo / Redo, Raw JSON, and delete item rule
-    disContainer.querySelector('#dis-undo-btn')!.click();
-    disContainer.querySelector('#dis-redo-btn')!.click();
+    store.undo();
+    store.redo();
 
     disContainer.querySelector('#dis-raw-json-btn')!.click();
     applyOpenRawJsonModal({
@@ -838,8 +838,8 @@ describe('Deep Coverage — Mod IDE Panels (Recipes, Player, Tutorials, Disassem
     lootContainer.querySelectorAll('.lt-entry-remove-btn')[1]!.click();
     expect(store.entities.lootTables.get('pirate_crate')?.length).toBe(1);
 
-    lootContainer.querySelector('#lt-undo-btn')!.click();
-    lootContainer.querySelector('#lt-redo-btn')!.click();
+    store.undo();
+    store.redo();
 
     lootContainer.querySelector('#lt-raw-json-btn')!.click();
     applyOpenRawJsonModal([{ ID: 'steel_beam', Probability: 75, MinCount: 2, MaxCount: 4 }]);

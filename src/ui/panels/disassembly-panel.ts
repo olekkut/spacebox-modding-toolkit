@@ -133,8 +133,6 @@ export class DisassemblyPanel {
             <button type="button" id="dis-subtab-defaults" class="${this.currentSubtab === 'defaults' ? 'active' : ''}" style="padding:3px 10px;border-radius:2px;border:1px solid ${this.currentSubtab === 'defaults' ? 'var(--accent)' : 'var(--line2)'};cursor:pointer;background:${this.currentSubtab === 'defaults' ? 'var(--sel)' : 'var(--panel3)'};color:var(--text);font-weight:600;font-size:11px;">Defaults</button>
           </div>
           <div style="display:flex;gap:4px;">
-            <button type="button" id="dis-undo-btn" title="Undo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Undo</button>
-            <button type="button" id="dis-redo-btn" title="Redo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Redo</button>
             <button type="button" id="dis-raw-json-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">{ } Raw JSON</button>
           </div>
         </div>
@@ -174,7 +172,7 @@ export class DisassemblyPanel {
       <div class="dis-left-col dcc-pane" style="width:300px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);">
         <div class="dcc-pane-hdr">
           <span>Disassembly Rules (${escapeHtml(filtered.length)})</span>
-          <button type="button" id="dis-add-item-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
+          <button type="button" id="dis-add-item-btn" class="rb-hook" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
           <input type="text" id="dis-search-in" placeholder="Filter disassembly items..." value="${escapeHtml(this.searchQuery)}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
@@ -357,22 +355,6 @@ export class DisassemblyPanel {
     });
     this.container.querySelector('#dis-subtab-defaults')?.addEventListener('click', () => {
       this.setSubtab('defaults');
-    });
-
-    // Undo / Redo
-    this.container.querySelector('#dis-undo-btn')?.addEventListener('click', () => {
-      this.store.undo();
-      if (this.store.entities.disassemblyConfig) {
-        this.lastSavedConfig = JSON.parse(JSON.stringify(this.store.entities.disassemblyConfig));
-      }
-      this.render();
-    });
-    this.container.querySelector('#dis-redo-btn')?.addEventListener('click', () => {
-      this.store.redo();
-      if (this.store.entities.disassemblyConfig) {
-        this.lastSavedConfig = JSON.parse(JSON.stringify(this.store.entities.disassemblyConfig));
-      }
-      this.render();
     });
 
     // Raw JSON button

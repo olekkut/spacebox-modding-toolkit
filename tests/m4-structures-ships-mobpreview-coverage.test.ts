@@ -489,8 +489,8 @@ describe('M4 Offline Coverage: structures.ts, ships-config.ts, StructurePreview,
     }
     expect(shipsHost.textContent).toContain('Validation Warnings');
 
-    // Undo via StudioStore (`store.undoMod()`) or `#ships-cfg-undo-btn`
-    shipsHost.querySelector<HTMLButtonElement>('#ships-cfg-undo-btn')?.click();
+    // Undo via the shared history (title-bar Undo)
+    store.undo();
 
     // Open Raw JSON modal, Reset to defaults, and Remove override
     shipsHost.querySelector<HTMLButtonElement>('#ships-cfg-raw-btn')?.click();

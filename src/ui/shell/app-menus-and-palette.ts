@@ -59,6 +59,10 @@ import type { WorkspaceShell } from './workspace-shell';
 
 const MENU_GROUP_LABELS = ['File', 'Edit', 'View', 'Window', 'Tools', 'Help'] as const;
 
+
+/** Ribbon buttons that click a control doing the same thing as a menu action (listed once in command search). */
+const RIBBON_MENU_TWINS: Record<string, string> = { 'rb-sbs': 'file:export-sbs', 'rb-exp-mod': 'file:export-mod-zip' };
+
 export function mountAppMenusAndPalette(opts: {
   store: StudioStore;
   viewer: Viewer;
@@ -778,9 +782,19 @@ export function mountAppMenusAndPalette(opts: {
     const wikiActive = registry.isActive(MEDIAWIKI_PLUGIN_ID);
     const out: PaletteCommand[] = [];
     const wsName = { mod: 'Mod IDE', studio: '3D Studio', ships: 'Ships' } as const;
+    // One entry per command: ribbon buttons that run a menu action are listed once, under the menu's fuller label,
+    // with the ribbon label kept as a search keyword.
+    const menuIds = new Set(STUDIO_MENUS.flatMap((g) => g.items.filter((it) => !it.separator && it.id).map((it) => String(it.id))));
+    const ribbonAliases = new Map<string, string[]>();
     for (const c of Ribbon.allCommands()) {
       if (c.group === 'Window' && c.ws !== 'mod') continue;
       if (!wikiActive && (c.button.id === 'rb-wiki' || c.button.id === 'rb-wikipack')) continue;
+      const t = c.button.target;
+      const sameAs = 'action' in t ? t.action : (RIBBON_MENU_TWINS[c.button.id] ?? '');
+      if (sameAs && menuIds.has(sameAs)) {
+        ribbonAliases.set(sameAs, [...(ribbonAliases.get(sameAs) ?? []), c.button.label]);
+        continue;
+      }
       out.push({
         id: `rb:${c.ws}:${c.button.id}`, label: c.button.label, hint: `${wsName[c.ws]} / ${c.group}`, keywords: c.button.title,
         run: () => void shell.switchWorkspace(c.ws).then(() => requestAnimationFrame(() => shell.getRibbon()?.run(c.button.id))),
@@ -792,7 +806,12 @@ export function mountAppMenusAndPalette(opts: {
         if (it.separator || !it.id) continue;
         if (!wikiActive && it.id === 'tools:export-wiki-pack') continue;
         addedActionIds.add(String(it.id));
-        out.push({ id: `menu:${it.id}`, label: it.label ?? String(it.id), hint: `${g.label}${it.shortcut ? `  ${it.shortcut}` : ''}`, run: () => triggerMenuAction(it.id as MenuActionId) });
+        const aliases = ribbonAliases.get(String(it.id));
+        out.push({
+          id: `menu:${it.id}`, label: it.label ?? String(it.id), hint: `${g.label}${it.shortcut ? `  ${it.shortcut}` : ''}`,
+          keywords: aliases?.join(' '),
+          run: () => triggerMenuAction(it.id as MenuActionId),
+        });
       }
     }
     for (const cmd of registry.getCommands(evalCtx)) {

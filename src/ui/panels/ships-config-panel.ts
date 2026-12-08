@@ -16,6 +16,7 @@ import {
   type ShipPhysicsGroup,
 } from '../../core/ships-config';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { compareVersions, getVersionProfile } from '../../schema/versions';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { attachFieldMenu } from '../components/field-menu';
 import { installFieldTooltips } from '../components/field-help-tooltip';
@@ -203,6 +204,8 @@ export class ShipsConfigPanel {
     const maxDegPerSec = (cfg.MaxAngularSpeed * (180 / Math.PI)).toFixed(1);
     const thrustBurnPerMin = (cfg.FuelPerThrust * 60).toFixed(3);
     const torqueBurnPerMin = (cfg.FuelPerTorque * 60).toFixed(4);
+    // ships.json only exists from Spacebox 0.1.6; older targets ignore it.
+    const targetIgnoresShips = compareVersions(this.store.targetVersion, '0.1.6') < 0;
 
     this.container.innerHTML = `
       <div id="ships-cfg-root" style="display:grid;grid-template-columns:280px minmax(0, 1fr);height:100%;width:100%;min-height:0;overflow:hidden;background:var(--bg);color:var(--text);">
@@ -233,15 +236,15 @@ export class ShipsConfigPanel {
               </div>
             </div>
             <div class="dcc-prop-row">
-              <span class="dcc-prop-label">Thrust Burn (60s)</span>
+              <span class="dcc-prop-label" title="FuelPerThrust × 60: fuel used by one newton of thrust held for a minute">Thrust fuel per minute</span>
               <div class="dcc-prop-val" style="justify-content:flex-end;">
-                <strong class="mono">${thrustBurnPerMin} / N</strong>
+                <strong class="mono">${thrustBurnPerMin} per N</strong>
               </div>
             </div>
             <div class="dcc-prop-row">
-              <span class="dcc-prop-label">Torque Burn (60s)</span>
+              <span class="dcc-prop-label" title="FuelPerTorque × 60: fuel used by one newton-metre of torque held for a minute">Torque fuel per minute</span>
               <div class="dcc-prop-val" style="justify-content:flex-end;">
-                <strong class="mono">${torqueBurnPerMin} / Nm</strong>
+                <strong class="mono">${torqueBurnPerMin} per Nm</strong>
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -266,11 +269,9 @@ export class ShipsConfigPanel {
             <span class="chev">▾</span>
           </div>
           <div class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:6px;">
-            <button type="button" id="ships-cfg-undo-btn" class="dcc-icon-btn" style="width:100%;justify-content:center;padding:4px 8px;font-size:11px;">
-              ${iconSvg('undo', 11)} <span>Undo Last Ship Edit</span>
-            </button>
-            <button type="button" id="ships-cfg-reset-btn" class="dcc-icon-btn" style="width:100%;justify-content:center;padding:4px 8px;font-size:11px;">
-              ${iconSvg('refresh', 11)} <span>Reset to 0.1.6 Defaults</span>
+            ${targetIgnoresShips ? `<div id="ships-cfg-version-note" style="border-left:2px solid var(--warn);padding:3px 6px;background:var(--panel2);font-size:11px;">ships.json is read by Spacebox 0.1.6 and later. This mod targets ${escapeHtml(getVersionProfile(this.store.targetVersion).label)}, which ignores it.</div>` : ''}
+            <button type="button" id="ships-cfg-reset-btn" class="dcc-icon-btn" title="Restore the Spacebox 0.1.6 default ship physics" style="width:100%;justify-content:center;padding:4px 8px;font-size:11px;">
+              ${iconSvg('refresh', 11)} <span>Reset to Defaults</span>
             </button>
             <button type="button" id="ships-cfg-remove-btn" class="dcc-icon-btn btn-danger" style="width:100%;justify-content:center;padding:4px 8px;font-size:11px;">
               ${iconSvg('trash', 11)} <span>Remove ships.json Override</span>
@@ -372,13 +373,6 @@ export class ShipsConfigPanel {
         },
       });
     }
-
-    this.container.querySelector('#ships-cfg-undo-btn')?.addEventListener('click', () => {
-      if (this.undoShipPhysics()) {
-        this.callbacks?.onStatus('Undid ships.json edit');
-        this.render();
-      }
-    });
 
     this.container.querySelector('#ships-cfg-reset-btn')?.addEventListener('click', () => {
       const next = createDefaultShipPhysics();

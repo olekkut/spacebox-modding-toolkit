@@ -261,8 +261,6 @@ export class TutorialsPanel {
             <button type="button" id="tut-delete-btn" class="btn-danger" title="Delete Tutorial" style="padding:3px 8px;font-size:11px;">Delete</button>
           </div>
           <div style="display:flex;gap:4px;">
-            <button type="button" id="tut-undo-btn" title="Undo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Undo</button>
-            <button type="button" id="tut-redo-btn" title="Redo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Redo</button>
             <button type="button" id="tut-raw-json-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">{ } Raw JSON</button>
           </div>
         </div>
@@ -774,22 +772,6 @@ export class TutorialsPanel {
     step: TutorialStepJSON | null
   ): void {
     bindStopClick(this.container);
-    // Undo / Redo
-    this.container.querySelector('#tut-undo-btn')?.addEventListener('click', () => {
-      this.store.undo();
-      if (this.selectedTutorialId && this.store.entities.tutorials.has(this.selectedTutorialId)) {
-        this.lastSavedTutorials.set(this.selectedTutorialId, JSON.parse(JSON.stringify(this.store.entities.tutorials.get(this.selectedTutorialId))));
-      }
-      this.render();
-    });
-    this.container.querySelector('#tut-redo-btn')?.addEventListener('click', () => {
-      this.store.redo();
-      if (this.selectedTutorialId && this.store.entities.tutorials.has(this.selectedTutorialId)) {
-        this.lastSavedTutorials.set(this.selectedTutorialId, JSON.parse(JSON.stringify(this.store.entities.tutorials.get(this.selectedTutorialId))));
-      }
-      this.render();
-    });
-
     // Raw JSON
     this.container.querySelector('#tut-raw-json-btn')?.addEventListener('click', () => {
       this.openRawJson();

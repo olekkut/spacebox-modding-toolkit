@@ -81,7 +81,11 @@ Scripted checks in the page also looked for controls without an accessible name,
 | Ship Builder | Structure, Sculpt & Place, View tabs; export; block list | OK | — | |
 | Navigation | URL hash (`#ships`, `#mod`) | Friction | Left | The hash updates when the workspace changes, but changing the hash by hand or with Back does not switch the workspace. |
 
-## Recommendations not implemented (priority order)
+## Follow-up status
+
+Done in the follow-up change: items 1–6 below, plus the missing snap quarters and keeping floating windows inside the viewport from item 8. For item 4, ships.json only exists from Spacebox 0.1.6, so the button now reads "Reset to Defaults" and the panel notes when the target version ignores the file. The panel-local Undo in the empty Ships state (after removing ships.json) is kept as a contextual recovery button.
+
+## Recommendations (priority order)
 
 1. **Use one Undo/Redo.** The panel-local Undo/Redo buttons in Recipes, Disassembly, Loot, Tutorials and Ships duplicate the title-bar Undo/Redo, and some of them also reset the "last saved" snapshot. Route them through the shared history and remove the panel buttons.
 2. **Let the ribbon own the list commands.** Recipes, Disassembly and Loot still show their own New, Delete, Duplicate and Move buttons. Hide them the way other panels' hook controls are hidden, so each command has one place.

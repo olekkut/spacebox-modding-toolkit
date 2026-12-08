@@ -235,8 +235,6 @@ export class RecipesPanel {
             <button type="button" id="rcp-tab-categories" class="${this.currentSubtab === 'categories' ? 'active' : ''}" style="padding:3px 10px;border-radius:2px;border:1px solid ${this.currentSubtab === 'categories' ? 'var(--accent)' : 'var(--line2)'};cursor:pointer;background:${this.currentSubtab === 'categories' ? 'var(--sel)' : 'var(--panel3)'};color:var(--text);font-weight:600;font-size:11px;">Categories Layout</button>
           </div>
           <div style="display:flex;gap:4px;">
-            <button type="button" id="rcp-undo-btn" title="Undo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Undo</button>
-            <button type="button" id="rcp-redo-btn" title="Redo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Redo</button>
             <button type="button" id="rcp-raw-json-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">{ } Raw JSON</button>
           </div>
         </div>
@@ -404,7 +402,7 @@ export class RecipesPanel {
       <div class="dcc-pane" style="width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div class="dcc-pane-hdr">
           <span>Blueprints (${escapeHtml(filtered.length)})</span>
-          <button type="button" id="rcp-new-bp-btn" style="padding:2px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ New</button>
+          <button type="button" id="rcp-new-bp-btn" class="rb-hook" style="padding:2px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
           <input type="text" id="rcp-bp-search" value="${escapeHtml(this.filterText)}" placeholder="Search blueprints..." style="flex:1;padding:3px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;" />
@@ -422,7 +420,7 @@ export class RecipesPanel {
       <div class="dcc-pane" style="flex:1;overflow-y:auto;background:var(--panel);">
         <div class="dcc-pane-hdr">
           <span>Blueprint Inspector</span>
-          ${selectedBp ? `<button type="button" id="rcp-del-bp-btn" class="btn-danger" style="padding:2px 8px;font-size:10px;">Delete Blueprint</button>` : ''}
+          ${selectedBp ? `<button type="button" id="rcp-del-bp-btn" class="rb-hook btn-danger" style="padding:2px 8px;font-size:10px;">Delete Blueprint</button>` : ''}
         </div>
         ${
           !selectedBp
@@ -646,7 +644,7 @@ export class RecipesPanel {
           </select>
         </div>
         <div style="padding:2px 6px 4px;display:flex;align-items:center;gap:8px;">
-          <button type="button" id="rcp-new-proc-btn" style="padding:1px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:11px;">+ New</button>
+          <button type="button" id="rcp-new-proc-btn" class="rb-hook" style="padding:1px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:11px;">+ New</button>
           <span style="color:var(--dim);font-size:11px;">${escapeHtml(flat.length)} entries</span>
           <button type="button" id="rcp-new-machine-btn" title="New machine type" style="margin-left:auto;padding:1px 6px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:10px;">+ Type</button>
         </div>
@@ -663,7 +661,7 @@ export class RecipesPanel {
       <div class="dcc-pane" style="flex:1;overflow-y:auto;background:var(--panel);">
         <div class="dcc-pane-hdr">
           <span class="mono">${selectedRecipe ? `${escapeHtml(selectedRecipe.Ingredient?.Item ?? '?')} -&gt; ${escapeHtml(selectedRecipe.Product?.Item ?? '?')}` : 'Processing recipe'}</span>
-          <span>${selectedRecipe ? `<button type="button" id="rcp-dup-proc-btn" style="padding:2px 8px;font-size:10px;">Duplicate</button> <button type="button" id="rcp-del-proc-btn" class="btn-danger" style="padding:2px 8px;font-size:10px;">Delete</button>` : ''}</span>
+          <span>${selectedRecipe ? `<button type="button" id="rcp-dup-proc-btn" class="rb-hook" style="padding:2px 8px;font-size:10px;">Duplicate</button> <button type="button" id="rcp-del-proc-btn" class="rb-hook btn-danger" style="padding:2px 8px;font-size:10px;">Delete</button>` : ''}</span>
         </div>
         ${selectedRecipe ? `<div class="mono" style="color:var(--dim);font-size:11px;padding:2px 8px;">Recipes/${escapeHtml(this.selectedMachineType)}.json</div>${this.eqHtml(selectedRecipe.Ingredient ? [selectedRecipe.Ingredient] : [], selectedRecipe.Product, selectedRecipe.DurationSec)}` : ''}
         ${
@@ -845,16 +843,6 @@ export class RecipesPanel {
     this.container.querySelector('#rcp-tab-crafting')?.addEventListener('click', () => this.setSubtab('crafting'));
     this.container.querySelector('#rcp-tab-processing')?.addEventListener('click', () => this.setSubtab('processing'));
     this.container.querySelector('#rcp-tab-categories')?.addEventListener('click', () => this.setSubtab('categories'));
-
-    // Undo / Redo
-    this.container.querySelector('#rcp-undo-btn')?.addEventListener('click', () => {
-      this.store.undo();
-      this.render();
-    });
-    this.container.querySelector('#rcp-redo-btn')?.addEventListener('click', () => {
-      this.store.redo();
-      this.render();
-    });
 
     // Raw JSON Modal
     this.container.querySelector('#rcp-raw-json-btn')?.addEventListener('click', () => this.openRawJsonModal());
