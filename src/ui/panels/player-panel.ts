@@ -7,6 +7,7 @@ import type {
 } from '../../core/player';
 import { createDefaultSurvivalRules, createDefaultCreativeRules } from '../../core/player';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { freeId } from '../../core/free-id';
 import { refChipHtml } from '../components/ref-chip';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
@@ -960,7 +961,7 @@ export class PlayerPanel {
       }
       const cloned: GameMode = JSON.parse(JSON.stringify(currentMode));
       cloned.Id = nextId;
-      cloned.Key = `${currentMode.Key}_copy`;
+      cloned.Key = freeId(`${currentMode.Key}_copy`, (k) => modes.some((m) => m.Key === k));
       cloned.Name = `${currentMode.Name} (Copy)`;
       modes.push(cloned);
       this.selectedModeIndex = modes.length - 1;

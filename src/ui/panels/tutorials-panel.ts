@@ -10,6 +10,13 @@ import type {
 } from '../../core/tutorials';
 import { substituteTutorialTokens } from '../../core/tutorials';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { freeId } from '../../core/free-id';
+
+/** Ids of every step in a tutorial: steps are told apart by id across chapters. */
+function stepIdTaken(tut: TutorialJSON): (id: string) => boolean {
+  const ids = new Set((tut.Chapters ?? []).flatMap((c) => (c.Steps ?? []).map((s) => s.Id)));
+  return (id) => ids.has(id);
+}
 import { bindStopClick } from '../components/stop-click';
 import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
@@ -828,7 +835,7 @@ export class TutorialsPanel {
     // Duplicate Tutorial
     this.container.querySelector('#tut-dup-btn')?.addEventListener('click', () => {
       if (!tut || !this.selectedTutorialId) return;
-      const cloneId = `${this.selectedTutorialId}_copy`;
+      const cloneId = freeId(`${this.selectedTutorialId}_copy`, (k) => this.store.entities.tutorials.has(k));
       const cloneTut: TutorialJSON = JSON.parse(JSON.stringify(tut));
       cloneTut.Id = cloneId;
       cloneTut.Name = `${cloneTut.Name} (Copy)`;
@@ -870,11 +877,11 @@ export class TutorialsPanel {
     this.container.querySelector('#tut-add-chapter-btn')?.addEventListener('click', () => {
       const chIdx = (tut.Chapters ?? []).length + 1;
       const newChapter: TutorialChapterJSON = {
-        Id: `chapter_${chIdx}`,
+        Id: freeId(`chapter_${chIdx}`, (k) => (tut.Chapters ?? []).some((c) => c.Id === k)),
         Title: `Chapter ${chIdx}`,
         Steps: [
           {
-            Id: `step_ch${chIdx}_1`,
+            Id: freeId(`step_ch${chIdx}_1`, stepIdTaken(tut)),
             Title: 'Objective 1',
             Text: 'Look around using your mouse or press {key:use}.',
             Tasks: [{ Type: 'press', Action: 'use' }],
@@ -954,7 +961,13 @@ export class TutorialsPanel {
         if (tut.Chapters && chIdx >= 0 && chIdx < tut.Chapters.length) {
           const src = tut.Chapters[chIdx]!;
           const clone: TutorialChapterJSON = JSON.parse(JSON.stringify(src));
-          clone.Id = `${clone.Id}_copy`;
+          clone.Id = freeId(`${clone.Id}_copy`, (k) => tut.Chapters!.some((c) => c.Id === k));
+          const taken = stepIdTaken(tut);
+          const given = new Set<string>();
+          for (const s of clone.Steps ?? []) {
+            s.Id = freeId(`${s.Id}_copy`, (k) => taken(k) || given.has(k));
+            given.add(s.Id);
+          }
           clone.Title = `${clone.Title} (Copy)`;
           tut.Chapters.splice(chIdx + 1, 0, clone);
           this.selectedChapterIndex = chIdx + 1;
@@ -992,7 +1005,7 @@ export class TutorialsPanel {
           if (!ch.Steps) ch.Steps = [];
           const sIdx = ch.Steps.length + 1;
           const newStep: TutorialStepJSON = {
-            Id: `step_${ch.Id}_${sIdx}`,
+            Id: freeId(`step_${ch.Id}_${sIdx}`, stepIdTaken(tut)),
             Title: `Step ${sIdx}`,
             Text: 'Press {key:use} to complete objective.',
             Tasks: [{ Type: 'press', Action: 'use' }],
@@ -1057,7 +1070,7 @@ export class TutorialsPanel {
           if (stIdx >= 0 && stIdx < steps.length) {
             const src = steps[stIdx]!;
             const clone: TutorialStepJSON = JSON.parse(JSON.stringify(src));
-            clone.Id = `${clone.Id}_copy`;
+            clone.Id = freeId(`${clone.Id}_copy`, stepIdTaken(tut));
             clone.Title = `${clone.Title} (Copy)`;
             steps.splice(stIdx + 1, 0, clone);
             this.selectedChapterIndex = chIdx;

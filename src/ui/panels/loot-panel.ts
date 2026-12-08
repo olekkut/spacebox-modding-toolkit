@@ -4,6 +4,7 @@
 import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } from '../../core/loot';
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { freeId } from '../../core/free-id';
 import { bindStopClick } from '../components/stop-click';
 import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
@@ -444,7 +445,7 @@ export class LootPanel {
         const id = btn.dataset.id;
         if (id && this.store.entities.lootTables.has(id)) {
           const src = this.store.entities.lootTables.get(id)!;
-          const cloneId = `${id}_copy`;
+          const cloneId = freeId(`${id}_copy`, (k) => this.store.entities.lootTables.has(k));
           const cloneTable: LootTable = JSON.parse(JSON.stringify(src));
           this.store.entities.lootTables.set(cloneId, cloneTable);
           this.selectedTableId = cloneId;

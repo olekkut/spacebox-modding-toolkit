@@ -42,6 +42,18 @@ describe('LootPanel Component Unit Tests', () => {
     vi.restoreAllMocks();
   });
 
+  it('duplicating one table twice keeps both copies', () => {
+    const panel = new LootPanel(container as any, store, cb);
+    panel.mount();
+    const dupOf = (id: string) => [...container.querySelectorAll<MockElement>('.lt-table-dup-btn')].find((b) => b.dataset.id === id)!;
+    dupOf('alien_chest').click();
+    store.entities.lootTables.get('alien_chest_copy')![0]!.MaxCount = 99; // an edit to the first copy
+    dupOf('alien_chest').click();
+    expect(store.entities.lootTables.has('alien_chest_copy_2')).toBe(true);
+    expect(store.entities.lootTables.get('alien_chest_copy')![0]!.MaxCount).toBe(99);
+    panel.destroy();
+  });
+
   it('mounts LootPanel and displays drop tables catalog', () => {
     const panel = new LootPanel(container as any, store, cb);
     panel.mount();

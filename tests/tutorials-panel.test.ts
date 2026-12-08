@@ -123,6 +123,30 @@ describe('TutorialsPanel Component Unit Tests', () => {
     panel.destroy();
   });
 
+  it('copies of tracks, chapters and steps never share an id', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+    const tut = store.entities.tutorials.get('flight_school')!;
+    // The same chapter twice: chapter ids and every step id stay unique across the tutorial
+    container.querySelectorAll<MockElement>('.tut-ch-dup')[0]!.click();
+    const first = tut.Chapters.findIndex((c) => c.Id === 'ch_launch');
+    container.querySelectorAll<MockElement>('.tut-ch-dup')[first]!.click();
+    const chIds = tut.Chapters.map((c) => c.Id);
+    expect(new Set(chIds).size).toBe(chIds.length);
+    const stepIds = tut.Chapters.flatMap((c) => c.Steps.map((s) => s.Id));
+    expect(new Set(stepIds).size).toBe(stepIds.length);
+    // The same track twice keeps the first copy
+    container.querySelector<MockElement>('#tut-dup-btn')!.click();
+    expect(store.entities.tutorials.has('flight_school_copy')).toBe(true);
+    store.entities.tutorials.get('flight_school_copy')!.Name = 'Edited copy';
+    (panel as any).selectedTutorialId = 'flight_school';
+    panel.render();
+    container.querySelector<MockElement>('#tut-dup-btn')!.click();
+    expect(store.entities.tutorials.has('flight_school_copy_2')).toBe(true);
+    expect(store.entities.tutorials.get('flight_school_copy')!.Name).toBe('Edited copy');
+    panel.destroy();
+  });
+
   it('creates, duplicates, and deletes chapters and steps', () => {
     const panel = new TutorialsPanel(container as any, store, cb);
     panel.mount();
