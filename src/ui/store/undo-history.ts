@@ -231,6 +231,10 @@ export function applyBlockSnapshot(host: HistoryStoreHost, snap: ProjectSnapshot
       em: snap.em.slice(),
     };
   }
+  if ('cubeMapping' in snap) {
+    if (snap.cubeMapping) host.project.meta.cubeMapping = snap.cubeMapping;
+    else delete host.project.meta.cubeMapping;
+  }
   if (!host.project.elements.some((e) => e.id === host.selectedPartId)) {
     host.selectedPartId = host.project.elements[0]?.id ?? null;
   }

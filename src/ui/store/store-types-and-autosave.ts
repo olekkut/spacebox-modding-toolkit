@@ -84,6 +84,8 @@ export interface ProjectSnapshot {
   /** Copies of all texture slots (multi-texture models); `texture` above is the active one. */
   textures?: StudioTextureSlot[];
   activeTexture?: number;
+  /** The block's 1-Face / 6-Face / Custom mode, so undoing a mode switch restores the mode too. */
+  cubeMapping?: StudioProject['meta']['cubeMapping'];
 }
 
 export interface WorkspaceSnapshot {
@@ -246,6 +248,7 @@ export function cloneProjectSnapshot(p: StudioProject): ProjectSnapshot {
     width: p.texture.width,
     height: p.texture.height,
     ...(tex.textures ? { textures: tex.textures, activeTexture: tex.textures.indexOf(tex.texture as StudioTextureSlot) } : {}),
+    cubeMapping: p.meta.cubeMapping,
   };
 }
 
