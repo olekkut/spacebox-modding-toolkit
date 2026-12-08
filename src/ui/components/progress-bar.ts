@@ -223,6 +223,8 @@ export function mountGlobalProgressBar(
     wrap.appendChild(cancelBtn);
   }
   cancelBtn.innerHTML = iconSvg('stop', 10);
+  cancelBtn.title = 'Cancel';
+  cancelBtn.setAttribute?.('aria-label', 'Cancel');
 
   let topTrack = root.querySelector('#app-top-progress') as HTMLElement | null;
   let createdTop = false;
@@ -389,6 +391,8 @@ export function mountInlineProgress(
   cancelBtn.className = 'dcc-inline-progress-cancel';
   (cancelBtn as unknown as { type?: string }).type = 'button';
   cancelBtn.innerHTML = iconSvg('stop', 10);
+  cancelBtn.title = 'Cancel';
+  cancelBtn.setAttribute?.('aria-label', 'Cancel');
 
   row.appendChild(spinnerEl);
   row.appendChild(labelEl);

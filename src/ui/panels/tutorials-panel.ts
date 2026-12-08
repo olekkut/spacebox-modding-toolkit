@@ -11,6 +11,7 @@ import type {
 import { substituteTutorialTokens } from '../../core/tutorials';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -772,6 +773,7 @@ export class TutorialsPanel {
     step: TutorialStepJSON | null
   ): void {
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     // Raw JSON
     this.container.querySelector('#tut-raw-json-btn')?.addEventListener('click', () => {
       this.openRawJson();

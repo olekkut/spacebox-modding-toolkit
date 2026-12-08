@@ -5,6 +5,7 @@ import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } fro
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -392,6 +393,7 @@ export class LootPanel {
 
   private bindEvents(currentTable: LootTable | null): void {
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     // Raw JSON button
     this.container.querySelector('#lt-raw-json-btn')?.addEventListener('click', () => {
       this.openRawJson();

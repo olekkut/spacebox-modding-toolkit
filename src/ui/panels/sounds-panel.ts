@@ -8,6 +8,7 @@ import {
 } from '../../core/sounds';
 import { iconSvg } from '../components/icons';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { linkPropLabels } from '../components/prop-labels';
 
 export function audioMimeForPath(path: string): string {
   const ext = (detectAudioExtension(path) || 'ogg').toLowerCase();
@@ -398,6 +399,7 @@ export class SoundsPanel {
     `;
 
     this.attachEventListeners();
+    linkPropLabels(this.container);
   }
 
   private attachEventListeners(): void {

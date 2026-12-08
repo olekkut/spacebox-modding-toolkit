@@ -3,6 +3,7 @@
 
 import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
@@ -839,6 +840,7 @@ export class RecipesPanel {
 
   private bindEvents(): void {
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     // Subtab Buttons
     this.container.querySelector('#rcp-tab-crafting')?.addEventListener('click', () => this.setSubtab('crafting'));
     this.container.querySelector('#rcp-tab-processing')?.addEventListener('click', () => this.setSubtab('processing'));

@@ -18,6 +18,7 @@ import { installFieldTooltips } from '../components/field-help-tooltip';
 import { isRealBrowserDom, mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 import { parseLooseJson } from '../../core/gameset';
 import {
@@ -296,6 +297,7 @@ export class GenerationPanel {
     this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-generation');
     this.attachSubTabListeners();
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     if (this.activeSubTab === 'asteroids') {
       this.mountAsteroidTab();
     } else if (this.activeSubTab === 'biome_map') {
