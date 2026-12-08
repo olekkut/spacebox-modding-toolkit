@@ -96,11 +96,11 @@ A third pass checked editing, undo, export and keyboard use:
 - **Screen readers.** Toggle and segment buttons (Edit / Paint, viewport tools, draw tools, layers, layouts, inspector tabs, cube-map modes, quickbar sizes and opacities, Wireframe, Grid, Cell Bounds, Turntable, State) showed their state only with a colour. They now also set `aria-pressed`, from the first render on.
 - **Undo after deleting a block.** Undo history is kept per block id, and deleting a block left its history behind. A block added later with the same id could undo into the deleted block's parts and textures. Adding a block now drops any history under its id.
 - **Big textures.** With a 2048 px texture, adding a part or undoing took about 0.8 s, and each undo step kept a full copy of every texture: thirty steps of three 16 MiB layers come to about 1.4 GiB for one block. Now:
-  - an undo step shares the layers that did not change with the step before it, and a block's history is held to 256 MiB of texture data (keeping at least 5 steps). Twenty steps that leave the texture alone took about 70 MB instead of about 1 GB;
+  - an undo step shares the layers that did not change with the step before it, without copying them first, and a block's history is held to 256 MiB of texture data (keeping at least 5 steps). Twenty steps that leave the texture alone took about 70 MB instead of about 1 GB, and an edit no longer leaves about 48 MB of copies to collect;
   - the block list keeps the old thumbnail while editing and redraws it once edits pause (the 3D thumbnail was about 480 ms of every edit);
   - texture icons in the outliner and Textures list are sampled to 48 px and encoded only when their pixels change;
   - the colour picker's This Texture palette is worked out only while that tab shows, and samples textures over 256x256.
-  - Result: adding a part now takes about 90 ms with a 2048 px texture (was 810 ms), undo about 110 ms (was 820 ms), and about 25 ms on a normal block (was 95 ms). With 160 parts, packing the new part's UVs takes up to 26 ms, which was left as is.
+  - Result: adding a part now takes about 90 ms with a 2048 px texture (was 810 ms), undo about 110 ms (was 820 ms), and about 25 ms on a normal block (was 95 ms). Left as is: with 160 parts, packing the new part's UVs takes up to 26 ms, and the block list checks every block's Inactive and Emissions layers on each redraw (6 ms, about 20 ms with a 2048 px texture), since caching that would need to know when a texture is painted in place.
 - Checked and fine: restoring an autosave clears undo history; multi-part blocks keep their parts through export and import (bounds differ only by rotation, faceting and touching parts that merge).
 
 ## Recommendations

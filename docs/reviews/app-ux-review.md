@@ -94,6 +94,8 @@ Done in a third pass (Ship Builder, file pickers, Blocks panel and leaving the p
 - **Blocks panel.** Duplicating the same block twice gave two blocks with one id, whose files overwrite each other on export, and New Block could take an existing id after a delete. Undo did not remove the new block either. New Block and Duplicate now make the id unique, and one Undo removes the block.
 - **Leaving the page.** Closing or reloading with unsaved changes gave no warning. The browser now asks first, and a recovery snapshot that is waiting to be written is written as soon as the page is hidden.
 - Checked and fine in the Ship Builder: export and generator limits, crop, and undo of place and erase.
+- **Blocks panel order and delete.** Move Up, Move Down and Delete recorded their undo step in the selected block's own model history, so Undo neither put the order back nor brought a deleted block back. One Undo now reverts each.
+- **Second copies.** Duplicating a loot table or a tutorial track always used `<id>_copy`, so a second duplicate replaced the first copy and any edits made to it. Game-mode copies shared one Key, and so one file under GameModes. Tutorial chapter and step copies, and new chapters and steps after a delete, could repeat an id. All of these now take the first free id (`<id>_copy`, `<id>_copy_2`, and so on), and a duplicated chapter's steps get new ids too. Items, projectiles, mobs and asteroids already did this.
 
 ## Recommendations (priority order)
 
