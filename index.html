@@ -458,7 +458,7 @@
       .st-main { display: grid; grid-template-columns: var(--st-c1, var(--st-col1-w, 210px)) var(--st-c2, var(--st-col2-w, 272px)) 1fr var(--st-c4, var(--st-col4-w, 304px)); min-height: 0; height: 100%; }
       .st-col { background: var(--panel); overflow: auto; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
       .st-col:last-child { border-right: 0; border-left: 1px solid var(--line); }
-      .st-center { position: relative; min-width: 0; min-height: 0; background: var(--bg); }
+      .st-center { position: relative; min-width: 0; min-height: 0; background: var(--bg); container-type: inline-size; container-name: stvp; }
       .st-center canvas { display: block; width: 100%; height: 100%; }
       .st-center.painting canvas { cursor: crosshair; }
       .st-center.over::after { content: "Drop .bbmodel, .obj, or .png here"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.75); color: var(--accent); font-size: 14px; font-weight: 600; pointer-events: none; z-index: 5; }
@@ -727,6 +727,13 @@
       .st-vp-cams button#st-snap-grid.on { background: var(--sel); border-color: var(--accent); color: var(--text); }
       .st-vp-cams select { font-size: 11px; padding: 1px 2px; min-height: 0; height: 22px; }
       .st-vp-cams .st-vp-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: var(--line2); }
+      /* Narrow viewport (a wide UV editor beside it): toolbars wrap or drop their labels instead of running off the edge. */
+      .st-vp-cams { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 16px); }
+      @container stvp (max-width: 720px) {
+        .st-vp-dock { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+        .st-vp-dock button { font-size: 0; gap: 0; padding: 4px 6px; }
+        .st-vp-dock button svg { width: 14px; height: 14px; }
+      }
     
       /* ---- Desktop CAD layout: doc tabs, ribbon tabs, preferences, navigation bar, docking, IDE tree ---- */
       #app { grid-template-rows: 30px auto 1fr 22px !important; }

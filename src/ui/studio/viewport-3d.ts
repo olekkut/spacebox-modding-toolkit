@@ -17,6 +17,7 @@ import { mountInlineProgress } from '../components/progress-bar';
 import { createFadingBlockGrid } from '../preview/preview-utils';
 import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
 import { hasTranslucentAlpha, q, selectedElement, type StudioContext } from './studio-state-and-shell';
+import { containFov } from './viewport-fit';
 
 interface StudioViewportRuntime {
   needsRender: boolean;
@@ -397,6 +398,8 @@ export function resizeViewport(ctx: StudioContext): void {
   const w = Math.max(100, wrap.clientWidth);
   const h = Math.max(100, wrap.clientHeight);
   ctx.camera.aspect = w / h;
+  // Narrow viewports widen the view instead of cropping the model at the sides.
+  ctx.camera.fov = containFov(w / h);
   ctx.camera.updateProjectionMatrix();
   ctx.renderer.setSize(w, h);
   if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
