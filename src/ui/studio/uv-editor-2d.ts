@@ -341,6 +341,17 @@ export function uvHoverCursor(ctx: StudioContext, e: PointerEvent): string {
   );
 }
 
+/**
+ * After a face gets another texture, a 1-Face / 6-Face block follows what its faces now use (one texture on all six
+ * reads as 1-Face, several as 6-Face) instead of keeping a stale mode. Custom UV stays as chosen.
+ */
+function redetectCubeMapping(ctx: StudioContext): void {
+  const meta = ctx.store.project.meta;
+  if (meta.cubeMapping === 'single' || meta.cubeMapping === 'six_face') delete meta.cubeMapping;
+  ctx.activeCrossSession = null;
+  syncCubeMapBar(ctx);
+}
+
 export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
   q(ctx, '#st-uv-edit-bar').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
@@ -470,20 +481,24 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     const proj = ctx.store.project;
     const el = selectedElement(ctx);
     if (!el || !proj.textures?.length) return;
+    if (el.kind === 'box' && !ctx.selectedFace) {
+      ctx.cb.onStatus('Pick a face first (the face buttons, or click a face on the cross)');
+      return;
+    }
     const slot = proj.texture as StudioTextureSlot;
     pushStudioUndo(ctx);
-    if (el.kind === 'box') {
-      if (!ctx.selectedFace) return;
+    if (el.kind === 'box' && ctx.selectedFace) {
       const face = el.faces[ctx.selectedFace];
       face.textureId = slot.id;
       face.uv = [0, 0, slot.width, slot.height];
       delete face.repeat;
       ctx.cb.onStatus(`${SPACEBOX_FACE_SHORT[ctx.selectedFace]} face now uses ${slot.name}`);
+      redetectCubeMapping(ctx);
     } else if (el.kind === 'cylinder') {
       el.textureId = slot.id;
       el.uv[ctx.selectedCylSurface] = [0, 0, slot.width, slot.height];
       ctx.cb.onStatus(`Cylinder ${ctx.selectedCylSurface} now uses ${slot.name}`);
-    } else {
+    } else if (el.kind === 'mesh') {
       el.textureId = slot.id;
       ctx.cb.onStatus(`Mesh "${el.name}" now uses ${slot.name}`);
     }
@@ -512,6 +527,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     } else {
       el.textureId = slot.id;
     }
+    if (el.kind === 'box') redetectCubeMapping(ctx);
     rebuildMeshOnly(ctx);
     renderCanvas2d(ctx);
     syncUvEditBar(ctx);
