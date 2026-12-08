@@ -2,7 +2,7 @@
 import { APP_BRAND } from '../../core/brand';
 import { escapeHtml } from '../../core/syntax-highlight';
 import {
-  DEFAULT_VERSION_ID,
+  LATEST_VERSION_ID,
   SUPPORTED_VERSIONS,
   isSupportedVersionId,
   type SpaceboxVersionId,
@@ -133,7 +133,7 @@ export class WelcomeModal {
     if (this.el) return;
     const dev = await this.devGameSet().catch(() => false);
     const recent = loadRecent();
-    const activeVer = this.versionOpts?.getVersion() ?? DEFAULT_VERSION_ID;
+    const activeVer = this.versionOpts?.getVersion() ?? LATEST_VERSION_ID;
     const wrap = document.createElement('div');
     wrap.className = 'welcome-backdrop';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;';

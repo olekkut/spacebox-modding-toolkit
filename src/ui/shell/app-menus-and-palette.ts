@@ -17,7 +17,7 @@ import { listLayoutPresets } from '../../core/window-layout';
 import { mechworksIconPng } from '../../core/mechworks-icon';
 import { defaultGameSetIconPng, corvetteIconPng } from '../../core/sample-icons';
 import { escapeHtml } from '../../core/syntax-highlight';
-import { DEFAULT_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
+import { LATEST_VERSION_ID, getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
 import { canMigrate } from '../../schema/migrator';
 import { loadStudioKeymap, studioShortcutsForPreset } from '../../studio/keymap';
 import type { Viewer } from '../../viewer/viewer';
@@ -76,7 +76,7 @@ export function mountAppMenusAndPalette(opts: {
   const registry = ensureBuiltinPluginsRegistered(opts.pluginRegistry ?? globalPluginRegistry);
   const pluginHost = opts.pluginHost ?? globalPluginHost;
   let newModTargetVersion: SpaceboxVersionId =
-    loadWorkspaceDefaultsPrefs().defaultTargetVersion ?? DEFAULT_VERSION_ID;
+    loadWorkspaceDefaultsPrefs().defaultTargetVersion ?? LATEST_VERSION_ID;
   let activeMigrationModal: MigrationModalHandle | null = null;
 
   const setSelectedTargetVersion = (v: SpaceboxVersionId): void => {
@@ -582,18 +582,10 @@ export function mountAppMenusAndPalette(opts: {
     syncPluginChrome();
     shell.refreshModHub?.();
   });
-  const unsubStoreChrome = studioStore.subscribe((kind) => {
-    if ((kind === 'workspace' || kind === 'meta') && studioStore.hasActiveSession && !shell.getBackstage()?.isOpen) {
-      newModTargetVersion = studioStore.targetVersion;
-    }
-    syncPluginChrome();
-  });
-  const unsubSessionChrome = studioStore.onSessionChange(() => {
-    if (studioStore.hasActiveSession && !shell.getBackstage()?.isOpen) {
-      newModTargetVersion = studioStore.targetVersion;
-    }
-    syncPluginChrome();
-  });
+  // New mods start at the default target version (Preferences, newest by default) or the one picked on the Start
+  // page; they no longer inherit the version of whichever session happens to be open.
+  const unsubStoreChrome = studioStore.subscribe(() => syncPluginChrome());
+  const unsubSessionChrome = studioStore.onSessionChange(() => syncPluginChrome());
   syncPluginChrome();
 
   // ---------- Start / File Backstage Hub & Sample Icons ----------

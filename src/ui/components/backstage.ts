@@ -4,12 +4,12 @@
 
 import { escapeHtml } from '../../core/syntax-highlight';
 import { ribbonIconSvg } from './icons';
-import { APP_BRAND } from '../../core/brand';
+import { APP_BRAND, buildDescription, buildTag, detectReleaseChannel } from '../../core/brand';
 import { focusFirst, rememberFocus } from './dialog-focus';
 import { loadRecent, type RecentEntry, type WelcomeAction } from './welcome-modal';
 import type { AutosaveMeta } from '../../core/autosave';
 import {
-  DEFAULT_VERSION_ID,
+  LATEST_VERSION_ID,
   SUPPORTED_VERSIONS,
   isSupportedVersionId,
   type SpaceboxVersionId,
@@ -166,7 +166,7 @@ export class Backstage {
     return `
       <nav class="bs-rail" aria-label="File">
         <button type="button" id="bs-back-btn" class="bs-back" data-bs="back"${open ? '' : ' hidden style="display:none"'}><span>&lsaquo;&nbsp; Back to ${escapeHtml(this.cb.projectName())}</span><kbd>Esc</kbd></button>
-        ${open ? '' : `<div class="bs-rail-brand">${APP_BRAND.shortName} <small>${APP_BRAND.subtitle}</small><span class="bs-channel-pill">dev-nightly-build</span></div>`}
+        ${open ? '' : `<div class="bs-rail-brand">${APP_BRAND.shortName} <small>${APP_BRAND.subtitle}</small>${this.channelPill()}</div>`}
         ${item('start', 'Start', '', v === 'start')}
         ${item('new', 'New', 'Ctrl+N', v === 'new')}
         ${item('open', 'Open...', 'Ctrl+O')}
@@ -183,8 +183,14 @@ export class Backstage {
       </nav>`;
   }
 
+  /** Channel and build number pill under the brand, e.g. `dev-nightly-build #412`. */
+  private channelPill(): string {
+    const label = [detectReleaseChannel() === 'dev' ? 'dev-nightly-build' : '', buildTag()].filter(Boolean).join(' ');
+    return label ? `<span class="bs-channel-pill" title="${escapeHtml(buildDescription())}">${escapeHtml(label)}</span>` : '';
+  }
+
   private newCards(): string {
-    const targetVer = this.cb.getNewModVersion?.() ?? DEFAULT_VERSION_ID;
+    const targetVer = this.cb.getNewModVersion?.() ?? LATEST_VERSION_ID;
     const verRow = `<div style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;color:var(--dim);">
       <label for="bs-target-version">Target Spacebox Version</label>
       <select id="bs-target-version" value="${targetVer}" style="min-width:150px;padding:3px 6px;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:3px;">
@@ -214,7 +220,7 @@ export class Backstage {
 
   private samples(): string {
     const icons = this.cb.sampleIcons?.() ?? {};
-    const targetVer = this.cb.getNewModVersion?.() ?? DEFAULT_VERSION_ID;
+    const targetVer = this.cb.getNewModVersion?.() ?? LATEST_VERSION_ID;
     return `<div class="bs-samples">${SAMPLES.map((s) => {
       const url = icons[s.key];
       const pic = url
@@ -285,6 +291,7 @@ export class Backstage {
       main = `<h1>Keyboard shortcuts</h1><p class="bs-sub">Work in every workspace unless noted.</p>${this.shortcutsHtml()}`;
     } else {
       main = `<h1>About ${APP_BRAND.name}</h1><p class="bs-sub">${APP_BRAND.version}: Mod IDE, 3D block designer and ship builder for Spacebox v0.1.5.1 &amp; v0.1.6.</p>
+        ${buildDescription() ? `<p class="bs-build">${escapeHtml(buildDescription())}</p>` : ''}
         <p><a href="${APP_BRAND.repoUrl}" target="_blank" rel="noopener noreferrer">${APP_BRAND.repoUrl.replace('https://', '')}</a></p>
         <p>Licensed under AGPL-3.0-only. Includes ports of FastNoiseLite (MIT). Made by olekkut.</p>`;
     }

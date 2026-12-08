@@ -2,7 +2,7 @@
 // unified workspace shell, desktop menus & command palette, Preferences dialog, dev/remote GameSet loader, and initial route.
 
 import { Viewer } from '../viewer/viewer';
-import { APP_BRAND, detectReleaseChannel } from '../core/brand';
+import { APP_BRAND, BUILD_INFO, buildDescription, detectReleaseChannel, formatBuildDate, versionLabel } from '../core/brand';
 import { globalPluginRegistry } from '../core/plugins';
 import {
   DEFAULT_APPEARANCE_PREFS,
@@ -340,9 +340,17 @@ document.title =
     ? `${APP_BRAND.name} (dev-nightly-build) - Mod IDE, 3D Block Designer & Ship Builder`
     : `${APP_BRAND.name} - Mod IDE, 3D Block Designer & Ship Builder`;
 const ver = document.getElementById('hdr-version');
-if (ver) ver.textContent = releaseChannel === 'dev' ? `${APP_BRAND.version} dev-nightly-build` : APP_BRAND.version;
+const buildText = buildDescription();
+if (ver) {
+  ver.textContent = versionLabel(releaseChannel);
+  if (buildText) ver.title = buildText;
+}
 const footVer = document.getElementById('status-app-version');
-if (footVer) footVer.textContent = releaseChannel === 'dev' ? 'Epoch 0 Alpha dev-nightly-build' : 'Epoch 0 Alpha';
+if (footVer) {
+  const date = formatBuildDate(BUILD_INFO.date);
+  footVer.textContent = `${versionLabel(releaseChannel, BUILD_INFO, 'Epoch 0 Alpha')}${date ? ` · ${date}` : ''}`;
+  if (buildText) footVer.title = buildText;
+}
 document.getElementById('hdr-toggle-browser')?.addEventListener('click', () => triggerMenuAction('window:toggle-left'));
 document.getElementById('hdr-prefs-btn')?.addEventListener('click', () => prefsDialog?.open('general'));
 

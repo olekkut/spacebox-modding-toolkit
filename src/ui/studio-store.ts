@@ -13,7 +13,7 @@ import type { FieldSchemaRegistry } from '../core/field-schema';
 import type { ItemJSON } from '../core/items';
 import type { MobJSON } from '../core/mobs';
 import type { PackConfig } from '../core/texture-pack';
-import { DEFAULT_VERSION_ID, type SpaceboxVersionId } from '../schema/versions';
+import { DEFAULT_VERSION_ID, LATEST_VERSION_ID, type SpaceboxVersionId } from '../schema/versions';
 import type { MigrationChange, MigrationPreview, MigrationResult } from '../schema/migrator';
 import {
   validateWorkspaceForVersion, type WorkspaceValidationInput, type WorkspaceValidationResult,
@@ -408,7 +408,7 @@ export class StudioStore {
   }
 
   loadDemoMechWorks(): void { this.replaceWorkspace(createMechWorksDemoWorkspace(), null); }
-  loadBlankMod(targetVersion: SpaceboxVersionId = DEFAULT_VERSION_ID): void { this.replaceWorkspace(createBlankWorkspace(undefined, targetVersion), null); }
+  loadBlankMod(targetVersion: SpaceboxVersionId = LATEST_VERSION_ID): void { this.replaceWorkspace(createBlankWorkspace(undefined, targetVersion), null); }
 
   /** Switches the active workspace's target Spacebox schema version profile and updates config.json MinBaseVersion when applicable. */
   setTargetVersion(versionId: SpaceboxVersionId): void { setTargetVersionOnHost(this, versionId); }

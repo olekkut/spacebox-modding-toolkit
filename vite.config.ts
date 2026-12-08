@@ -133,11 +133,31 @@ function detectBuildChannel(): 'main' | 'dev' {
   return norm === 'main' || norm === 'master' ? 'main' : 'dev';
 }
 
+/** Runs a git command for the build stamp; '' on any failure. */
+function git(args: string): string {
+  try {
+    return execSync(`git ${args}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60_000 }).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Build stamp shown in the app: commit count (build number), short commit and commit date. */
+function detectBuildInfo(): { number: number | null; sha: string; date: string } {
+  // CI and Cloudflare Pages clone shallowly; the commit count needs the full history.
+  if (git('rev-parse --is-shallow-repository') === 'true') git('fetch --unshallow --quiet');
+  const full = git('rev-parse --is-shallow-repository') === 'false';
+  const count = Number(git('rev-list --count HEAD'));
+  const sha = (process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA || git('rev-parse HEAD')).slice(0, 7);
+  return { number: full && count > 0 ? count : null, sha, date: git('log -1 --format=%cI') };
+}
+
 // Set base to the repository name when publishing to GitHub Pages.
 export default defineConfig({
   base: './',
   define: {
     __APP_CHANNEL__: JSON.stringify(detectBuildChannel()),
+    __APP_BUILD__: JSON.stringify(detectBuildInfo()),
   },
   plugins: [devFiles(), nucleationWasm()],
   optimizeDeps: { include: ['three', 'fast-png', 'fflate'], exclude: ['nucleation'], rolldownOptions: {} },

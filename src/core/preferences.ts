@@ -2,7 +2,7 @@
 // and safe `localStorage` persistence for Window Manager, Appearance, Workspace Defaults, and Shortcuts.
 // Strictly pure TypeScript: zero browser DOM globals and zero 3D engine imports.
 
-import { DEFAULT_VERSION_ID, isSupportedVersionId, type SpaceboxVersionId } from '../schema/versions';
+import { LATEST_VERSION_ID, isSupportedVersionId, type SpaceboxVersionId } from '../schema/versions';
 
 export type UiDensity = 'compact' | 'comfortable';
 
@@ -72,7 +72,7 @@ export const DEFAULT_WM_PREFS: Readonly<WindowManagerPrefs> = Object.freeze({
 });
 
 export const DEFAULT_WORKSPACE_DEFAULTS: Readonly<WorkspaceDefaultsPrefs> = Object.freeze({
-  defaultTargetVersion: DEFAULT_VERSION_ID,
+  defaultTargetVersion: LATEST_VERSION_ID,
   defaultAuthor: 'olekkut',
   defaultExtends: 'default',
   autoSyncModToShips: true,
