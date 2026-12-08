@@ -403,7 +403,7 @@ export function renderStudioShell(ctx: StudioContext): void {
       <span class="sp"></span>
       <button id="st-btn-packzip" type="button" class="primary" title="Export full Mod Pack as a Spacebox Extension .zip">Export Mod (.zip)</button>
       <button id="st-btn-zip" type="button" title="Export only active block as Spacebox Extension .zip">Block (.zip)</button>
-      <button id="st-btn-obj" type="button" title="Download Wavefront .obj + active .png">.obj+.png</button>
+      <button id="st-btn-obj" type="button" title="Download Wavefront .obj + its texture as one .png">.obj+.png</button>
       <button id="st-btn-bb" type="button" title="Download Blockbench .bbmodel">.bbmodel</button>
     </div>
     <div class="st-main">
@@ -413,7 +413,7 @@ export function renderStudioShell(ctx: StudioContext): void {
           <div class="chips rb-hook" style="margin-bottom:5px;">
             <button type="button" data-proxy-click="st-new-block" title="Create a new 3D block from starter presets">+ New</button>
             <button type="button" data-proxy-click="st-import" title="Import .bbmodel, .obj, or .png">Import</button>
-            <button type="button" data-proxy-click="st-btn-obj" title="Download Wavefront .obj + active .png">.obj</button>
+            <button type="button" data-proxy-click="st-btn-obj" title="Download Wavefront .obj + its texture as one .png">.obj</button>
             <button type="button" data-proxy-click="st-btn-bb" title="Download Blockbench .bbmodel">.bbmodel</button>
           </div>
           <div class="st-bsearch"><input id="st-block-filter" type="text" placeholder="Search blocks..." /></div>

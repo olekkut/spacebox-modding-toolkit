@@ -454,6 +454,18 @@ export function buildCustomBlockModFiles(projectIn: StudioProject): Record<strin
   return files;
 }
 
+/**
+ * The ".obj + .png" download: texture slots and repeated faces are baked into one atlas first,
+ * so the UVs in the .obj point into the one .png that goes with it.
+ */
+export function buildObjPngExport(project: StudioProject): { obj: string; png: Uint8Array } {
+  const flat = flattenTextureSlots(project);
+  return {
+    obj: compileProjectToObj(flat, { yOffset: project.meta.isPatch ? 0.5 : 0 }),
+    png: encodeLayerPng(flat.texture, 'on'),
+  };
+}
+
 export function buildCustomBlockModZip(project: StudioProject): Uint8Array {
   const raw = buildCustomBlockModFiles(project);
   const rawFolder = project.meta.modName.replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '_').trim().replace(/^\.+|\.+$/g, '').trim();

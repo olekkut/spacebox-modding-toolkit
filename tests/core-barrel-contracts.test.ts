@@ -127,6 +127,7 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'buildCustomBlockJsonPayload',
   'buildCustomBlockModFiles',
   'buildCustomBlockModZip',
+  'buildObjPngExport',
   'bytesToBase64',
   'cloneStudioTexture',
   'cloneTextureSlots',

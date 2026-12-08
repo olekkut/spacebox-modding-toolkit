@@ -4,12 +4,11 @@
 import {
   STUDIO_BLOCK_TYPES,
   buildCustomBlockModZip,
-  compileProjectToObj,
+  buildObjPngExport,
   createBoxElement,
   createPresetProject,
   createStudioTexture,
   decodePngToRgba,
-  encodeLayerPng,
   exportBbmodel,
   importBbmodel,
   layerHasPixels,
@@ -447,11 +446,12 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
   });
   q(ctx, '#st-btn-obj').addEventListener('click', () => {
     const proj = ctx.store.project;
-    const obj = compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 });
+    const { obj, png } = buildObjPngExport(proj);
     downloadBlob(new Blob([obj], { type: 'text/plain' }), `${proj.meta.modelName || proj.meta.blockId}.obj`);
-    const png = encodeLayerPng(proj.texture, 'on');
     downloadBlob(new Blob([png as BlobPart], { type: 'image/png' }), `${proj.meta.texName || proj.meta.blockId}.png`);
-    ctx.cb.onStatus('Exported .obj + .png');
+    ctx.cb.onStatus(proj.textures && proj.textures.length > 1
+      ? `Exported .obj + .png (${proj.textures.length} textures baked into one image)`
+      : 'Exported .obj + .png');
   });
   q(ctx, '#st-btn-bb').addEventListener('click', () => {
     const proj = ctx.store.project;

@@ -150,6 +150,7 @@ export {
   buildCustomBlockJsonPayload,
   buildCustomBlockModFiles,
   buildCustomBlockModZip,
+  buildObjPngExport,
   emitNativeCubeBlockFiles,
   isPlainCubeProject,
   isProjectGlass,
