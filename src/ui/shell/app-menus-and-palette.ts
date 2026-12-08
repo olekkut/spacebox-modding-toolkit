@@ -493,6 +493,11 @@ export function mountAppMenusAndPalette(opts: {
     document.getElementById('ws-stage')?.addEventListener('click', () => shell.refreshChrome(), true);
     document.getElementById('ws-stage')?.addEventListener('change', () => shell.refreshChrome(), true);
     studioStore.subscribe(() => shell.refreshChrome());
+    // Panels enable controls after async work (a ship finished loading, a file was read): keep the ribbon in step.
+    const stage = document.getElementById('ws-stage');
+    if (stage && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => shell.refreshChrome()).observe(stage, { subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    }
   }
 
   const syncPluginChrome = (): void => {

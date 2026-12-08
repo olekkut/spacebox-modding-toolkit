@@ -107,8 +107,11 @@ export class NavBar {
     for (const b of Array.from(this.el.querySelectorAll<HTMLButtonElement>('button[data-nav]'))) {
       const t = this.target(b.dataset.nav as Exclude<NavSlot, 'sep'>);
       b.classList.toggle('on', Boolean(t?.classList.contains('on')));
-      b.hidden = !t || t.style?.display === 'none';
-      b.disabled = Boolean((t as HTMLButtonElement | null)?.disabled);
+      const hidden = !t || t.style?.display === 'none';
+      const disabled = Boolean((t as HTMLButtonElement | null)?.disabled);
+      // Only write on change: the shell watches `disabled` in the stage and would otherwise refresh in a loop.
+      if (b.hidden !== hidden) b.hidden = hidden;
+      if (b.disabled !== disabled) b.disabled = disabled;
     }
   }
 

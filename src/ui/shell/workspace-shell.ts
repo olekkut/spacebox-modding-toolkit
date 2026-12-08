@@ -151,8 +151,12 @@ export function createWorkspaceShell(opts: {
 
   let docTabsSig = '';
 
+  let chromePending = false;
   function refreshChrome(): void {
+    if (chromePending) return;
+    chromePending = true;
     requestAnimationFrame(() => {
+      chromePending = false;
       ribbon?.refresh();
       for (const n of navBars) n.refresh();
     });
