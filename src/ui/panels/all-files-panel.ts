@@ -790,7 +790,7 @@ export class AllFilesPanel {
         <!-- LEFT PANE: File Tree Outliner -->
         <aside id="fil-left-pane" class="dcc-pane" style="border-right:1px solid var(--line);position:relative;">
           <div class="dcc-pane-hdr">
-            <span>GameSet Files <small style="color:var(--dim);font-weight:400;">(${allPaths.length})</small></span>
+            <span>GameSet Files <small style="color:var(--dim);font-weight:400;">(${escapeHtml(allPaths.length)})</small></span>
           </div>
           <div class="dcc-subbar" style="flex-direction:column;align-items:stretch;gap:4px;padding:4px 8px;">
             <div style="display:flex;gap:4px;">
@@ -951,7 +951,7 @@ export class AllFilesPanel {
               <span class="mono"><b>Vertices:</b> ${vCount}</span>
               <span class="mono"><b>Triangles:</b> ${triCount}</span>
               <span class="mono"><b>Bounds:</b> ${boundsStr}</span>
-              <span class="mono" style="color:var(--dim);">${bytes.byteLength} bytes</span>
+              <span class="mono" style="color:var(--dim);">${escapeHtml(bytes.byteLength)} bytes</span>
             </div>
             <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
               <input type="checkbox" id="fil-obj-wire-toggle" ${this.objWireframe ? 'checked' : ''} />
@@ -983,7 +983,7 @@ export class AllFilesPanel {
                 ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(path)}" style="max-width:256px;max-height:256px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
                 : `<div style="width:128px;height:128px;border:1px solid var(--line2);background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--dim);">Image Preview (${escapeHtml(fileType.extension.toUpperCase())})</div>`
             }
-            <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
+            <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${escapeHtml(bytes.byteLength)} bytes</div>
           </div>
         `;
       }
@@ -1003,7 +1003,7 @@ export class AllFilesPanel {
           <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:10px;background:var(--bg);">
             <div style="color:var(--accent);">${iconSvg('fileAudio', 28)}</div>
             <div style="font-size:12px;font-weight:600;color:var(--text);">Audio Clip (${escapeHtml(fileType.extension.toUpperCase())})</div>
-            <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
+            <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${escapeHtml(bytes.byteLength)} bytes</div>
             <audio controls${audioUrl ? ` src="${escapeHtml(audioUrl)}"` : ''} style="width:280px;"></audio>
           </div>
         `;
@@ -1013,7 +1013,7 @@ export class AllFilesPanel {
         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;padding:20px;gap:8px;background:var(--bg);">
           <div style="color:var(--dim);">${iconSvg('cube', 28)}</div>
           <div style="font-size:12px;font-weight:600;color:var(--text);">Binary Asset (${escapeHtml(fileType.extension.toUpperCase())})</div>
-          <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${bytes.byteLength} bytes</div>
+          <div class="mono" style="font-size:11px;color:var(--dim);">Size: ${escapeHtml(bytes.byteLength)} bytes</div>
         </div>
       `;
     }
@@ -1023,7 +1023,7 @@ export class AllFilesPanel {
       return `
         <div style="display:flex;flex-direction:column;flex:1;min-height:0;background:var(--panel);">
           <div class="dcc-subbar" style="justify-content:space-between;background:var(--panel2);">
-            <span style="font-size:11px;color:var(--dim);">Editing raw file text (${bytes.byteLength} bytes)</span>
+            <span style="font-size:11px;color:var(--dim);">Editing raw file text (${escapeHtml(bytes.byteLength)} bytes)</span>
             <button type="button" id="fil-save-text-btn" class="dcc-icon-btn">${iconSvg('save', 11)} Save Changes</button>
           </div>
           <textarea id="fil-text-editor" class="mono" style="flex:1;width:100%;background:#141417;border:0;padding:8px 10px;color:var(--text);font-size:11.5px;line-height:1.45;resize:none;">${escapeHtml(text)}</textarea>
@@ -1041,7 +1041,7 @@ export class AllFilesPanel {
     return `
       <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel);">
         <div class="dcc-subbar" style="justify-content:space-between;background:var(--panel2);">
-          <span style="font-size:11px;color:var(--dim);">Structured File View (${bytes.byteLength} bytes)</span>
+          <span style="font-size:11px;color:var(--dim);">Structured File View (${escapeHtml(bytes.byteLength)} bytes)</span>
         </div>
         <pre id="fil-structured-view" class="mono" style="margin:0;padding:8px 10px;font-size:11.5px;line-height:1.45;color:var(--text);overflow:auto;flex:1;background:#0a0d13;">${renderedCode}</pre>
       </div>

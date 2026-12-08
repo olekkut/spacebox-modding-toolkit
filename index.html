@@ -2,6 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Mod files are untrusted input. Scripts may only come from this site (wasm is allowed for Minecraft structure import)
+         and Cloudflare Web Analytics, which Cloudflare Pages adds to the page and which reports to cloudflareinsights.com;
+         inline style attributes are used throughout the UI, so styles allow 'unsafe-inline'. Any new external host the app fetches from must be added to
+         connect-src, or the browser blocks the request. Keep in sync with tests/csp.test.ts. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://olekkut.github.io https://cloudflareinsights.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="description" content="Modding Toolkit for Spacebox: author Spacebox Mods &amp; Atlases, model and paint custom 3D blocks (.obj + Active/Inactive/Emissions PNGs), and convert or sculpt ship blueprints (.sbs) in your browser." />
     <title>Modding Toolkit for Spacebox - Mod IDE, 3D Block Designer &amp; Ship Builder</title>
@@ -1378,16 +1383,7 @@
       <div style="width:280px;height:6px;background:#2e2e35;border:1px solid #111113;"><div id="boot-bar" style="height:100%;width:8%;background:#d9822b;transition:width .15s;"></div></div>
       <div id="boot-msg" style="margin-top:10px;color:#8c8c96;">Loading Modding Toolkit...</div>
     </div>
-    <script>
-      window.__boot = {
-        set: function (pct, msg) {
-          var b = document.getElementById('boot-bar'), m = document.getElementById('boot-msg');
-          if (b) b.style.width = pct + '%';
-          if (m && msg) m.textContent = msg;
-        },
-        done: function () { var s = document.getElementById('boot-splash'); if (s) s.remove(); }
-      };
-    </script>
+    <script src="./boot.js"></script>
     <div id="app">
       <header>
         <span class="brand-wrap"><svg class="app-logo" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z" fill="#2f7fd1"/><path d="M12 2 21 7l-9 5-9-5z" fill="#6fb1e8"/><path d="M12 12v10l9-5V7z" fill="#1f5f9e"/></svg><span class="brand">Modding Toolkit<small>for Spacebox</small></span></span>

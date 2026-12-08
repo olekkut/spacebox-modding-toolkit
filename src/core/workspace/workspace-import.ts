@@ -15,7 +15,8 @@ import type { LootTable } from "../loot";
 import type { TutorialJSON } from "../tutorials";
 import { blockCellSize, flatPanelSize } from "../block-shapes";
 import { detectTargetVersionFromWorkspace } from "../../schema/versions";
-import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, clamp, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
+import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, sourcePathKey, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
+import { fingerprintProject, recipeKey } from "./workspace-fingerprint";
 
 /** Imports an unpacked Spacebox Extension/GameSet folder (for example Mods/Extensions/olekkut's MechWorks or Mods/GameSets/Default). */
 export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): StudioWorkspace {
@@ -24,7 +25,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     pngByBase, emByBase, blockTexturePathByStem, emissionTexturePathByStem,
     objByBase, asteroids, biomes, generatorSettings,
     structures, shipPhysics, presets, languages,
-    soundFiles, installResources, extraFiles, fieldHelp,
+    soundFiles, installResources, extraFiles, fieldHelp, sourcePaths,
   } = prepareWorkspaceImportIndex(rawFiles);
 
   const resolveTexName = (raw: unknown): string => {
@@ -245,36 +246,25 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       const n = Number(v);
       return Number.isFinite(n) ? n : fallback;
     };
-    const rawDesc = String(j.Description ?? 'Imported block from Spacebox Extension.').replace(/\d+/g, '').slice(0, 72);
     const inferredCategory =
       parts.length >= 3 && parts[1] !== 'Patches' && parts[1] !== 'Custom'
         ? parts[1]!.toLowerCase()
         : 'machines';
     const soundsObj = isPlainRecord(j.Sounds) ? j.Sounds : undefined;
     const blockDir = parts.slice(0, -1).join('/');
-    const bpBytes = byRel[`${blockDir}/blueprint.json`];
-    let parsedBlockMakes = 1;
-    let parsedBlockIngredients = [{ item: 'iron_panels', qty: 4 }];
-    const hasBlueprint = Boolean(bpBytes);
-    if (bpBytes) {
-      try {
-        const rawBp = parseLooseJson(dec.decode(bpBytes));
-        if (isPlainRecord(rawBp)) {
-          if (isPlainRecord(rawBp.Product) && typeof rawBp.Product.Quantity === 'number' && rawBp.Product.Quantity > 0) {
-            parsedBlockMakes = clamp(Math.round(rawBp.Product.Quantity), 1, 255);
-          }
-          if (Array.isArray(rawBp.Ingredients) && rawBp.Ingredients.length > 0) {
-            const mapped = rawBp.Ingredients
-              .filter((ing): ing is Record<string, unknown> => isPlainRecord(ing) && typeof ing.Item === 'string')
-              .map((ing) => ({
-                item: String(ing.Item),
-                qty: clamp(Math.round(Number(ing.Quantity ?? 1) || 1), 1, 255),
-              }));
-            if (mapped.length > 0) parsedBlockIngredients = mapped;
-          }
-        }
-      } catch {}
-    }
+    const hasBlueprint = Boolean(byRel[`${blockDir}/blueprint.json`]);
+    // Values come from the file unchanged. Where the file has no value, the filled-in default is recorded so an edited
+    // block is not saved with fields its file never had.
+    const defaults: Record<string, unknown> = {};
+    const fill = <T>(key: string, value: T): T => { defaults[key] = value; return value; };
+    const textOr = (key: string, fallback: string): string => (j[key] !== undefined ? String(j[key]) : fill(key, fallback));
+    const numberOr = (key: string, fallback: number): number => {
+      if (j[key] === undefined) return fill(key, fallback);
+      const n = Number(j[key]);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const sound = typeof j.Sound === 'string' ? j.Sound : (typeof soundsObj?.Place === 'string' ? soundsObj.Place : 'placeMetal');
+    if (j.Sound === undefined && j.Sounds === undefined) defaults.Sounds = sound;
     projects.push({
       meta: {
         modId,
@@ -282,19 +272,22 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         author,
         version,
         blockId,
-        name: String(j.Name ?? titleFromId(blockId)).slice(0, 20),
-        description: rawDesc || 'Custom volumetric Spacebox block.',
-        category: String(j.Category ?? inferredCategory),
+        name: textOr('Name', titleFromId(blockId)),
+        description: textOr('Description', 'Custom volumetric Spacebox block.'),
+        category: textOr('Category', inferredCategory),
         type: blockTypeForId(blockId, j.Type),
-        mass: clamp(Number(j.Mass ?? 5) || 5, 1, 255),
-        durability: clamp(Number(j.Durability ?? 50) || 50, 1, 255),
-        powerToDrill: clamp(Number(j.PowerToDrill ?? 2) || 0, 0, 255),
+        mass: numberOr('Mass', 5),
+        durability: numberOr('Durability', 50),
+        powerToDrill: numberOr('PowerToDrill', 2),
         efficiency: typeof j.Efficiency === 'number' && j.Efficiency > 0 ? j.Efficiency : 1,
-        isTransparent: j.IsTransparent === true || !!objText,
-        frontDirection: { x: finiteOr(fd?.x, 0), y: finiteOr(fd?.y, 0), z: finiteOr(fd?.z, 1) },
-        sound: typeof j.Sound === 'string' ? j.Sound : (typeof soundsObj?.Place === 'string' ? soundsObj.Place : 'placeMetal'),
-        makes: parsedBlockMakes,
-        ingredients: parsedBlockIngredients,
+        isTransparent: j.IsTransparent === undefined ? fill('IsTransparent', !!objText) : j.IsTransparent === true,
+        frontDirection: fd
+          ? { x: finiteOr(fd.x, 0), y: finiteOr(fd.y, 0), z: finiteOr(fd.z, 1) }
+          : fill('FrontDirection', { x: 0, y: 0, z: 1 }),
+        sound,
+        // The block's real recipe is filled in from its blueprint once all blueprints are read (below).
+        makes: 1,
+        ingredients: [],
         isPatch,
         ...(!objText && !flat && cells.x === 1 && cells.y === 1 && cells.z === 1 ? { cubeMapping: distinct.length > 1 ? 'six_face' as const : 'single' as const } : {}),
         modelName: modelRaw || blockId,
@@ -348,6 +341,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         ...(typeof j.Upright === 'boolean' ? { upright: j.Upright } : {}),
         sourceRelPath: p,
         hasBlueprint,
+        source: { path: p, id: blockId, fingerprint: '', recipe: '', defaults },
       },
       elements,
       texture,
@@ -415,6 +409,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         if (rawId && !seenItemIds.has(rawId)) {
           seenItemIds.add(rawId);
           itemPathByItem[rawId] = path;
+          sourcePaths[sourcePathKey('item', rawId)] ??= path;
           items.push({ ...it, ID: rawId } as unknown as ItemJSON);
         }
       } catch {}
@@ -432,6 +427,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       if (filename) {
         itemSprites.set(filename, bytes);
         if (!itemSpritePathByStem[filename]) itemSpritePathByStem[filename] = path;
+        if (path.startsWith('Items/')) sourcePaths[sourcePathKey('itemSprite', filename)] = path;
         const folder = path.slice(0, path.lastIndexOf('/'));
         const list = pngStemsByFolder.get(folder) ?? [];
         list.push(filename);
@@ -453,7 +449,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
   for (const [path, bytes] of Object.entries(byRel)) {
     if (path.startsWith('Pictures/') && /\.png$/i.test(path)) {
       const filename = path.split('/').pop()?.replace(/\.png$/i, '');
-      if (filename && !itemSprites.has(`Pictures/${filename}`)) itemSprites.set(`Pictures/${filename}`, bytes);
+      if (filename && !itemSprites.has(`Pictures/${filename}`)) {
+        itemSprites.set(`Pictures/${filename}`, bytes);
+        sourcePaths[sourcePathKey('itemSprite', `Pictures/${filename}`)] = path;
+      }
     }
   }
 
@@ -529,9 +528,11 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         if (isPlainRecord(parsed) && Array.isArray(parsed.Recipes)) {
           const type = String(parsed.Type || filename);
           machineRecipes.set(type, parsed as unknown as MachineRecipeCatalog);
+          sourcePaths[sourcePathKey('recipe', type)] = path;
         } else if (isPlainRecord(parsed) && (parsed.Product || parsed.Ingredients)) {
           blueprints.set(filename, parsed as unknown as BlueprintJSON);
           blueprintPathById[filename] = path;
+          sourcePaths[sourcePathKey('blueprint', filename)] = path;
         }
       } catch {}
     } else if (
@@ -550,6 +551,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
           if (id) {
             blueprints.set(id, bp);
             blueprintPathById[id] = path;
+            sourcePaths[sourcePathKey('blueprint', id)] = path;
           }
         }
       } catch {}
@@ -599,7 +601,9 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         const rawTut = parseLooseJson(dec.decode(bytes));
         if (isPlainRecord(rawTut)) {
           const tut = rawTut as unknown as TutorialJSON;
-          tutorials.set(typeof tut.Id === 'string' && tut.Id ? tut.Id : id, tut);
+          const key = typeof tut.Id === 'string' && tut.Id ? tut.Id : id;
+          tutorials.set(key, tut);
+          sourcePaths[sourcePathKey('tutorial', key)] = path;
         }
       } catch {}
     }
@@ -619,6 +623,32 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     generatorJson: isPlainRecord(generatorSettings) ? generatorSettings : null,
     fieldHelpKeys: Object.keys(fieldHelp),
   });
+  // Blocks get their real crafting recipe, then a fingerprint of their imported state.
+  for (const project of projects) {
+    const m = project.meta;
+    const src = m.source!;
+    sourcePaths[sourcePathKey('block', m.blockId)] = src.path;
+    const bp = blueprints.get(m.blockId);
+    if (bp && !m.isPatch) {
+      const product = isPlainRecord(bp.Product) ? bp.Product : undefined;
+      const makes = Number(product?.Quantity);
+      m.makes = Number.isFinite(makes) && makes > 0 ? makes : 1;
+      m.ingredients = (Array.isArray(bp.Ingredients) ? bp.Ingredients : [])
+        .filter((ing) => isPlainRecord(ing) && typeof ing.Item === 'string')
+        .map((ing) => ({ item: ing.Item, qty: Number.isFinite(Number(ing.Quantity)) ? Number(ing.Quantity) : 1 }));
+      const bpPath = sourcePaths[sourcePathKey('blueprint', m.blockId)];
+      if (bpPath) src.blueprintPath = bpPath;
+    }
+    src.recipe = recipeKey(project);
+    src.fingerprint = fingerprintProject(project);
+  }
+
+  // Everything opened, by path, so Save can write untouched files back byte for byte. Install-level Resources/ files
+  // are not part of the mod and are never written.
+  const sourceFiles = new Map<string, Uint8Array>();
+  for (const [path, bytes] of Object.entries(byRel)) {
+    if (!isExternalResourcePath(path)) sourceFiles.set(path, bytes);
+  }
 
   return {
     modId,
@@ -667,6 +697,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     installResources,
     ...(extraFiles.size ? { extraFiles, rawFiles: extraFiles } : {}),
     ...(Object.keys(fieldHelp).length ? { fieldHelp } : {}),
+    sourceFiles,
+    sourcePaths,
   };
 }
 

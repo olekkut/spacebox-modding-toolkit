@@ -4,7 +4,7 @@ import { encode } from "fast-png";
 import { zipSync } from "fflate";
 import { averageColor, type GameSet, type RGB, type SpaceboxBlock } from "../gameset";
 import { blockCellSize, isGlassBlock } from "../block-shapes";
-import { CUBE_CROSS_LAYOUT, FACE_ORDER, STUDIO_BLOCK_TYPES, STUDIO_TEX_ROOT, clamp, type RegisteredStudioBlock, type StudioBlockMeta, type StudioBlockType, type StudioBox, type StudioFaceName, type StudioProject, type StudioTexture, type StudioValidationResult, type V3 } from "./types";
+import { CUBE_CROSS_LAYOUT, FACE_ORDER, STUDIO_BLOCK_TYPES, STUDIO_TEX_ROOT, clamp, studioTypeForRawType, type RegisteredStudioBlock, type StudioBlockMeta, type StudioBlockType, type StudioBox, type StudioFaceName, type StudioProject, type StudioTexture, type StudioValidationResult, type V3 } from "./types";
 import { encodeLayerPng, findTextureSlot, flattenTextureSlots, layerHasPixels, readPixel } from "./texture-io";
 import { compileProjectMeshData, compileProjectToObj } from "./mesh-compiler";
 import { detectCubeMapping, faceTexelAt } from "./cube-mapping";
@@ -20,23 +20,30 @@ export function validateStudioProject(project: StudioProject): StudioValidationR
     if (!ASCII_PRINTABLE.test(val)) errors.push(`${field} must contain only printable 7-bit ASCII characters.`);
   };
 
+  // A value read unchanged from a block file the game already loads is kept as it is, even where it breaks the
+  // studio's authoring rules below (a Default block may have a longer name or a Durability above 255).
+  const raw = isPlainObj(m.rawBlockJson) ? m.rawBlockJson : undefined;
+  const fromFile = (key: string, value: unknown): boolean => raw !== undefined && raw[key] === value;
+
   checkAscii('ModId', m.modId);
   checkAscii('ModName', m.modName);
   checkAscii('Author', m.author);
   checkAscii('Block ID', m.blockId);
-  checkAscii('Block Name', m.name);
-  checkAscii('Description', m.description);
+  if (!fromFile('Name', m.name)) checkAscii('Block Name', m.name);
+  if (!fromFile('Description', m.description)) checkAscii('Description', m.description);
 
   if (!LOWER_ID.test(m.modId)) errors.push('ModId must match ^[a-z][a-z0-9_]*$.');
   if (!LOWER_ID.test(m.blockId)) errors.push('Block ID must match ^[a-z][a-z0-9_]*$.');
   if (!m.modName.trim()) errors.push('ModName must not be empty.');
   if (!m.name.trim()) errors.push('Block Name must not be empty.');
-  if (m.name.length > 20) errors.push(`Block Name must be <= 20 chars (got ${m.name.length}).`);
-  if (m.description.length > 72) errors.push(`Description must be <= 72 chars (got ${m.description.length}).`);
-  if (/\d/.test(m.description)) errors.push('Description must not contain digits (Spacebox adds stats automatically).');
-  if (!Number.isInteger(m.mass) || m.mass < 1 || m.mass > 255) errors.push('Mass must be an integer in 1..255.');
-  if (!Number.isInteger(m.durability) || m.durability < 1 || m.durability > 255) errors.push('Durability must be an integer in 1..255.');
-  if (!Number.isInteger(m.powerToDrill) || m.powerToDrill < 0 || m.powerToDrill > 255) errors.push('PowerToDrill must be an integer in 0..255.');
+  if (m.name.length > 20 && !fromFile('Name', m.name)) errors.push(`Block Name must be <= 20 chars (got ${m.name.length}).`);
+  if (!fromFile('Description', m.description)) {
+    if (m.description.length > 72) errors.push(`Description must be <= 72 chars (got ${m.description.length}).`);
+    if (/\d/.test(m.description)) errors.push('Description must not contain digits (Spacebox adds stats automatically).');
+  }
+  if (!fromFile('Mass', m.mass) && (!Number.isInteger(m.mass) || m.mass < 1 || m.mass > 255)) errors.push('Mass must be an integer in 1..255.');
+  if (!fromFile('Durability', m.durability) && (!Number.isInteger(m.durability) || m.durability < 1 || m.durability > 255)) errors.push('Durability must be an integer in 1..255.');
+  if (!fromFile('PowerToDrill', m.powerToDrill) && (!Number.isInteger(m.powerToDrill) || m.powerToDrill < 0 || m.powerToDrill > 255)) errors.push('PowerToDrill must be an integer in 0..255.');
   if (project.elements.length === 0) errors.push('Model must contain at least one 3D element.');
 
   return { valid: errors.length === 0, errors };
@@ -131,16 +138,9 @@ export function buildCustomBlockJsonPayload(
   },
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const spaceboxType = meta.type === 'cube' ? (meta.rawType || 'block') : meta.type;
-  const isImportedBlockJson =
-    isPlainObj(meta.rawBlockJson) && (meta.rawBlockJson.ID !== undefined || meta.rawBlockJson.Id !== undefined);
-  const origTypeLower =
-    isImportedBlockJson && typeof meta.rawBlockJson!.Type === 'string'
-      ? meta.rawBlockJson!.Type.toLowerCase()
-      : 'block';
-  const typeChangedFromImport = isImportedBlockJson && spaceboxType.toLowerCase() !== origTypeLower;
-
-  if (!isImportedBlockJson || typeChangedFromImport) {
+  // Starter sections for a type are for new blocks and type changes, not for an opened block that keeps its type.
+  const keepsFileType = isPlainObj(meta.rawBlockJson) && !!meta.rawType && studioTypeForRawType(meta.rawType) === meta.type;
+  if (!keepsFileType) {
     for (const [k, v] of Object.entries(typeSectionFor(meta.type))) {
       out[k] = isPlainObj(v) ? { ...v } : v;
     }
@@ -155,87 +155,41 @@ export function buildCustomBlockJsonPayload(
     }
   }
 
+  // The file's own Type text ("Generator", "gravity", ...) is kept while the studio type still matches it.
+  const rawType = meta.rawType;
+  const spaceboxType = rawType && studioTypeForRawType(rawType) === meta.type ? rawType : meta.type === 'cube' ? 'block' : meta.type;
+  // Fields the opened file did not have are only written once they differ from the value import filled in.
+  const defaults = meta.source?.id === meta.blockId ? meta.source.defaults : undefined;
+  const put = (key: string, value: unknown): void => {
+    if (defaults && key in defaults && JSON.stringify(defaults[key]) === JSON.stringify(value)) return;
+    out[key] = value;
+  };
   out.ID = meta.blockId;
-  if (isImportedBlockJson && meta.rawBlockJson!.Name === undefined) {
-    // Keep Name omitted unless user set a custom display name
-  } else if (
-    isImportedBlockJson &&
-    typeof meta.rawBlockJson!.Name === 'string' &&
-    meta.name === meta.rawBlockJson!.Name.slice(0, 20)
-  ) {
-    out.Name = meta.rawBlockJson!.Name;
-  } else {
-    out.Name = meta.name;
-  }
-  if (isImportedBlockJson && typeof meta.rawBlockJson!.Description === 'string') {
-    const sanitizedOrig =
-      meta.rawBlockJson!.Description.replace(/\d+/g, '').slice(0, 72) || 'Custom volumetric Spacebox block.';
-    out.Description = meta.description === sanitizedOrig ? meta.rawBlockJson!.Description : meta.description;
-  } else if (!isImportedBlockJson || meta.rawBlockJson!.Description !== undefined) {
-    out.Description = meta.description;
-  }
-
-  if (!isImportedBlockJson || meta.rawBlockJson!.Category !== undefined) {
-    out.Category = meta.category || 'building';
-  }
-  if (!isImportedBlockJson || meta.rawBlockJson!.Type !== undefined || spaceboxType !== 'block') {
-    out.Type = spaceboxType;
-  }
-
-  if (opts.preserveImportedAssets && isImportedBlockJson) {
-    if (typeof meta.rawBlockJson!.Model === 'string' && meta.rawBlockJson!.Model) {
-      out.Model = meta.rawBlockJson!.Model;
-    } else {
-      delete out.Model;
-    }
+  put('Name', meta.name);
+  put('Description', meta.description);
+  put('Category', meta.category || 'building');
+  out.Type = spaceboxType;
+  const imported = isPlainObj(meta.rawBlockJson) && (meta.rawBlockJson.ID !== undefined || meta.rawBlockJson.Id !== undefined);
+  if (opts.preserveImportedAssets && imported) {
+    // The block keeps the model its file names; its textures are left as they are on disk.
+    if (typeof meta.rawBlockJson!.Model === 'string' && meta.rawBlockJson!.Model) out.Model = meta.rawBlockJson!.Model;
+    else delete out.Model;
   } else if (opts.nativeCube) {
     delete out.Model;
-  } else {
+  } else if (!(typeof out.Model === 'string' && out.Model.replace(/\\/g, '/').replace(/\.obj$/i, '').split('/').pop() === opts.modelName)) {
     out.Model = opts.modelName;
   }
-
-  if (!isImportedBlockJson) {
-    out.IsTransparent = meta.isTransparent;
-  } else if (meta.rawBlockJson!.IsTransparent !== undefined) {
-    out.IsTransparent =
-      opts.preserveImportedAssets && Boolean(meta.modelObj) && meta.isTransparent
-        ? meta.rawBlockJson!.IsTransparent
-        : meta.isTransparent;
-  }
-  if (!isImportedBlockJson || meta.rawBlockJson!.FrontDirection !== undefined) {
-    out.FrontDirection = meta.frontDirection;
-  }
-  if (!isImportedBlockJson) {
-    out.Mass = meta.mass;
-  } else if (typeof meta.rawBlockJson!.Mass === 'number') {
-    const clampedOrig = clamp(Number(meta.rawBlockJson!.Mass) || 5, 1, 255);
-    out.Mass = meta.mass === clampedOrig ? meta.rawBlockJson!.Mass : meta.mass;
-  } else if (meta.mass !== 5) {
-    out.Mass = meta.mass;
-  }
-  if (!isImportedBlockJson) {
-    out.Durability = meta.durability;
-  } else if (typeof meta.rawBlockJson!.Durability === 'number') {
-    const clampedOrig = clamp(Number(meta.rawBlockJson!.Durability) || 50, 1, 255);
-    out.Durability = meta.durability === clampedOrig ? meta.rawBlockJson!.Durability : meta.durability;
-  } else if (meta.durability !== 50) {
-    out.Durability = meta.durability;
-  }
-  if (!isImportedBlockJson) {
-    out.PowerToDrill = meta.powerToDrill;
-  } else if (typeof meta.rawBlockJson!.PowerToDrill === 'number') {
-    const clampedOrig = clamp(Number(meta.rawBlockJson!.PowerToDrill) || 0, 0, 255);
-    out.PowerToDrill = meta.powerToDrill === clampedOrig ? meta.rawBlockJson!.PowerToDrill : meta.powerToDrill;
-  } else if (meta.powerToDrill !== 2) {
-    out.PowerToDrill = meta.powerToDrill;
-  }
+  put('IsTransparent', meta.isTransparent);
+  put('FrontDirection', meta.frontDirection);
+  put('Mass', meta.mass);
+  put('Durability', meta.durability);
+  put('PowerToDrill', meta.powerToDrill);
   if (typeof meta.efficiency === 'number' && meta.efficiency !== 1) {
     out.Efficiency = meta.efficiency;
-  } else if (meta.efficiency === 1 && (!isImportedBlockJson || meta.rawBlockJson!.Efficiency !== 1)) {
+  } else if (meta.efficiency === 1 && out.Efficiency !== 1) {
     delete out.Efficiency;
   }
-
-  if (opts.preserveImportedAssets && (isPlainObj(meta.textures) || (isImportedBlockJson && isPlainObj(meta.rawBlockJson!.Textures)))) {
+  if (opts.preserveImportedAssets && (isPlainObj(meta.textures) || (imported && isPlainObj(meta.rawBlockJson!.Textures)))) {
     const srcTex = isPlainObj(meta.textures) ? meta.textures : (meta.rawBlockJson!.Textures as Record<string, unknown>);
     out.Textures = JSON.parse(JSON.stringify(srcTex)) as Record<string, unknown>;
   } else {
@@ -244,31 +198,25 @@ export function buildCustomBlockJsonPayload(
       : opts.hasOff
       ? { Active: allFaces(opts.texName), Inactive: allFaces(opts.texOffName) }
       : { Active: allFaces(opts.texName) };
-    const emptyTex =
-      isPlainObj(meta.textures) && meta.textures.Empty !== undefined
-        ? meta.textures.Empty
-        : isPlainObj(meta.rawBlockJson) &&
-          isPlainObj(meta.rawBlockJson.Textures) &&
-          meta.rawBlockJson.Textures.Empty !== undefined
-        ? meta.rawBlockJson.Textures.Empty
-        : undefined;
-    if (emptyTex !== undefined && baseTextures.Empty === undefined) {
-      baseTextures.Empty = JSON.parse(JSON.stringify(emptyTex));
-    }
+    // The Empty texture slot is not edited in the studio; it is carried over from the file.
+    const emptyTex = isPlainObj(meta.textures) && meta.textures.Empty !== undefined
+      ? meta.textures.Empty
+      : isPlainObj(meta.rawBlockJson) && isPlainObj(meta.rawBlockJson.Textures) ? meta.rawBlockJson.Textures.Empty : undefined;
+    if (emptyTex !== undefined && baseTextures.Empty === undefined) baseTextures.Empty = JSON.parse(JSON.stringify(emptyTex));
     out.Textures = baseTextures;
   }
-
-  if (!isImportedBlockJson || isPlainObj(meta.sounds) || isPlainObj(meta.rawBlockJson!.Sounds)) {
+  const place = meta.sound || meta.sounds?.Place || 'placeMetal';
+  if (defaults && 'Sounds' in defaults && defaults.Sounds === place && !isPlainObj(meta.sounds)) {
+    // The file had no sounds and the place sound is still the default: write none.
+  } else if (typeof out.Sound === 'string' && !isPlainObj(out.Sounds) && !isPlainObj(meta.sounds)) {
+    // The file uses the single `Sound` key.
+    out.Sound = place;
+  } else {
     out.Sounds = {
       ...(isPlainObj(out.Sounds) ? out.Sounds : {}),
       ...(isPlainObj(meta.sounds) ? meta.sounds : {}),
-      ...(isImportedBlockJson && !isPlainObj(meta.sounds) && !meta.rawBlockJson!.Sounds
-        ? {}
-        : { Place: meta.sound || meta.sounds?.Place || 'placeMetal' }),
+      Place: place,
     };
-    if (isImportedBlockJson && isPlainObj(meta.rawBlockJson!.Sounds) && meta.rawBlockJson!.Sounds.Place === undefined && meta.sound === 'placeMetal') {
-      delete (out.Sounds as Record<string, unknown>).Place;
-    }
   }
 
   const mergeSec = (key: string, sec: unknown): void => {

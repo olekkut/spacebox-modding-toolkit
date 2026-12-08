@@ -581,7 +581,7 @@ export class BlocksPanel {
         <!-- LEFT PANE: Catalog Outliner -->
         <aside id="blk-left-pane" class="dcc-pane" style="border-right:1px solid var(--line);position:relative;">
           <div class="dcc-pane-hdr">
-            <span>Blocks <small style="color:var(--dim);font-weight:400;">(${projects.length})</small></span>
+            <span>Blocks <small style="color:var(--dim);font-weight:400;">(${escapeHtml(projects.length)})</small></span>
             <div style="display:flex;gap:2px;">
               <button type="button" id="blk-new-btn" class="dcc-icon-btn rb-hook" title="Create New Block">${iconSvg('plus', 12)} New</button>
               <button type="button" id="blk-dup-btn" class="dcc-icon-btn rb-hook" title="Duplicate Selected Block">${iconSvg('copy', 12)}</button>
@@ -740,9 +740,9 @@ export class BlocksPanel {
               <span class="dcc-prop-label">Size (X, Y, Z)</span>
               <div class="dcc-prop-val">
                 <div class="dcc-vec3">
-                  <label class="st-axis ax"><span>X</span><input type="number" id="blk-size-x" min="1" max="16" value="${size.x}" /></label>
-                  <label class="st-axis ay"><span>Y</span><input type="number" id="blk-size-y" min="1" max="16" value="${size.y}" /></label>
-                  <label class="st-axis az"><span>Z</span><input type="number" id="blk-size-z" min="1" max="16" value="${size.z}" /></label>
+                  <label class="st-axis ax"><span>X</span><input type="number" id="blk-size-x" min="1" max="16" value="${escapeHtml(size.x)}" /></label>
+                  <label class="st-axis ay"><span>Y</span><input type="number" id="blk-size-y" min="1" max="16" value="${escapeHtml(size.y)}" /></label>
+                  <label class="st-axis az"><span>Z</span><input type="number" id="blk-size-z" min="1" max="16" value="${escapeHtml(size.z)}" /></label>
                 </div>
               </div>
             </div>
@@ -750,19 +750,19 @@ export class BlocksPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Mass</span>
               <div class="dcc-prop-val">
-                <input type="number" id="blk-mass" min="1" max="255" value="${project.meta.mass ?? 1}" />
+                <input type="number" id="blk-mass" min="1" max="255" value="${escapeHtml(project.meta.mass ?? 1)}" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Durability</span>
               <div class="dcc-prop-val">
-                <input type="number" id="blk-durability" min="1" max="255" value="${project.meta.durability ?? 1}" />
+                <input type="number" id="blk-durability" min="1" max="255" value="${escapeHtml(project.meta.durability ?? 1)}" />
               </div>
             </div>
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Power To Drill</span>
               <div class="dcc-prop-val">
-                <input type="number" id="blk-power-to-drill" min="0" max="255" value="${project.meta.powerToDrill ?? 1}" />
+                <input type="number" id="blk-power-to-drill" min="0" max="255" value="${escapeHtml(project.meta.powerToDrill ?? 1)}" />
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -775,7 +775,7 @@ export class BlocksPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Drop Quantity</span>
               <div class="dcc-prop-val">
-                <input type="number" id="blk-drop-qty" min="0" max="99" value="${project.meta.dropQuantity ?? 1}" />
+                <input type="number" id="blk-drop-qty" min="0" max="99" value="${escapeHtml(project.meta.dropQuantity ?? 1)}" />
               </div>
             </div>
           </div>
@@ -964,7 +964,7 @@ export class BlocksPanel {
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Blast Radius</span>
             <div class="dcc-prop-val">
-              <input type="number" id="blk-exp-radius" step="0.5" value="${exp.Radius ?? 5}" />
+              <input type="number" id="blk-exp-radius" step="0.5" value="${escapeHtml(exp.Radius ?? 5)}" />
             </div>
           </div>
         </div>
@@ -981,7 +981,7 @@ export class BlocksPanel {
           <div class="dcc-prop-row">
             <span class="dcc-prop-label">Power Output</span>
             <div class="dcc-prop-val">
-              <input type="number" id="blk-gen-power" step="1" value="${gen.Power ?? 100}" />
+              <input type="number" id="blk-gen-power" step="1" value="${escapeHtml(gen.Power ?? 100)}" />
             </div>
           </div>
         </div>
@@ -999,8 +999,8 @@ export class BlocksPanel {
             <span class="dcc-prop-label">Columns / Rows</span>
             <div class="dcc-prop-val">
               <div class="dcc-vec2">
-                <label class="st-axis ax"><span>X</span><input type="number" id="blk-stor-x" min="1" max="16" value="${stor.x ?? 8}" /></label>
-                <label class="st-axis ay"><span>Y</span><input type="number" id="blk-stor-y" min="1" max="16" value="${stor.y ?? 5}" /></label>
+                <label class="st-axis ax"><span>X</span><input type="number" id="blk-stor-x" min="1" max="16" value="${escapeHtml(stor.x ?? 8)}" /></label>
+                <label class="st-axis ay"><span>Y</span><input type="number" id="blk-stor-y" min="1" max="16" value="${escapeHtml(stor.y ?? 5)}" /></label>
               </div>
             </div>
           </div>

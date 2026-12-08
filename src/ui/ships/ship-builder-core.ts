@@ -547,7 +547,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
       } else if (genEl.expr.readOnly || genEl.expr.value.startsWith('(built-in')) genEl.expr.value = '';
       $('gen-t-val').textContent = genEl.t.value;
     };
-    genEl.preset.innerHTML = PRESETS.map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('') + '<option value="">Custom expression</option>';
+    genEl.preset.innerHTML = PRESETS.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('') + '<option value="">Custom expression</option>';
     applyPreset();
     genEl.preset.addEventListener('change', applyPreset);
     genEl.expr.addEventListener('input', () => { if (PRESETS.find((x) => x.id === genEl.preset.value)) genEl.preset.value = ''; });

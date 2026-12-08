@@ -5,145 +5,232 @@ import { zipSync } from "fflate";
 import { yieldToUi, type ProgressReporter } from "../async-progress";
 import { buildCustomBlockJsonPayload, compileProjectToObj, emitNativeCubeBlockFiles, encodeLayerPng, flattenTextureSlots, layerHasPixels, validateStudioProject, type StudioProject } from "../model-studio";
 import type { ItemJSON } from "../items";
-import { allFaces, clamp, enc, isExternalResourcePath, isPlainRecord, jsonBytes, sanitizeWorkspacePath, sanitizeWorkspaceSegment, type DirectoryWritable, type StudioWorkspace, type WorkspaceFileEntry } from "./workspace-types";
+import { parseLooseJson } from "../gameset";
+import { allFaces, clamp, dec, enc, findKeyCI, getCI, isExternalResourcePath, isPlainRecord, jsonBytes, normalizeModId, sanitizeWorkspacePath, sanitizeWorkspaceSegment, sourcePathKey, type DirectoryWritable, type SourcePathKind, type StudioWorkspace, type WorkspaceFileEntry } from "./workspace-types";
+import { fingerprintProject, recipeKey } from "./workspace-fingerprint";
+
+/** Config fields the studio edits: their config.json keys (first is canonical) and the value import uses when absent. */
+const CONFIG_FIELDS: ReadonlyArray<{ keys: string[]; get: (ws: StudioWorkspace) => string; absentDefault: (ws: StudioWorkspace) => string }> = [
+  { keys: ['ModName', 'Name'], get: (ws) => ws.modName, absentDefault: (ws) => ws.modId },
+  { keys: ['Description'], get: (ws) => ws.description, absentDefault: () => 'Imported Spacebox Extension workspace.' },
+  { keys: ['Author'], get: (ws) => ws.author, absentDefault: () => 'Community' },
+  { keys: ['Version'], get: (ws) => ws.version, absentDefault: () => '0.1.0' },
+];
+
+/**
+ * config.json for the workspace. An opened mod keeps its own keys, key spelling and values; only fields changed in the
+ * studio are written, onto the key the file already uses.
+ */
+export function buildConfigPayload(ws: StudioWorkspace): Record<string, unknown> {
+  const original = isPlainRecord(ws.config) ? ws.config : null;
+  if (!original) {
+    return {
+      ModId: ws.modId,
+      ModName: ws.modName,
+      Description: ws.description,
+      Author: ws.author,
+      Version: ws.version,
+      Extends: ws.extendsMod || 'default',
+      Includes: [],
+      ItemsOnStart: [],
+    };
+  }
+  const out: Record<string, unknown> = { ...original };
+  const keyFor = (keys: string[]): string => keys.map((k) => findKeyCI(out, k)).find((k) => k !== undefined) ?? keys[0]!;
+  const rawOf = (keys: string[]): unknown => keys.map((k) => getCI(original, k)).find((v) => v !== undefined);
+
+  // ModId: the studio holds a lowercase identifier; the file's spelling ("MyMod") is kept while it still matches.
+  const rawModId = rawOf(['ModId', 'Id']);
+  out[keyFor(['ModId', 'Id'])] = rawModId !== undefined && normalizeModId(rawModId) === ws.modId ? rawModId : ws.modId;
+
+  for (const f of CONFIG_FIELDS) {
+    const raw = rawOf(f.keys);
+    const value = f.get(ws);
+    if (raw === undefined && value === f.absentDefault(ws)) continue;
+    out[keyFor(f.keys)] = raw !== undefined && String(raw) === value ? raw : value;
+  }
+
+  // Extends may be a list of mods; the studio edits it as text, so a list is kept while that text is unchanged.
+  const rawExtends = getCI(original, 'Extends');
+  const ext = ws.extendsMod || 'default';
+  if (!(rawExtends === undefined && ext === 'default')) {
+    out[keyFor(['Extends'])] = rawExtends !== undefined && String(rawExtends) === ext ? rawExtends : ext;
+  }
+  return out;
+}
+
+const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
+
+/** Deep equality of parsed JSON values; object key order does not matter. */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
+  if (isPlainRecord(a) && isPlainRecord(b)) {
+    const ka = Object.keys(a);
+    if (ka.length !== Object.keys(b).length) return false;
+    return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && jsonEqual(a[k], b[k]));
+  }
+  return false;
+}
+
+/** Folder that holds a block's own files, given the path of its JSON, or null when the JSON sits in a shared folder. */
+function ownBlockFolder(jsonPath: string, id: string): string | null {
+  const parts = jsonPath.split('/');
+  const file = parts[parts.length - 1]!;
+  const folder = parts[parts.length - 2];
+  if (parts.length < 3 || !folder) return null;
+  return file === `${folder}.json` || file.toLowerCase() === 'block.json' || folder === id ? parts.slice(0, -1).join('/') : null;
+}
+
+const mapEntries = <V>(m: Map<string, V> | Record<string, V> | undefined | null): Array<[string, V]> =>
+  !m ? [] : m instanceof Map ? Array.from(m.entries()) : Object.entries(m);
 
 function writeWorkspaceHeader(ws: StudioWorkspace, files: Record<string, Uint8Array>): void {
-  const cfgPayload: Record<string, unknown> = {
-    ModId: ws.modId,
-    ModName: ws.modName,
-    Description: ws.description,
-    Author: ws.author,
-    Version: ws.version,
-    Extends: ws.extendsMod || 'default',
-    Includes: [],
-    ItemsOnStart: [],
-    ...(isPlainRecord(ws.config) ? ws.config : {}),
-  };
-  cfgPayload.ModId = ws.modId;
-  cfgPayload.ModName = ws.modName;
-  cfgPayload.Description = ws.description;
-  cfgPayload.Author = ws.author;
-  cfgPayload.Version = ws.version;
-  cfgPayload.Extends = ws.extendsMod || 'default';
-  files['config.json'] = jsonBytes(cfgPayload);
+  files['config.json'] = jsonBytes(buildConfigPayload(ws));
   files['icon.png'] = ws.iconPng.length ? ws.iconPng : encode({ width: 32, height: 32, data: new Uint8Array(32 * 32 * 4), channels: 4, depth: 8 });
+}
+
+/** What the block pass hands to the rest of the export. */
+interface BlockExportState {
+  customIds: string[];
+  emittedBlueprintIds: Set<string>;
+  /** Source block JSON paths claimed by a block that still has the ID it was opened with. */
+  ownedSources: Set<string>;
+  blueprintMap: Map<string, unknown>;
+  projectIds: Set<string>;
+  /** IDs of the blocks the mod was opened with; filled in when non-block entities are written. */
+  importedBlockIds: Set<string>;
+}
+
+/**
+ * Writes config.json and icon.png, and starts the block files from the files the mod was opened from: a block left
+ * untouched is written back exactly as it was (JSON, recipe, textures and model), and only edited or new blocks are
+ * generated over it.
+ */
+function beginWorkspaceFiles(ws: StudioWorkspace, files: Record<string, Uint8Array>): BlockExportState {
+  writeWorkspaceHeader(ws, files);
+  if (ws.sourceFiles) {
+    for (const [p, bytes] of ws.sourceFiles) {
+      if (p.startsWith('Blocks/') || p.startsWith('Models/Blocks/')) files[p] = bytes;
+    }
+  }
+  return {
+    customIds: [],
+    emittedBlueprintIds: new Set(),
+    ownedSources: new Set(),
+    blueprintMap: new Map(mapEntries(ws.blueprints)),
+    projectIds: new Set(ws.projects.map((p) => p.meta.blockId)),
+    importedBlockIds: new Set(),
+  };
 }
 
 function compileProjectIntoFiles(
   projSrc: StudioProject,
   files: Record<string, Uint8Array>,
-  customIds: string[],
-  emittedBlueprintIds: Set<string>,
+  state: BlockExportState,
   ws: StudioWorkspace,
 ): void {
-  const srcRel = projSrc.meta.sourceRelPath;
-  const isGameSetCategoryBlock = Boolean(
-    srcRel && !srcRel.startsWith('Blocks/Custom/') && !srcRel.startsWith('Blocks/Patches/'),
-  );
+  const putSafeFile = (rawPath: string, data: Uint8Array): void => {
+    if (isExternalResourcePath(rawPath)) return;
+    const clean = sanitizeWorkspacePath(rawPath);
+    if (clean && !isExternalResourcePath(clean)) files[clean] = data;
+  };
+  const id = projSrc.meta.blockId;
+  const src = projSrc.meta.source;
+  // A block owns the file it was loaded from while it keeps the same ID (a renamed block or a copy is a new block).
+  const owned = src && src.id === id && !state.ownedSources.has(src.path) ? src : undefined;
+  if (owned) state.ownedSources.add(owned.path);
+  if (!projSrc.meta.isPatch) state.customIds.push(id);
+  const untouched = !!owned && !!ws.sourceFiles?.has(owned.path) && fingerprintProject(projSrc) === owned.fingerprint;
+  const ownFolder = owned ? ownBlockFolder(owned.path, id) : null;
+  const defaultDir = projSrc.meta.isPatch ? `Blocks/Patches/${id}` : `Blocks/Custom/${id}`;
 
-  if (isGameSetCategoryBlock) {
-    const id = projSrc.meta.blockId;
-    const origDir = srcRel!.slice(0, srcRel!.lastIndexOf('/'));
-    const origSegs = origDir.split('/');
-    const origFileStem = srcRel!.slice(srcRel!.lastIndexOf('/') + 1).replace(/\.json$/i, '');
-    const dir =
-      origSegs.length >= 2 && origSegs[origSegs.length - 1] === origFileStem && origFileStem !== id
-        ? [...origSegs.slice(0, -1), id].join('/')
-        : origDir;
-    const modelName = projSrc.meta.modelName || id;
-    const texName = projSrc.meta.texName || `${id}Tex`;
-    const hasOff = layerHasPixels(projSrc.texture, 'off');
-    const texOffName = texName.endsWith('_off') ? texName : `${texName}Off`;
+  if (!untouched) {
+    // Multi-texture custom models are exported as one baked atlas texture; native 1-Face / 6-Face cubes export cleanly without .obj.
+    const proj = flattenTextureSlots(projSrc);
+    const check = validateStudioProject(proj);
+    if (!check.valid) throw new Error(`Block "${proj.meta.blockId}": ${check.errors[0]}`);
 
-    files[`${dir}/${id}.json`] = jsonBytes(
-      buildCustomBlockJsonPayload(projSrc.meta, {
-        modelName,
-        nativeCube: null,
-        texName,
-        texOffName,
-        hasOff,
-        preserveImportedAssets: true,
-      }),
-    );
-    if (projSrc.meta.modelObj) {
-      files[`Models/Blocks/${modelName}.obj`] = enc.encode(projSrc.meta.modelObj);
+    const modelName = proj.meta.modelName || id;
+    const texName = proj.meta.texName || `${id}Tex`;
+    const hasOff = layerHasPixels(proj.texture, 'off');
+    const hasEm = layerHasPixels(proj.texture, 'em');
+    const texOffName = texName.endsWith('_off') ? texName : proj.meta.isPatch ? `${texName}_off` : `${texName}Off`;
+
+    const dir = owned ? (ownFolder ?? owned.path.slice(0, owned.path.lastIndexOf('/'))) : defaultDir;
+    const jsonPath = owned ? owned.path : `${dir}/${id}.json`;
+    const nativeCube = emitNativeCubeBlockFiles(projSrc, dir, files);
+    if (!nativeCube) {
+      // Spacebox Extension .obj models sit on y in [0, 1] by default (DEFAULT_OBJ_SPEC); shift +0.5 for patches.
+      files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
+      files[`${dir}/${texName}.png`] = encodeLayerPng(proj.texture, 'on');
+      if (hasOff) files[`${dir}/${texOffName}.png`] = encodeLayerPng(proj.texture, 'off');
+      if (hasEm) files[`${dir}/Emissions/${texName}.png`] = encodeLayerPng(proj.texture, 'em');
     }
-    if (projSrc.meta.hasBlueprint !== false) {
-      const existingBp = ws.blueprints instanceof Map ? ws.blueprints.get(id) : undefined;
-      if (existingBp) {
-        files[`${dir}/blueprint.json`] = jsonBytes(existingBp);
-      } else {
-        files[`${dir}/blueprint.json`] = jsonBytes({
-          Product: { Item: id, Quantity: clamp(Math.round(projSrc.meta.makes), 1, 255) },
-          Ingredients: (projSrc.meta.ingredients.length ? projSrc.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
-            .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
-        });
-      }
-      emittedBlueprintIds.add(id);
+
+    if (proj.meta.isPatch) {
+      files[jsonPath] = jsonBytes({
+        ...(isPlainRecord(proj.meta.rawBlockJson) ? proj.meta.rawBlockJson : {}),
+        ID: id,
+        Model: modelName,
+        IsTransparent: proj.meta.isTransparent,
+        FrontDirection: proj.meta.frontDirection,
+        ...(typeof proj.meta.efficiency === 'number' && proj.meta.efficiency !== 1 ? { Efficiency: proj.meta.efficiency } : {}),
+        Textures: hasOff
+          ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
+          : { Active: allFaces(texName) },
+      });
+    } else {
+      files[jsonPath] = jsonBytes(
+        buildCustomBlockJsonPayload(proj.meta, {
+          modelName,
+          nativeCube,
+          texName,
+          texOffName,
+          hasOff,
+        }),
+      );
     }
-    customIds.push(id);
-    return;
   }
 
-  // Multi-texture custom models are exported as one baked atlas texture; native 1-Face / 6-Face cubes export cleanly without .obj.
-  const proj = flattenTextureSlots(projSrc);
-  const check = validateStudioProject(proj);
-  if (!check.valid) throw new Error(`Block "${proj.meta.blockId}": ${check.errors[0]}`);
-
-  const id = proj.meta.blockId;
-  const modelName = proj.meta.modelName || id;
-  const texName = proj.meta.texName || `${id}Tex`;
-  const hasOff = layerHasPixels(proj.texture, 'off');
-  const hasEm = layerHasPixels(proj.texture, 'em');
-  const texOffName = texName.endsWith('_off') ? texName : proj.meta.isPatch ? `${texName}_off` : `${texName}Off`;
-
-  const dir = proj.meta.isPatch ? `Blocks/Patches/${id}` : `Blocks/Custom/${id}`;
-  const nativeCube = emitNativeCubeBlockFiles(projSrc, dir, files);
-  if (!nativeCube) {
-    // Spacebox Extension .obj models sit on y in [0, 1] by default (DEFAULT_OBJ_SPEC); shift +0.5 for patches.
-    files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
-    files[`${dir}/${texName}.png`] = encodeLayerPng(proj.texture, 'on');
-    if (hasOff) files[`${dir}/${texOffName}.png`] = encodeLayerPng(proj.texture, 'off');
-    if (hasEm) files[`${dir}/Emissions/${texName}.png`] = encodeLayerPng(proj.texture, 'em');
-  }
-
-  if (proj.meta.isPatch) {
-    files[`${dir}/${id}.json`] = jsonBytes({
-      ID: id,
-      Model: modelName,
-      IsTransparent: proj.meta.isTransparent,
-      FrontDirection: proj.meta.frontDirection,
-      ...(typeof proj.meta.efficiency === 'number' && proj.meta.efficiency !== 1 ? { Efficiency: proj.meta.efficiency } : {}),
-      Textures: hasOff
-        ? { Active: allFaces(texName), Inactive: allFaces(texOffName) }
-        : { Active: allFaces(texName) },
-    });
-  } else {
-    files[`${dir}/${id}.json`] = jsonBytes(
-      buildCustomBlockJsonPayload(proj.meta, {
-        modelName,
-        nativeCube,
-        texName,
-        texOffName,
-        hasOff,
-      }),
-    );
-    files[`${dir}/blueprint.json`] = jsonBytes({
-      Product: { Item: id, Quantity: clamp(Math.round(proj.meta.makes), 1, 255) },
-      Ingredients: (proj.meta.ingredients.length ? proj.meta.ingredients : [{ item: 'iron_panels', qty: 2 }])
-        .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
-    });
-    emittedBlueprintIds.add(id);
-    customIds.push(id);
+  if (!projSrc.meta.isPatch) {
+    // The recipe is written from the 3D Studio's fields when they were edited there (or for a new block), and from
+    // the Recipes panel's blueprint otherwise. An opened block that had no blueprint gets none.
+    const bp = state.blueprintMap.get(id);
+    state.emittedBlueprintIds.add(id);
+    const recipeEdited = !owned || recipeKey(projSrc) !== owned.recipe;
+    // An opened block's recipe stays where it was; a block in a shared category folder has no folder of its own for
+    // a new blueprint, so that goes to Crafting/.
+    const bpPath = owned?.blueprintPath
+      ?? (ownFolder ? `${ownFolder}/blueprint.json` : owned ? `Crafting/${id}.json` : `${defaultDir}/blueprint.json`);
+    if (recipeEdited) {
+      const m = projSrc.meta;
+      const base: Record<string, unknown> = isPlainRecord(bp) ? bp : {};
+      putSafeFile(bpPath, jsonBytes({
+        ...base,
+        Product: { ...(isPlainRecord(base.Product) ? base.Product : {}), Item: id, Quantity: clamp(Math.round(m.makes), 1, 255) },
+        Ingredients: (m.ingredients.length ? m.ingredients : [{ item: 'iron_panels', qty: 2 }])
+          .map((ing) => ({ Item: ing.item, Quantity: clamp(Math.round(ing.qty), 1, 255) })),
+      }));
+    } else if (bp) {
+      putSafeFile(bpPath, jsonBytes(bp));
+    }
   }
 }
 
 function serializeNonBlockEntities(
   ws: StudioWorkspace,
   files: Record<string, Uint8Array>,
-  customIds: readonly string[],
-  emittedBlueprintIds: ReadonlySet<string>,
+  state: BlockExportState,
 ): void {
+  const { customIds, emittedBlueprintIds, ownedSources, projectIds, importedBlockIds } = state;
+  const source = ws.sourceFiles;
+  const paths = ws.sourcePaths ?? {};
+  const pathOf = (kind: SourcePathKind, id: string, fallback: string): string => paths[sourcePathKey(kind, id)] ?? fallback;
   // Explicitly never touch ws.installResources and drop any external Resources/ path.
   const putSafeFile = (rawPath: string, data: Uint8Array): void => {
     if (isExternalResourcePath(rawPath)) return;
@@ -151,12 +238,29 @@ function serializeNonBlockEntities(
     if (clean && !isExternalResourcePath(clean)) files[clean] = data;
   };
 
-  if (ws.blockOrder && ws.blockOrder.length > 0) {
-    const existingSet = new Set(ws.blockOrder);
-    const mergedOrder = [...ws.blockOrder, ...customIds.filter((cid) => !existingSet.has(cid))];
-    files['Blocks/order.json'] = jsonBytes(mergedOrder);
-  } else if (customIds.length > 0) {
-    files['Blocks/order.json'] = jsonBytes(customIds);
+  // Blocks deleted or renamed since the mod was opened: their old JSON and blueprint are not written again (unless a
+  // block generated above now uses the same path).
+  const dropIfOriginal = (p: string | undefined): void => {
+    if (p && source && files[p] === source.get(p)) delete files[p];
+  };
+  for (const [key, p] of Object.entries(paths)) {
+    if (!key.startsWith('block:')) continue;
+    const oldId = key.slice('block:'.length);
+    importedBlockIds.add(oldId);
+    if (!ownedSources.has(p)) dropIfOriginal(p);
+    const oldBp = paths[sourcePathKey('blueprint', oldId)];
+    if (!projectIds.has(oldId) && oldBp?.startsWith('Blocks/')) dropIfOriginal(oldBp);
+  }
+
+  if (customIds.length > 0) {
+    let order = customIds;
+    if (ws.blockOrder) {
+      // The mod's own order is kept: removed blocks drop out, new ones go at the end, unknown entries stay.
+      const kept = ws.blockOrder.filter((oid) => projectIds.has(oid) || !importedBlockIds.has(oid));
+      const keptSet = new Set(kept);
+      order = [...kept, ...customIds.filter((cid) => !keptSet.has(cid))];
+    }
+    files['Blocks/order.json'] = jsonBytes(order);
   }
 
   // Emit original imported block & emission PNGs when not superseded by custom Studio compilation
@@ -204,9 +308,14 @@ function serializeNonBlockEntities(
       }
     }
   }
+  // An opened mod that had no Items/order.json only gets one once its set of items changes.
+  const importedItemIds = Object.keys(paths).filter((k) => k.startsWith('item:')).map((k) => k.slice('item:'.length));
+  const itemSetChanged = !source
+    || importedItemIds.length !== itemList.length
+    || itemList.some((i) => !paths[sourcePathKey('item', i.ID)]);
   if (ws.itemOrder && ws.itemOrder.length > 0) {
     files['Items/order.json'] = jsonBytes(ws.itemOrder);
-  } else if (itemList.length > 0) {
+  } else if (itemList.length > 0 && itemSetChanged) {
     files['Items/order.json'] = jsonBytes(itemList.map((i) => i.ID));
   }
   if (ws.itemSprites) {
@@ -283,7 +392,7 @@ function serializeNonBlockEntities(
       : Object.entries(ws.machineRecipes);
     for (const [type, catalog] of mrEntries) {
       if (type && catalog) {
-        putSafeFile(`Recipes/${type}.json`, jsonBytes(catalog));
+        putSafeFile(pathOf('recipe', type, `Recipes/${type}.json`), jsonBytes(catalog));
       }
     }
   }
@@ -291,7 +400,9 @@ function serializeNonBlockEntities(
   // Serialize Crafting Categories (Crafting/categories.json)
   const cats = ws.craftingCategories ?? ws.categories;
   if (cats) {
-    files['Crafting/categories.json'] = jsonBytes(cats);
+    // A mod may keep categories.json at its root instead of under Crafting/.
+    const catPath = source?.has('categories.json') && !source.has('Crafting/categories.json') ? 'categories.json' : 'Crafting/categories.json';
+    files[catPath] = jsonBytes(cats);
   }
 
   // Serialize Blueprints
@@ -301,7 +412,9 @@ function serializeNonBlockEntities(
       : Object.entries(ws.blueprints);
     for (const [id, bp] of bpEntries) {
       if (id && bp && !emittedBlueprintIds.has(id)) {
-        const origBpPath = ws.blueprintPathById?.[id];
+        const origBpPath = ws.blueprintPathById?.[id] ?? paths[sourcePathKey('blueprint', id)];
+        // The recipe of a deleted block, kept in its block folder, goes with the block.
+        if (origBpPath && importedBlockIds.has(id) && !projectIds.has(id) && origBpPath.startsWith('Blocks/')) continue;
         if (origBpPath) {
           putSafeFile(origBpPath, jsonBytes(bp));
         } else {
@@ -342,7 +455,7 @@ function serializeNonBlockEntities(
       : Object.entries(ws.tutorials);
     for (const [id, tut] of tutEntries) {
       if (id && tut) {
-        putSafeFile(`Tutorials/${id}.json`, jsonBytes(tut));
+        putSafeFile(pathOf('tutorial', id, `Tutorials/${id}.json`), jsonBytes(tut));
       }
     }
   }
@@ -354,7 +467,7 @@ function serializeNonBlockEntities(
       : Object.entries(ws.asteroids);
     for (const [id, ast] of astEntries) {
       if (id && ast) {
-        putSafeFile(`Generation/Asteroids/${id}.json`, jsonBytes(ast));
+        putSafeFile(pathOf('asteroid', id, `Generation/Asteroids/${id}.json`), jsonBytes(ast));
       }
     }
   }
@@ -366,7 +479,7 @@ function serializeNonBlockEntities(
       : Object.entries(ws.biomes);
     for (const [id, biome] of biomeEntries) {
       if (id && biome) {
-        putSafeFile(`Generation/Biomes/${id}.json`, jsonBytes(biome));
+        putSafeFile(pathOf('biome', id, `Generation/Biomes/${id}.json`), jsonBytes(biome));
       }
     }
   }
@@ -447,6 +560,19 @@ function serializeNonBlockEntities(
     }
   }
 
+  // A JSON file whose content is the same as when it was opened keeps its original bytes: formatting, key order and
+  // comments are not rewritten.
+  if (source) {
+    for (const [p, bytes] of Object.entries(files)) {
+      if (!p.toLowerCase().endsWith('.json')) continue;
+      const orig = source.get(p);
+      if (!orig || orig === bytes || bytesEqual(orig, bytes)) continue;
+      try {
+        if (jsonEqual(parseLooseJson(dec.decode(orig)), JSON.parse(dec.decode(bytes)))) files[p] = orig;
+      } catch { /* unreadable original: keep the generated file */ }
+    }
+  }
+
   // Final defense-in-depth sweep: never emit any path matching Resources/
   for (const key of Object.keys(files)) {
     if (isExternalResourcePath(key)) {
@@ -457,13 +583,11 @@ function serializeNonBlockEntities(
 
 export function buildWorkspaceFiles(ws: StudioWorkspace): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
-  writeWorkspaceHeader(ws, files);
-  const customIds: string[] = [];
-  const emittedBlueprintIds = new Set<string>();
+  const state = beginWorkspaceFiles(ws, files);
   for (const projSrc of ws.projects) {
-    compileProjectIntoFiles(projSrc, files, customIds, emittedBlueprintIds, ws);
+    compileProjectIntoFiles(projSrc, files, state, ws);
   }
-  serializeNonBlockEntities(ws, files, customIds, emittedBlueprintIds);
+  serializeNonBlockEntities(ws, files, state);
   return files;
 }
 
@@ -494,16 +618,14 @@ export async function buildWorkspaceZipAsync(
   const reporter = opts?.reporter;
   reporter?.update(0, 'Preparing mod archive...');
   const files: Record<string, Uint8Array> = {};
-  writeWorkspaceHeader(ws, files);
+  const state = beginWorkspaceFiles(ws, files);
 
-  const customIds: string[] = [];
-  const emittedBlueprintIds = new Set<string>();
   const totalBlocks = ws.projects.length;
   for (let i = 0; i < totalBlocks; i++) {
     if (reporter?.isCancelled()) {
       throw new Error('Workspace export cancelled');
     }
-    compileProjectIntoFiles(ws.projects[i]!, files, customIds, emittedBlueprintIds, ws);
+    compileProjectIntoFiles(ws.projects[i]!, files, state, ws);
     const done = i + 1;
     if (done % 4 === 0 || done === totalBlocks) {
       const pct = Math.round((done / Math.max(1, totalBlocks)) * 75);
@@ -518,7 +640,7 @@ export async function buildWorkspaceZipAsync(
     throw new Error('Workspace export cancelled');
   }
   reporter?.update(82, 'Serializing GameSet files...');
-  serializeNonBlockEntities(ws, files, customIds, emittedBlueprintIds);
+  serializeNonBlockEntities(ws, files, state);
   await yieldToUi(0, opts?.scheduler);
 
   if (reporter?.isCancelled()) {

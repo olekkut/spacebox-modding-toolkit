@@ -457,7 +457,7 @@ export class AtlasesPanel {
             : `<span ${needsLazy ? `class="atl-thumb-slot" data-pix-key="${escapeHtml(pixKey)}"` : ''} style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:1px;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
         }
         <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;">${escapeHtml(tile.name)}</span>
-        <span class="mono" style="font-size:10px;color:var(--dim);flex-shrink:0;">${tile.width}×${tile.height}</span>
+        <span class="mono" style="font-size:10px;color:var(--dim);flex-shrink:0;">${escapeHtml(tile.width)}×${escapeHtml(tile.height)}</span>
       </div>
     `;
   }
@@ -515,8 +515,8 @@ export class AtlasesPanel {
         <!-- LEFT PANE: Tile Outliner -->
         <aside id="atl-left-pane" class="dcc-pane" style="border-right:1px solid var(--line);position:relative;">
           <div class="dcc-pane-hdr">
-            <span>Packed Tiles <small style="color:var(--dim);font-weight:400;">(${filteredTiles.length})</small></span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${currentAtlas.width}×${currentAtlas.height}</span>
+            <span>Packed Tiles <small style="color:var(--dim);font-weight:400;">(${escapeHtml(filteredTiles.length)})</small></span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(currentAtlas.width)}×${escapeHtml(currentAtlas.height)}</span>
           </div>
           <div class="dcc-subbar">
             <input type="text" id="atl-search-input" class="dcc-input" placeholder="Search texture tiles..." value="${escapeHtml(this.searchQuery)}" />
@@ -543,8 +543,8 @@ export class AtlasesPanel {
 
             <div style="display:flex;align-items:center;gap:6px;">
               <label style="font-size:11px;color:var(--dim);">Zoom</label>
-              <input type="range" id="atl-zoom-slider" min="25" max="400" step="25" value="${this.zoomPercent}" style="width:90px;accent-color:var(--accent);cursor:pointer;" />
-              <span id="atl-zoom-display" class="mono" style="font-size:11px;color:var(--text);min-width:38px;">${this.zoomPercent}%</span>
+              <input type="range" id="atl-zoom-slider" min="25" max="400" step="25" value="${escapeHtml(this.zoomPercent)}" style="width:90px;accent-color:var(--accent);cursor:pointer;" />
+              <span id="atl-zoom-display" class="mono" style="font-size:11px;color:var(--text);min-width:38px;">${escapeHtml(this.zoomPercent)}%</span>
               <button type="button" id="atl-fit-btn" class="dcc-icon-btn">Fit</button>
               <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim);cursor:pointer;">
                 <input type="checkbox" id="atl-grid-toggle" ${this.showGrid ? 'checked' : ''} />
@@ -555,7 +555,7 @@ export class AtlasesPanel {
           </div>
 
           <div id="atl-canvas-viewport" style="flex:1;overflow:auto;padding:12px;display:flex;align-items:flex-start;justify-content:flex-start;background:var(--bg);">
-            <canvas id="atl-canvas" width="${currentAtlas.width}" height="${currentAtlas.height}" style="border:1px solid var(--line2);image-rendering:pixelated;width:${Math.round((currentAtlas.width * this.zoomPercent) / 100)}px;height:${Math.round((currentAtlas.height * this.zoomPercent) / 100)}px;cursor:crosshair;"></canvas>
+            <canvas id="atl-canvas" width="${escapeHtml(currentAtlas.width)}" height="${escapeHtml(currentAtlas.height)}" style="border:1px solid var(--line2);image-rendering:pixelated;width:${Math.round((currentAtlas.width * this.zoomPercent) / 100)}px;height:${Math.round((currentAtlas.height * this.zoomPercent) / 100)}px;cursor:crosshair;"></canvas>
           </div>
 
           <div class="dcc-subbar" style="border-top:1px solid var(--line);border-bottom:0;justify-content:space-between;font-size:11px;color:var(--dim);">
@@ -566,7 +566,7 @@ export class AtlasesPanel {
                   : 'Hover or click any tile on the atlas canvas to inspect coordinates'
               }
             </span>
-            <span class="mono">${this.activeTarget} (${currentAtlas.width}×${currentAtlas.height}px)</span>
+            <span class="mono">${escapeHtml(this.activeTarget)} (${escapeHtml(currentAtlas.width)}×${escapeHtml(currentAtlas.height)}px)</span>
           </div>
         </section>
       </div>
