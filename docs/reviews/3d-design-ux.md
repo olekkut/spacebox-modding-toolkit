@@ -44,6 +44,17 @@ Snapping math lives in `src/core/studio/grid-snap.ts` and is covered by `tests/s
 - **No cursor-coordinate readout in texels while hovering.** This would be a new feature, not a fix.
 - **UV editor, pixel painter and palette** got only a visual pass in this round, not a click-through of every tool.
 
+## Follow-up status
+
+Done in a follow-up change:
+
+- **Texel readout (recommendation 1).** The readout in the bottom-right corner of the viewport now shows where the cursor is, in texels, in the same units as the inspector's Position: "at x, y, z" on a part, or "Floor at x, z" over the floor grid.
+- **Size anchor (recommendation 2).** The Size header in the inspector has a Centre / Min / Max choice for which edge stays fixed when a size is typed. Centre is the default, so existing behaviour is unchanged. The choice is remembered.
+- **Paint mode per layout (recommendation 4).** The 3D layout still turns Paint mode on, but leaving it restores the mode that was on before.
+- **Fit on small parts.** Fit keeps a minimum framing distance, so very small or thin parts are no longer framed edge to edge.
+
+Still open: face-snap placement (recommendation 3), the texel-density warning (5), the first-use snap hint (6), and a full click-through of the UV editor, pixel painter and palette.
+
 ## Recommendations
 
 1. Add a hover readout of the cursor position in texels on the floor or face under the mouse. It makes snapped placement predictable.

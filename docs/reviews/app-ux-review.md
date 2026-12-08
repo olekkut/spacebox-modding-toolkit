@@ -85,6 +85,8 @@ Scripted checks in the page also looked for controls without an accessible name,
 
 Done in the follow-up change: items 1–6 below, plus the missing snap quarters and keeping floating windows inside the viewport from item 8. For item 4, ships.json only exists from Spacebox 0.1.6, so the button now reads "Reset to Defaults" and the panel notes when the target version ignores the file. The panel-local Undo in the empty Ships state (after removing ships.json) is kept as a contextual recovery button.
 
+Done in the second follow-up: item 7 (the shell switches workspace on `hashchange` and `popstate`, and workspace switches push a history entry, so Back, Forward and pasted links work), and the rest of item 8: property captions in the Recipes, Disassembly, Loot, Generation, Tutorials and Sounds panels are tied to their fields with `for`, the progress bar's icon-only Cancel button has a name, and the texture painter's colour picker has an H/S/L row next to Hex and RGB.
+
 ## Recommendations (priority order)
 
 1. **Use one Undo/Redo.** The panel-local Undo/Redo buttons in Recipes, Disassembly, Loot, Tutorials and Ships duplicate the title-bar Undo/Redo, and some of them also reset the "last saved" snapshot. Route them through the shared history and remove the panel buttons.
