@@ -80,12 +80,13 @@ export function renderTextureList(ctx: StudioContext): void {
     .map((s) => {
       const used = slotted ? describeSlotUses(ctx, s.id) : '';
       const name = escapeHtml(s.name);
-      const rowTitle = !slotted ? `Edit ${s.name}` : used ? `Edit ${s.name}. Used by ${used}` : `Edit ${s.name}. Not used by any face`;
+      const rowTitle = (!slotted ? `Edit ${s.name}` : used ? `Edit ${s.name}. Used by ${used}` : `Edit ${s.name}. Not used by any face`) +
+        (slotted ? '. F2 renames' : '');
       const delTitle = used
         ? `Used by ${used}. Give those faces another texture first`
         : slots.length < 2 ? 'A model needs at least one texture' : `Delete ${s.name} (not used by any face)`;
       return `
-      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" title="${escapeHtml(rowTitle)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" tabindex="0"${s.id === active ? ' aria-current="true"' : ''} title="${escapeHtml(rowTitle)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
         <img src="${slotThumbUrl(ctx, s)}" alt="" width="24" height="24" style="image-rendering:pixelated;flex:none;border:1px solid var(--line2);background:var(--bg);" />
         <span class="st-tex-name"${slotted ? ` data-slot-rename="${escapeHtml(s.id)}" title="${escapeHtml(`${s.name}. Double-click to rename`)}"` : ''} style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
         ${slotted && !used ? '<small style="color:#d9822b">unused</small>' : ''}
@@ -421,8 +422,10 @@ function startTextureRename(ctx: StudioContext, span: HTMLElement, id: string): 
   };
   input.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
-    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+    // Enter and Esc hand focus back to the texture's row, so the list can be used on from the keyboard.
+    const refocus = () => [...(ctx.root.querySelectorAll<HTMLElement>('#st-tex-list .st-tex-row'))].find((r) => r.dataset.slot === id)?.focus();
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); refocus(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); refocus(); }
   });
   input.addEventListener('blur', () => finish(true));
 }
@@ -544,6 +547,38 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
   q(ctx, '#st-tex-list').addEventListener('dblclick', (e) => {
     const span = (e.target as HTMLElement).closest<HTMLElement>('[data-slot-rename]');
     if (span && span.dataset.slotRename) startTextureRename(ctx, span, span.dataset.slotRename);
+  });
+  // Keyboard: Enter / Space edits the focused texture, F2 renames it, Delete removes an unused one, Up / Down move.
+  // Handled keys stop here so the 3D Design shortcuts (Delete removes a part, Space pans) do not also run.
+  q(ctx, '#st-tex-list').addEventListener('keydown', (e) => {
+    const list = q<HTMLElement>(ctx, '#st-tex-list');
+    const row = e.target as HTMLElement;
+    if (!row.classList?.contains('st-tex-row')) return;
+    const id = row.dataset.slot ?? '';
+    const refocus = (slotId: string) => {
+      [...list.querySelectorAll<HTMLElement>('.st-tex-row')].find((r) => r.dataset.slot === slotId)?.focus();
+    };
+    if (e.key === 'Enter' || e.key === ' ') {
+      selectTextureSlot(ctx, id);
+      refocus(id);
+    } else if (e.key === 'F2') {
+      const span = row.querySelector<HTMLElement>('[data-slot-rename]');
+      if (!span) return;
+      startTextureRename(ctx, span, id);
+    } else if (e.key === 'Delete') {
+      if (!id) return;
+      const rows = [...list.querySelectorAll<HTMLElement>('.st-tex-row')];
+      const next = rows[rows.indexOf(row) + 1] ?? rows[rows.indexOf(row) - 1];
+      deleteTextureSlot(ctx, id);
+      refocus(ctx.store.project.textures?.some((t) => t.id === id) ? id : next?.dataset.slot ?? '');
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const rows = [...list.querySelectorAll<HTMLElement>('.st-tex-row')];
+      rows[rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
   });
   q(ctx, '#st-tex-add').addEventListener('click', () => {
     const proj = ctx.store.project;

@@ -494,6 +494,15 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     renameInput.dispatchEvent(mockDomEvent('keydown', { key: 'Enter' }));
     expect(addedBox.name).toBe('Renamed Strut');
 
+    // F2 on a focused part row renames it too
+    const partRow = [...root.querySelectorAll<HTMLElement>('#st-outliner .ol-part')].find((r) => r.dataset.id === addedBox.id)!;
+    partRow.dispatchEvent(mockDomEvent('keydown', { key: 'F2' }));
+    const f2Input = root.querySelector<HTMLInputElement>('#st-outliner input.ol-rename')!;
+    expect(f2Input).not.toBeNull();
+    f2Input.value = 'Keyed Strut';
+    f2Input.dispatchEvent(mockDomEvent('keydown', { key: 'Enter' }));
+    expect(addedBox.name).toBe('Keyed Strut');
+
     // Toggle visibility (eye) & lock on addedBox
     const eyeBtn = root.querySelector<HTMLButtonElement>(`#st-outliner button[data-eye="${addedBox.id}"]`)!;
     eyeBtn.click();

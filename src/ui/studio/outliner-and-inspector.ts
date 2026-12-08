@@ -119,7 +119,7 @@ export function renderOutliner(ctx: StudioContext): void {
         const vis = el.visible !== false;
         const icon =
           el.kind === 'box' ? treeIconSvg('box') : el.kind === 'cylinder' ? treeIconSvg('cylinder') : treeIconSvg('mesh');
-        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" tabindex="0" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
+        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" tabindex="0" ${pad(2)} title="${el.kind} part (double-click the name or press F2 to rename)">
           <span class="ol-tri"></span>${icon}
           <span class="st-elname ol-name" data-ol-rename="${el.id}">${escapeHtml(el.name)}</span>
           <span class="ol-acts">
@@ -208,6 +208,11 @@ export function bindOutliner(ctx: StudioContext): void {
         );
         again?.focus();
       }
+    } else if (ev.key === 'F2' && row.dataset.id) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const span = row.querySelector<HTMLElement>('[data-ol-rename]');
+      if (span) startPartRename(span);
     } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       const rows = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')];
       const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
@@ -219,9 +224,13 @@ export function bindOutliner(ctx: StudioContext): void {
   });
   list.addEventListener('dblclick', (ev) => {
     const span = (ev.target as HTMLElement).closest<HTMLElement>('[data-ol-rename]');
-    const id = span?.dataset.olRename;
+    if (span) startPartRename(span);
+  });
+  /** Swaps a part's name in the outliner for a text field (double-click or F2). */
+  function startPartRename(span: HTMLElement): void {
+    const id = span.dataset.olRename;
     const el = id ? ctx.store.project.elements.find((x) => x.id === id) : undefined;
-    if (!span || !el) return;
+    if (!el) return;
     const inp = document.createElement('input');
     inp.type = 'text';
     inp.value = el.name;
@@ -242,13 +251,15 @@ export function bindOutliner(ctx: StudioContext): void {
         renderOutliner(ctx);
       }
     };
+    // Enter and Esc hand focus back to the part's row, so the outliner can be used on from the keyboard.
+    const refocus = () => [...list.querySelectorAll<HTMLElement>('.ol-part')].find((r) => r.dataset.id === id)?.focus();
     inp.addEventListener('keydown', (k) => {
-      if (k.key === 'Enter') finish(true);
-      else if (k.key === 'Escape') finish(false);
+      if (k.key === 'Enter') { finish(true); refocus(); }
+      else if (k.key === 'Escape') { finish(false); refocus(); }
       k.stopPropagation();
     });
     inp.addEventListener('blur', () => finish(true));
-  });
+  }
 }
 
 /** Remembered across parts and sessions; centre keeps the old behaviour. */

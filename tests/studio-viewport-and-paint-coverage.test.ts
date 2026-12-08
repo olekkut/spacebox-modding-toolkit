@@ -853,6 +853,23 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     expect(store.project.textures!.length).toBe(slotCount - 1);
     expect(statuses.at(-1)).toBe('Deleted Spare Panel.png');
 
+    // The same from the keyboard: F2 renames the focused texture, Delete removes it when unused and keeps it when used.
+    addBtn?.click();
+    renderTextureList(ctx);
+    const keyId = activeTextureSlotId(store.project);
+    const rowFor = (id: string) => [...root.querySelectorAll<HTMLElement>('#st-tex-list .st-tex-row')].find((r) => r.dataset.slot === id)!;
+    rowFor(keyId).dispatchEvent(domEv('keydown', { key: 'F2' }));
+    const keyRename = root.querySelector<HTMLInputElement>('#st-tex-list .st-tex-rename')!;
+    expect(keyRename).not.toBeNull();
+    keyRename.value = 'Keyed';
+    keyRename.dispatchEvent(domEv('keydown', { key: 'Enter' }));
+    expect(store.project.textures!.find((t) => t.id === keyId)!.name).toBe('Keyed.png');
+    const countBeforeKeyDelete = store.project.textures!.length;
+    rowFor(usedId).dispatchEvent(domEv('keydown', { key: 'Delete' }));
+    expect(store.project.textures!.length).toBe(countBeforeKeyDelete);
+    rowFor(keyId).dispatchEvent(domEv('keydown', { key: 'Delete' }));
+    expect(store.project.textures!.length).toBe(countBeforeKeyDelete - 1);
+
     const cyl = createCylinderElement({ name: 'UvCyl' });
     const meshEl = parseObjToStudioMesh(
       'o UvMesh\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.1 0.1\nvt 0.9 0.1\nvt 0.5 0.9\nf 1/1 2/2 3/3\n',
