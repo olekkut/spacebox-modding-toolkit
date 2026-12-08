@@ -459,8 +459,19 @@ export function createShipBuilderController(opts: {
     (S.profile.shapes as Record<string, string>)[sel.dataset.shape!] = sel.value;
     core.run(false);
   });
+  /** Shows the built-in target whose block pools the profile uses, or "Custom: name" for a loaded profile that matches none. */
+  function syncProfileSelect(): void {
+    const sel = $('sel-profile') as HTMLSelectElement;
+    const pools = JSON.stringify(S.profile.pools);
+    const key = Object.keys(BUILTIN_PROFILES).find((k) => JSON.stringify(BUILTIN_PROFILES[k]!.pools) === pools);
+    sel.innerHTML = Object.entries(BUILTIN_PROFILES).map(([k, p]) => `<option value="${k}">${escapeHtml(p.name)}</option>`).join('') +
+      (key ? '' : `<option value="custom">Custom: ${escapeHtml(S.profile.name)}</option>`);
+    sel.value = key ?? 'custom';
+  }
   $('sel-profile').addEventListener('change', (e) => {
-    const next = cloneProfile(BUILTIN_PROFILES[(e.target as HTMLSelectElement).value]!);
+    const builtin = BUILTIN_PROFILES[(e.target as HTMLSelectElement).value];
+    if (!builtin) return;
+    const next = cloneProfile(builtin);
     next.rules = S.profile.rules; next.crop = S.profile.crop; next.flipZ = S.profile.flipZ;
     S.profile = next;
     syncControls();
@@ -512,6 +523,7 @@ export function createShipBuilderController(opts: {
     ($('chk-hollow') as HTMLInputElement).checked = S.profile.hollow.enabled;
     ($('num-hollow') as HTMLInputElement).value = String(S.profile.hollow.thickness);
     ($('chk-flip') as HTMLInputElement).checked = S.profile.flipZ;
+    syncProfileSelect();
     renderShapes();
     renderShipPluginActions();
   }
