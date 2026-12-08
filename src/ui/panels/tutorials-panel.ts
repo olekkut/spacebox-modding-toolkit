@@ -393,8 +393,8 @@ export class TutorialsPanel {
       return `<div style="padding:32px;text-align:center;color:var(--dim);">No tutorial selected.</div>`;
     }
 
-    if (!chapter) {
-      return `
+    // The tutorial's own settings come first in every view: they used to show only for a tutorial with no chapters.
+    const general = `
         <!-- Tutorial Properties Inspector -->
         <div class="dcc-pane-hdr"><span>Tutorial Configuration</span></div>
         <div class="dcc-sec">
@@ -415,12 +415,12 @@ export class TutorialsPanel {
           </div>
         </div>
       `;
-    }
+    if (!chapter) return general;
 
     if (!step) {
       // Chapter Inspector
       const chReward = chapter.Reward && chapter.Reward.length > 0 ? chapter.Reward[0] : null;
-      return `
+      return general + `
         <div class="dcc-pane-hdr"><span>Chapter Inspector: ${escapeHtml(chapter.Title || chapter.Id)}</span></div>
         <div class="dcc-sec">
           <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Chapter Properties</span></div>
@@ -485,7 +485,7 @@ export class TutorialsPanel {
         )
       : '';
 
-    return `
+    return general + `
       <div class="dcc-pane-hdr"><span>Step Inspector: ${escapeHtml(step.Title || step.Id)}</span></div>
       <!-- Step Metadata & Details -->
       <div class="dcc-sec">
@@ -830,6 +830,54 @@ export class TutorialsPanel {
       this.selectedStepIndex = 0;
       this.saveTutorialChanges(newId, 'Create Tutorial Track');
       this.render();
+    });
+
+    // Rename Tutorial (the Id field had no handler, so typing a new id did nothing)
+    const tutIdIn = this.container.querySelector('#tut-id-in') as HTMLInputElement | null;
+    tutIdIn?.addEventListener('change', () => {
+      if (!tut || !this.selectedTutorialId) return;
+      const oldId = this.selectedTutorialId;
+      const newId = tutIdIn.value.trim();
+      if (newId === oldId) return;
+      const problem = !newId ? 'A tutorial needs an id' : this.store.entities.tutorials.has(newId) ? `Another tutorial already uses the id "${newId}"` : null;
+      if (problem) {
+        this.cb.onError(problem);
+        tutIdIn.value = oldId;
+        return;
+      }
+      const before = JSON.parse(JSON.stringify(tut)) as TutorialJSON;
+      tut.Id = newId;
+      this.store.entities.tutorials.delete(oldId);
+      this.store.entities.tutorials.set(newId, tut);
+      this.lastSavedTutorials.delete(oldId);
+      this.lastSavedTutorials.set(newId, JSON.parse(JSON.stringify(tut)) as TutorialJSON);
+      this.selectedTutorialId = newId;
+      this.store.pushEntityChange({
+        kind: 'tutorial',
+        entityId: newId,
+        previousEntityId: oldId,
+        filePath: `Tutorials/${newId}.json`,
+        previousFilePath: `Tutorials/${oldId}.json`,
+        description: `Rename Tutorial ${oldId} to ${newId}`,
+        before,
+        after: JSON.parse(JSON.stringify(tut)) as TutorialJSON,
+      });
+      this.render();
+    });
+
+    // Tutorial name and description
+    const tutNameIn = this.container.querySelector('#tut-name-in') as HTMLInputElement | null;
+    tutNameIn?.addEventListener('change', () => {
+      if (!tut || tutNameIn.value === tut.Name) return;
+      tut.Name = tutNameIn.value;
+      this.saveTutorialChanges(tut.Id, 'Rename Tutorial');
+      this.render();
+    });
+    const tutDescIn = this.container.querySelector('#tut-desc-in') as HTMLTextAreaElement | null;
+    tutDescIn?.addEventListener('change', () => {
+      if (!tut || tutDescIn.value === (tut.Description ?? '')) return;
+      tut.Description = tutDescIn.value;
+      this.saveTutorialChanges(tut.Id, 'Edit Tutorial Description');
     });
 
     // Duplicate Tutorial
