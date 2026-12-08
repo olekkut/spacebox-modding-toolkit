@@ -451,7 +451,7 @@ export function addTextureSlot(project: StudioProject, name: string, width: numb
   ensureTextureSlots(project);
   let id = nextTextureSlotId();
   while (project.textures!.some((t) => t.id === id)) id = nextTextureSlotId();
-  const slot = createTextureSlot(name, width, height, id);
+  const slot = createTextureSlot(uniqueSlotName(project, name) ?? name, width, height, id);
   if (onPixels && onPixels.length === slot.on.length) slot.on.set(onPixels);
   project.textures!.push(slot);
   project.texture = slot;
@@ -534,12 +534,19 @@ export function removeTextureSlot(project: StudioProject, slotId: string): boole
 export function renameTextureSlot(project: StudioProject, slotId: string, name: string): string | null {
   const slot = project.textures?.find((t) => t.id === slotId);
   if (!slot) return null;
+  const candidate = uniqueSlotName(project, name, slot);
+  if (!candidate) return null;
+  slot.name = candidate;
+  return candidate;
+}
+
+/** `name` cleaned for a file name, ending in .png, and not used by another slot (ignoring case); null when empty. */
+function uniqueSlotName(project: StudioProject, name: string, except?: StudioTextureSlot): string | null {
   const base = name.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/\.png$/i, '').trim();
   if (!base || /^\.+$/.test(base)) return null;
-  const taken = new Set(project.textures!.filter((t) => t !== slot).map((t) => t.name.toLowerCase()));
+  const taken = new Set((project.textures ?? []).filter((t) => t !== except).map((t) => t.name.toLowerCase()));
   let candidate = `${base}.png`;
   for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${base}_${n}.png`;
-  slot.name = candidate;
   return candidate;
 }
 

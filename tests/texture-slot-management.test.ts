@@ -102,6 +102,15 @@ describe('Renaming a texture', () => {
   });
 });
 
+describe('Adding a texture', () => {
+  it('gives a new texture a name no other texture has', () => {
+    const p = project();
+    expect(addTextureSlot(p, 'spare.png', 16, 16).name).toBe('spare_2.png');
+    expect(addTextureSlot(p, 'SPARE.png', 16, 16).name).toBe('SPARE_3.png');
+    expect(addTextureSlot(p, 'decal', 16, 16).name).toBe('decal.png');
+  });
+});
+
 describe('Texture slot ids', () => {
   it('never hands a new texture an id the project already has', () => {
     const p = createPresetProject('furnace_core');

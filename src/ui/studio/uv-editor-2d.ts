@@ -550,10 +550,10 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     pushStudioUndo(ctx);
     const n = (proj.textures?.length ?? 1) + 1;
     const size = proj.texture.width;
-    addTextureSlot(proj, `texture_${n}.png`, size, proj.texture.height);
+    const added = addTextureSlot(proj, `texture_${n}.png`, size, proj.texture.height);
     selectTextureSlot(ctx, activeTextureSlotId(proj));
     emitStoreChange(ctx, 'paint');
-    ctx.cb.onStatus(`Added texture_${n}.png (${size}x${proj.texture.height}); use "Use for face" to assign it`);
+    ctx.cb.onStatus(`Added ${added.name} (${added.width}x${added.height}); use "Use for face" to assign it`);
   });
   q(ctx, '#st-tex-import').addEventListener('click', () => q<HTMLInputElement>(ctx, '#st-tex-in').click());
   q<HTMLInputElement>(ctx, '#st-tex-in').addEventListener('change', async (e) => {
@@ -565,10 +565,10 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
       const info = decodePng(bytes);
       const proj = ctx.store.project;
       pushStudioUndo(ctx);
-      addTextureSlot(proj, f.name, info.width, info.height, decodePngToRgba(bytes, info.width, info.height));
+      const added = addTextureSlot(proj, f.name, info.width, info.height, decodePngToRgba(bytes, info.width, info.height));
       selectTextureSlot(ctx, activeTextureSlotId(proj));
       emitStoreChange(ctx, 'paint');
-      ctx.cb.onStatus(`Imported ${f.name} (${info.width}x${info.height}) as a texture`);
+      ctx.cb.onStatus(`Imported ${f.name} (${info.width}x${info.height}) as ${added.name === f.name ? 'a texture' : added.name}`);
     } catch (err) {
       ctx.cb.onError(err instanceof Error ? err.message : String(err));
     }
