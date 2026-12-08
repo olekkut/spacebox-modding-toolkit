@@ -155,6 +155,25 @@ describe('TutorialsPanel Component Unit Tests', () => {
     panel.destroy();
   });
 
+  it('saves a chapter completion reward', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+    const ch = store.entities.tutorials.get('flight_school')!.Chapters[0]!;
+    const item = container.querySelector<MockElement>('#tut-ch-reward-item-in');
+    if (!item) { (panel as any).selectedStepIndex = null; panel.render(); }
+    const itemIn = container.querySelector<MockElement>('#tut-ch-reward-item-in')!;
+    itemIn.value = 'iron_plate';
+    itemIn.dispatchEvent({ type: 'change' } as any);
+    const countIn = container.querySelector<MockElement>('#tut-ch-reward-count-in')!;
+    countIn.value = '5';
+    countIn.dispatchEvent({ type: 'change' } as any);
+    expect(ch.Reward?.[0]).toMatchObject({ Item: 'iron_plate', Count: 5 });
+    itemIn.value = '';
+    itemIn.dispatchEvent({ type: 'change' } as any);
+    expect(ch.Reward).toBeUndefined();
+    panel.destroy();
+  });
+
   it('copies of tracks, chapters and steps never share an id', () => {
     const panel = new TutorialsPanel(container as any, store, cb);
     panel.mount();

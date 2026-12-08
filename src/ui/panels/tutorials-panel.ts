@@ -1175,6 +1175,22 @@ export class TutorialsPanel {
         this.saveTutorialChanges(tut.Id, 'Update Chapter Icon');
       });
 
+      // Completion reward: the first Reward entry (more stay as they are). These fields had no handlers.
+      const rewardItemIn = this.container.querySelector('#tut-ch-reward-item-in') as HTMLInputElement | null;
+      const rewardCountIn = this.container.querySelector('#tut-ch-reward-count-in') as HTMLInputElement | null;
+      const saveReward = () => {
+        const item = rewardItemIn?.value.trim() ?? '';
+        const count = Math.max(1, Math.min(255, Math.round(Number(rewardCountIn?.value) || 1)));
+        const rest = (chapter.Reward ?? []).slice(1);
+        if (item) chapter.Reward = [{ ...(chapter.Reward?.[0] ?? {}), Item: item, Count: count }, ...rest];
+        else if (rest.length) chapter.Reward = rest;
+        else delete chapter.Reward;
+        if (rewardCountIn) rewardCountIn.value = String(count);
+        this.saveTutorialChanges(tut.Id, 'Update Chapter Reward');
+      };
+      rewardItemIn?.addEventListener('change', saveReward);
+      rewardCountIn?.addEventListener('change', saveReward);
+
       const chOptCb = this.container.querySelector('#tut-ch-optional-cb') as HTMLInputElement | null;
       chOptCb?.addEventListener('change', () => {
         chapter.Optional = chOptCb.checked;
