@@ -51,6 +51,7 @@ import {
   toggleDoorTest,
 } from './viewport-3d';
 import { maybeShowSnapHint } from './snap-hint';
+import { isStickToSurface, normalAxis, pendingPlacement, setPendingPlacement, setStickToSurface, surfacePlacementCenter } from './surface-placement';
 
 export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   if (!ctx.orbit) return;
@@ -405,6 +406,51 @@ export function cancelModalTransform(ctx: StudioContext): void {
   ctx.syncAll();
 }
 
+/**
+ * Places the part waiting from "Stick to surface" flush on the face under the click.
+ * Returns false when no part is waiting, so the click is handled as a normal pick.
+ */
+export function placePendingAt3dEvent(ctx: StudioContext, e: PointerEvent): boolean {
+  const id = pendingPlacement(ctx);
+  if (!id) return false;
+  const el = ctx.store.project.elements.find((x) => x.id === id);
+  if (!el) {
+    setPendingPlacement(ctx, null);
+    return false;
+  }
+  // The new part may cover the click; take the first hit on any other part.
+  const first = raycastMain(ctx, e);
+  const hits = first && ctx.mainMesh ? ctx.raycaster.intersectObject(ctx.mainMesh, false) : [];
+  const hit = hits.find((h) => h.faceIndex != null && ctx.triElementIds[h.faceIndex] !== id);
+  if (!hit || !hit.face || !ctx.mainMesh) {
+    ctx.cb.onStatus(`Click a face of another part to place "${el.name}", or press Esc to leave it where it is`);
+    return true;
+  }
+  const n = hit.face.normal.clone().transformDirection(ctx.mainMesh.matrixWorld);
+  const { axis, sign } = normalAxis(n);
+  const size = getElementBounds(el).size;
+  const center = surfacePlacementCenter([hit.point.x, hit.point.y, hit.point.z], axis, sign, size, activeSnapSteps(ctx));
+  setElementPosition(el, center);
+  setPendingPlacement(ctx, null);
+  ctx.store.selectedPartId = el.id;
+  rebuildMeshOnly(ctx);
+  syncTransformGizmo(ctx);
+  renderOutliner(ctx);
+  renderElementProps(ctx);
+  renderCanvas2d(ctx);
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus(`Placed "${el.name}" on the surface`);
+  return true;
+}
+
+/** Leaves a waiting part where it was created. */
+export function cancelPendingPlacement(ctx: StudioContext): boolean {
+  if (!pendingPlacement(ctx)) return false;
+  setPendingPlacement(ctx, null);
+  ctx.cb.onStatus('Placement cancelled; the part stays where it was added');
+  return true;
+}
+
 export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
   const hit = raycastMain(ctx, e);
   if (!hit || hit.faceIndex == null) return;
@@ -485,6 +531,15 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     if (btn) setViewportTool(ctx, btn.dataset.vptool as ViewportTool);
   });
   q(ctx, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
+  q(ctx, '#st-stick').addEventListener('click', (e) => {
+    const on = !isStickToSurface();
+    setStickToSurface(on);
+    const b = e.currentTarget as HTMLButtonElement;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    if (!on) setPendingPlacement(ctx, null);
+    ctx.cb.onStatus(on ? 'Stick to surface on: new parts are placed on the face you click' : 'Stick to surface off');
+  });
   q(ctx, '#st-snap-grid').addEventListener('click', () => {
     ctx.snapGrid = !ctx.snapGrid;
     syncSnapControls(ctx);

@@ -23,6 +23,7 @@ import { iconSvg, ribbonIconSvg } from '../components/icons';
 import type { ModHubSection } from '../mod-hub-panel';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
+import { isStickToSurface } from './surface-placement';
 
 export interface StudioCallbacks {
   onOpenModPack: (section?: ModHubSection) => void;
@@ -562,6 +563,7 @@ export function renderStudioShell(ctx: StudioContext): void {
             <button type="button" id="st-snap-grid" class="${ctx.snapGrid ? 'on' : ''}" aria-pressed="${ctx.snapGrid}" title="${escapeHtml(snapButtonTitle(ctx.snapGrid, ctx.gridSteps))}">Snap</button>
             <select id="st-snap-step" title="Grid step in blocks (1/16 = one texel)" aria-label="Grid step">${GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join('')}</select>
           </span>
+          <button type="button" id="st-stick" class="${isStickToSurface() ? 'on' : ''}" aria-pressed="${isStickToSurface()}" title="Stick to surface: + Cube and + Cyl wait for a click on a face and place the new part flush on it">Stick</button>
           <button type="button" id="st-gizmo-space" aria-pressed="false" title="Gizmo axes: World. Click or press X for Local">World</button>
           <span class="st-vp-sep"></span>
           <button type="button" data-cam="fit" title="Frame the selected part (Fit)" aria-label="Fit">${ribbonIconSvg('fit', 14)}</button>

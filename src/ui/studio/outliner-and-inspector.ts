@@ -20,7 +20,9 @@ import {
   gridStepLabel,
   snapBoundsToGrid,
   translateElementBy,
+  referenceDensity,
   type AxisName,
+  type StudioElement,
   type StudioTextureSlot,
   type V3,
 } from '../../core/model-studio';
@@ -37,7 +39,8 @@ import {
   type StudioContext,
 } from './studio-state-and-shell';
 import { loadSizeAnchor, saveSizeAnchor, setElementSizeAnchored, type SizeAnchor } from './size-anchor';
-import { referenceDensity, texelDensityWarning } from './texel-density';
+import { isStickToSurface, setPendingPlacement } from './surface-placement';
+import { texelDensityWarning } from './texel-density';
 import { selectTextureSlot } from './uv-editor-2d';
 import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizmo } from './viewport-3d';
 
@@ -296,7 +299,7 @@ export function renderElementProps(ctx: StudioContext): void {
     extraHtml = `<div class="muted" style="font-size:11px;margin-top:6px">Mesh assembly: ${Math.floor(el.indices.length / 3)} tris, ${islands} UV island${islands === 1 ? '' : 's'}</div>`;
   }
 
-  const densityWarn = texelDensityWarning(el, referenceDensity(ctx.store.project));
+  const densityWarn = texelDensityWarning(el, referenceDensity(ctx.store.project.elements));
   if (densityWarn) {
     extraHtml += `<div class="st-density-warn" role="note" title="Faces whose pixels per block differ from the rest of the model look sharper or blurrier in game. Resize the UV rectangle or the part to match.">Texel density: ${escapeHtml(densityWarn)}</div>`;
   }
@@ -509,6 +512,14 @@ export function attachSplitters(ctx: StudioContext): void {
   }
 }
 
+/** With "Stick to surface" on in Edit mode, the new part waits for a click on another part's face. */
+function armSurfacePlacement(ctx: StudioContext, el: StudioElement): void {
+  const others = ctx.store.project.elements.some((x) => x.id !== el.id && x.visible !== false);
+  if (!isStickToSurface() || ctx.editMode !== 'edit' || !others) return;
+  setPendingPlacement(ctx, el.id);
+  ctx.cb.onStatus(`Click a face to place "${el.name}" on it (Esc keeps it here)`);
+}
+
 export function bindOutlinerToolbar(ctx: StudioContext): void {
   bindOutliner(ctx);
   q(ctx, '#st-add-box').addEventListener('click', () => {
@@ -520,6 +531,7 @@ export function bindOutlinerToolbar(ctx: StudioContext): void {
     allocateElementUv(proj, b);
     allocateGpuTextures(ctx);
     ctx.syncAll();
+    armSurfacePlacement(ctx, b);
   });
   q(ctx, '#st-add-cyl').addEventListener('click', () => {
     const proj = ctx.store.project;
@@ -533,6 +545,7 @@ export function bindOutlinerToolbar(ctx: StudioContext): void {
     allocateElementUv(proj, c);
     allocateGpuTextures(ctx);
     ctx.syncAll();
+    armSurfacePlacement(ctx, c);
   });
   q(ctx, '#st-dup-el').addEventListener('click', () => duplicateSelected(ctx));
   q(ctx, '#st-del-el').addEventListener('click', () => deleteSelectedPart(ctx));

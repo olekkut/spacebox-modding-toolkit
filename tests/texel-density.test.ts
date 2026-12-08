@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createBoxElement, type StudioBox, type StudioProject } from '../src/core/model-studio';
-import { boxFaceDensities, referenceDensity, texelDensityWarning } from '../src/ui/studio/texel-density';
+import { boxFaceDensities, referenceDensity } from '../src/core/model-studio';
+import { texelDensityWarning } from '../src/ui/studio/texel-density';
 
 /** A box `sizeTexels` wide (16 per block) with every face mapped to a `px`-square UV rect. */
 const box = (sizeTexels: number, px: number): StudioBox => {
@@ -27,7 +28,7 @@ describe('texel density', () => {
     const odd = box(8, 4);
     odd.faces.north.uv = [0, 0, 16, 8];
     const project = { elements: [a, b, odd] } as unknown as StudioProject;
-    const ref = referenceDensity(project);
+    const ref = referenceDensity(project.elements);
     expect(ref).toBeCloseTo(32);
     expect(texelDensityWarning(a, ref)).toBe('');
     expect(texelDensityWarning(b, ref)).toBe('');

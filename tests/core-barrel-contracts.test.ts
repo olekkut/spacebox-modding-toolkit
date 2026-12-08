@@ -111,6 +111,8 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'activeTextureSlotId',
   'addTextureSlot',
   'allocateElementUv',
+  'boxFaceDensities',
+  'referenceDensity',
   'applyBoxNetUnwrap',
   'applyBoxUv',
   'applyCrossBufferToSlots',

@@ -95,6 +95,7 @@ export {
   setElementSize,
   translateElementBy,
 } from "./studio/mesh-compiler";
+export { boxFaceDensities, referenceDensity, type FaceDensity } from "./studio/texel-density";
 export {
   DEFAULT_GRID_STEPS,
   GRID_STEP_OPTIONS,

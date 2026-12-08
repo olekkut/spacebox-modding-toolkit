@@ -34,7 +34,7 @@ import {
 import { formatTexelPoint } from './studio/texel-readout';
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
-  cancelModalTransform, confirmModalTransform, frameSelectedPart, pickAt3dEvent,
+  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, pickAt3dEvent, placePendingAt3dEvent,
   setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
@@ -295,7 +295,7 @@ export class ModelStudioPanel {
     glCanvas.addEventListener('pointerup', (e) => {
       if (ctx.vpTool !== 'paint3d' && e.button === 0 && ctx.vpDownAt && !ctx.transform.dragging) {
         const moved = Math.hypot(e.clientX - ctx.vpDownAt[0], e.clientY - ctx.vpDownAt[1]);
-        if (moved < 5 && !ctx.transform.axis) pickAt3dEvent(ctx, e);
+        if (moved < 5 && !ctx.transform.axis && !placePendingAt3dEvent(ctx, e)) pickAt3dEvent(ctx, e);
       }
       ctx.vpDownAt = null;
     });
@@ -333,6 +333,10 @@ export class ModelStudioPanel {
       if (e.code === 'Space') {
         ctx.spaceHeld = true;
         updateSpaceCursor();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Escape' && !ctx.modalTransform.active && cancelPendingPlacement(ctx)) {
         e.preventDefault();
         return;
       }
