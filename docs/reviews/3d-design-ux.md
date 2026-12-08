@@ -70,6 +70,18 @@ The 1-Face (All), 6-Face Cross and Custom UV modes on cube blocks were reworked 
 - **Export keeps names.** Exported 6-Face blocks keep each texture's own file name instead of renaming it per face.
 - **Viewport.** Opening a block frames the whole model. The 3D view keeps the model in frame when the Texture & UV editor is widened, and the viewport toolbar collapses to icons on narrow widths. On short screens the colour picker takes less height, so the texture canvas has more room.
 
+### Tools on the 6-Face cross and the Textures panel
+
+A second pass checked the tools that predate 6-Face mode:
+
+- **Stamps** (Bevel, Rivets, Hazard) on the cross stamp only the selected face's texture, like stamps on other blocks. The status names the faces that share it. With no face selected they stamp every face.
+- **Box UV and Auto-UV** turn a 1-Face or 6-Face cube into an unfolded net. The cube-map bar now switches to Custom UV instead of keeping the old label, and undo brings the old mode back.
+- **.obj + .png export** bakes every texture into the one image, so blocks with several textures export a PNG that matches the .obj.
+- **PNG import** from the toolbar names the texture it replaced and the layer, and says when the image was scaled to the texture's size.
+- **Textures panel.** Each texture shows which faces use it, or "unused". A double-click renames it, and the x button deletes an unused texture. New and imported textures get unique names.
+- **Texture ids.** Ids restarted on every page load, so a texture added after a reload could take the id of a saved one and faces mixed the two up. New ids are unique across loads, and duplicates in restored autosaves are repaired.
+- Checked and fine: symmetry mirrors inside the face under the cursor, painting after Flip U, Flip V or Rot 90 lands where you click, Compare and Gen Inactive cover every face texture.
+
 ## Recommendations
 
 1. Add a hover readout of the cursor position in texels on the floor or face under the mouse. It makes snapped placement predictable.
