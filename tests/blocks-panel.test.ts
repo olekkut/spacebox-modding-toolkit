@@ -73,6 +73,17 @@ describe('BlocksPanel Component Unit Tests', () => {
     expect(dupProject.elements).not.toBe(newProject.elements); // Deep copy of elements
     expect(dupProject.meta).not.toBe(newProject.meta);
 
+    // Duplicating the same block again gives a new id, and one Undo removes the copy
+    const sel = container.querySelector<MockElement>('#blk-select')!;
+    sel.value = String(store.workspace.projects.indexOf(newProject));
+    sel.dispatchEvent({ type: 'change' } as any);
+    container.querySelector<MockElement>('#blk-dup-btn')?.click();
+    expect(store.workspace.projects.length).toBe(initialCount + 3);
+    const ids = store.workspace.projects.map((p) => p.meta.blockId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(store.undo('studio')).toBe(true);
+    expect(store.workspace.projects.length).toBe(initialCount + 2);
+
     panel.destroy();
   });
 

@@ -1169,8 +1169,8 @@ export class BlocksPanel {
 
     // New Block
     const newBtn = this.container.querySelector('#blk-new-btn') as HTMLButtonElement | null;
+    // New and Duplicate go through addProject: one Undo removes the block again, and the id is made unique.
     newBtn?.addEventListener('click', () => {
-      this.store.pushUndo();
       const newProj = createPresetProject();
       const idx = projects.length + 1;
       newProj.meta.blockId = `new_block_${idx}`;
@@ -1180,9 +1180,8 @@ export class BlocksPanel {
         Active: { All: `new_block_${idx}` },
         Inactive: { All: `new_block_${idx}_off` },
       };
-      projects.push(newProj);
-      this.selectedIndex = projects.length - 1;
-      this.store.activeBlockIndex = this.selectedIndex;
+      this.store.addProject(newProj, true);
+      this.selectedIndex = this.store.activeBlockIndex;
       this.store.markDirty(`Blocks/${newProj.meta.blockId}`, 'block');
       this.callbacks?.onStatus(`Created block ${newProj.meta.blockId}`);
     });
@@ -1190,14 +1189,12 @@ export class BlocksPanel {
     // Duplicate Block
     const dupBtn = this.container.querySelector('#blk-dup-btn') as HTMLButtonElement | null;
     dupBtn?.addEventListener('click', () => {
-      this.store.pushUndo();
       const copy = cloneStudioProject(project);
       copy.meta = JSON.parse(JSON.stringify(project.meta)) as StudioProject['meta'];
       copy.meta.blockId = `${project.meta.blockId}_copy`;
       copy.meta.name = `${project.meta.name || 'Block'} Copy`;
-      projects.push(copy);
-      this.selectedIndex = projects.length - 1;
-      this.store.activeBlockIndex = this.selectedIndex;
+      this.store.addProject(copy, true);
+      this.selectedIndex = this.store.activeBlockIndex;
       this.store.markDirty(`Blocks/${copy.meta.blockId}`, 'block');
       this.callbacks?.onStatus(`Duplicated block as ${copy.meta.blockId}`);
     });
