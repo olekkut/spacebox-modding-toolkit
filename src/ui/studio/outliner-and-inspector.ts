@@ -36,6 +36,7 @@ import {
   selectedElement,
   type StudioContext,
 } from './studio-state-and-shell';
+import { loadSizeAnchor, saveSizeAnchor, setElementSizeAnchored, type SizeAnchor } from './size-anchor';
 import { selectTextureSlot } from './uv-editor-2d';
 import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizmo } from './viewport-3d';
 
@@ -242,6 +243,9 @@ export function bindOutliner(ctx: StudioContext): void {
   });
 }
 
+/** Remembered across parts and sessions; centre keeps the old behaviour. */
+let sizeAnchor: SizeAnchor = loadSizeAnchor();
+
 export function renderElementProps(ctx: StudioContext): void {
   const host = q(ctx, '#st-el-props');
   const el = selectedElement(ctx);
@@ -305,6 +309,9 @@ export function renderElementProps(ctx: StudioContext): void {
     <div class="st-tgroup">
       <div class="st-thead"><b>Size</b>
         <span class="st-tacts">
+          <select id="st-size-anchor" title="Typed sizes grow from the centre, or keep the min or max edge fixed" aria-label="Size edits keep">
+            ${(['center', 'min', 'max'] as const).map((a) => `<option value="${a}"${a === sizeAnchor ? ' selected' : ''}>${a === 'min' ? 'Min' : a === 'max' ? 'Max' : 'Centre'}</option>`).join('')}
+          </select>
           <button type="button" data-qact="snap-px" title="Move every edge of the part onto the ${gridName} grid">To Grid</button>
         </span>
       </div>
@@ -345,6 +352,11 @@ export function renderElementProps(ctx: StudioContext): void {
     }
   };
 
+  host.querySelector<HTMLSelectElement>('#st-size-anchor')?.addEventListener('change', (e) => {
+    sizeAnchor = (e.target as HTMLSelectElement).value as SizeAnchor;
+    saveSizeAnchor(sizeAnchor);
+  });
+
   host.querySelector('#st-el-name')?.addEventListener('input', (e) => {
     ensureUndo();
     el.name = (e.target as HTMLInputElement).value;
@@ -365,9 +377,10 @@ export function renderElementProps(ctx: StudioContext): void {
         cur[a] = fromUi(raw);
         setElementPosition(el, cur);
       } else if (grp === 'size') {
-        const cur = getElementBounds(el).size;
-        cur[a] = Math.max(1 / 64, Math.abs(fromUi(raw)));
-        setElementSize(el, cur);
+        setElementSizeAnchored(el, a as 0 | 1 | 2, Math.max(1 / 64, Math.abs(fromUi(raw))), sizeAnchor);
+        // An edge-anchored edit moves the centre; keep the Position field in step while typing.
+        const posIn = host.querySelector<HTMLInputElement>(`input[data-grp="pos"][data-a="${a}"]`);
+        if (posIn) posIn.value = String(toUi(getElementBounds(el).center[a]!));
       } else if (grp === 'pivot') {
         const piv: V3 = [...el.pivot] as V3;
         piv[a] = fromUi(raw);

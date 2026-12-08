@@ -253,7 +253,8 @@ export function frameSelectedPart(ctx: StudioContext): void {
   }
   const center = getElementWorldCenter(sel);
   const b = getElementBounds(sel);
-  const radius = Math.max(0.25, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
+  // Small parts get a floor on the framing radius so thin pieces keep some context around them.
+  const radius = Math.max(0.45, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
   const dir = ctx.camera.position.clone().sub(ctx.orbit.target);
   if (dir.lengthSq() < 1e-4) dir.set(0.6, 0.5, 0.7);
   dir.normalize();

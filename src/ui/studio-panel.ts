@@ -27,10 +27,11 @@ import {
 } from './studio/studio-state-and-shell';
 import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
-  allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastMain,
+  allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
   rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
   syncGpuTextures, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from './studio/viewport-3d';
+import { formatTexelPoint } from './studio/texel-readout';
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
   cancelModalTransform, confirmModalTransform, frameSelectedPart, pickAt3dEvent,
@@ -249,14 +250,22 @@ export class ModelStudioPanel {
       else update3dHoverCursor(ctx, null);
       const ro = q(ctx, '#st-vp-readout');
       if (!hit || hit.faceIndex == null) {
-        ro.style.display = 'none';
+        // Over empty space: show where the cursor meets the floor grid, in texels.
+        const floor = raycastFloor(ctx, ev);
+        if (floor && Math.abs(floor.x) <= 8 && Math.abs(floor.z) <= 8) {
+          ro.textContent = `Floor at ${formatTexelPoint(floor.x, null, floor.z)} px`;
+          ro.style.display = '';
+        } else {
+          ro.style.display = 'none';
+        }
         return;
       }
       const elId = ctx.triElementIds[hit.faceIndex];
       const el = ctx.store.project.elements.find((x) => x.id === elId);
       if (el) {
         const b = getElementBounds(el);
-        ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px`;
+        const p = hit.point;
+        ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px · at ${formatTexelPoint(p.x, p.y, p.z)}`;
         ro.style.display = '';
       } else {
         ro.style.display = 'none';

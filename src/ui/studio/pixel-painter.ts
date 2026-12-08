@@ -27,6 +27,9 @@ import { selectTextureSlot, uvHoverCursor, uvPointerDown, uvPointerMove, uvPoint
 import { allocateGpuTextures, raycastMain, resizeViewport, syncGpuTextures } from './viewport-3d';
 import { setEditMode } from './viewport-gizmos';
 
+/** Edit mode that was on before the 3D layout switched to Paint, restored when leaving it. */
+const EDIT_MODE_BEFORE_3D = new WeakMap<StudioContext, 'edit' | 'paint'>();
+
 export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
   ctx.viewLayout = mode;
   const main = ctx.root.querySelector<HTMLElement>('.st-main');
@@ -37,7 +40,16 @@ export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
   ctx.root.querySelectorAll('#st-view-layout button[data-view]').forEach((b) =>
     b.classList.toggle('on', (b as HTMLButtonElement).dataset.view === mode),
   );
-  if (mode === '3d' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
+  if (mode === '3d') {
+    if (ctx.editMode !== 'paint') {
+      EDIT_MODE_BEFORE_3D.set(ctx, ctx.editMode);
+      setEditMode(ctx, 'paint');
+    }
+  } else {
+    const before = EDIT_MODE_BEFORE_3D.get(ctx);
+    EDIT_MODE_BEFORE_3D.delete(ctx);
+    if (before && before !== ctx.editMode) setEditMode(ctx, before);
+  }
   resizeViewport(ctx);
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);

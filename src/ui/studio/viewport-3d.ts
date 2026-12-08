@@ -498,6 +498,21 @@ export function raycastMain(ctx: StudioContext, e: PointerEvent): THREE.Intersec
   return ctx.raycaster.intersectObject(ctx.mainMesh, false)[0] ?? null;
 }
 
+/** The floor is the bottom face of the block cell (y = -0.5), where the grid is drawn. */
+const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0.5);
+const SCRATCH_FLOOR = new THREE.Vector3();
+
+/** Where the pointer ray meets the floor plane, or null when it points away from it. */
+export function raycastFloor(ctx: StudioContext, e: PointerEvent): THREE.Vector3 | null {
+  const rect = ctx.renderer.domElement.getBoundingClientRect();
+  SCRATCH_NDC.set(
+    ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+    -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+  );
+  ctx.raycaster.setFromCamera(SCRATCH_NDC, ctx.camera);
+  return ctx.raycaster.ray.intersectPlane(FLOOR_PLANE, SCRATCH_FLOOR);
+}
+
 export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection | null): void {
   const mesh = ctx.cursor3dMesh;
   if (!mesh || !hit || !hit.uv || hit.faceIndex == null || !ctx.mainMesh) {
