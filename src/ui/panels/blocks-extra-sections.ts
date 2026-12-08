@@ -1,4 +1,5 @@
 // Structured DCC inspector sections & bindings for Spacebox BlockJSON (0.1.5.1 + all 22 Spacebox 0.1.6 sections/fields).
+import { escapeHtml } from '../../core/syntax-highlight';
 import { BLOCK_COMPONENT_IDS, type BlockRGBColor } from '../../core/blocks';
 import type { StudioBlockMeta } from '../../core/model-studio';
 import { getVersionProfile, isFieldAvailableInVersion, type SpaceboxVersionId } from '../../schema/versions';
@@ -174,7 +175,7 @@ export function renderBlockCoreExtrasHtml(meta: StudioBlockMeta): string {
     row('IsTransparent', `<input type="checkbox" id="blk-transparent" ${meta.isTransparent ? 'checked' : ''} />`, 'IsTransparent'),
     row('FrontDirection', `<div class="dcc-vec3">${axis('blk-fd-x', 'ax', 'X', fd.x)}${axis('blk-fd-y', 'ay', 'Y', fd.y)}${axis('blk-fd-z', 'az', 'Z', fd.z)}</div>`, 'FrontDirection'),
     row('TextureFit', `<input type="checkbox" id="blk-texfit" ${meta.textureFit ? 'checked' : ''} />`, 'TextureFit'),
-    meta.cellPixels !== undefined ? row('CellPixels', `<input type="number" id="blk-cellpx" min="1" max="128" value="${meta.cellPixels}" />`, 'CellPixels') : '',
+    meta.cellPixels !== undefined ? row('CellPixels', `<input type="number" id="blk-cellpx" min="1" max="128" value="${escapeHtml(meta.cellPixels)}" />`, 'CellPixels') : '',
   ].join('');
 }
 
@@ -534,7 +535,7 @@ export function renderBlock016OptionsHtml(
           <div class="dcc-prop-val" style="flex-wrap:wrap;gap:4px;">
             ${OPTIONAL_016_SECTIONS.map((s) => {
               const active = Boolean(getSec(meta, s.key));
-              return `<button type="button" class="blk-opt-sec-btn dcc-icon-btn" data-sec="${s.key}" style="font-size:10px;padding:1px 5px;${active ? 'border-color:var(--accent);color:var(--accent);' : ''}">${active ? `- ${s.label}` : `+ ${s.label}`}</button>`;
+              return `<button type="button" class="blk-opt-sec-btn dcc-icon-btn" data-sec="${escapeHtml(s.key)}" style="font-size:10px;padding:1px 5px;${active ? 'border-color:var(--accent);color:var(--accent);' : ''}">${active ? `- ${s.label}` : `+ ${s.label}`}</button>`;
             }).join('')}
           </div>
         </div>

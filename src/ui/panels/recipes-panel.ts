@@ -2,6 +2,7 @@
 // Milestone 3 — Feature 10.
 
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
@@ -402,7 +403,7 @@ export class RecipesPanel {
       <!-- Column 1: Blueprints Catalog List -->
       <div class="dcc-pane" style="width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div class="dcc-pane-hdr">
-          <span>Blueprints (${filtered.length})</span>
+          <span>Blueprints (${escapeHtml(filtered.length)})</span>
           <button type="button" id="rcp-new-bp-btn" style="padding:2px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ New</button>
         </div>
         <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
@@ -452,7 +453,7 @@ export class RecipesPanel {
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Quantity (1-255)</label>
-                    <div class="dcc-prop-val"><input type="number" id="rcp-prod-qty" min="1" max="255" value="${selectedBp.Product?.Quantity ?? 1}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="rcp-prod-qty" min="1" max="255" value="${escapeHtml(selectedBp.Product?.Quantity ?? 1)}" /></div>
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Category</label>
@@ -466,7 +467,7 @@ export class RecipesPanel {
                 <div class="dcc-sec-hdr">
                   <span class="chev">▾</span>
                   <span>Recipe Ingredients</span>
-                  <div style="margin-left:auto;display:flex;gap:4px;" onclick="event.stopPropagation();">
+                  <div style="margin-left:auto;display:flex;gap:4px;" data-stop-click>
                     <button type="button" id="rcp-quick-power" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);color:var(--text);border-radius:2px;cursor:pointer;font-size:10px;">+ $power</button>
                     <button type="button" id="rcp-quick-health" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);color:var(--text);border-radius:2px;cursor:pointer;font-size:10px;">+ $health</button>
                     <button type="button" id="rcp-add-ing-btn" style="padding:1px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-weight:600;font-size:10px;">+ Add Ingredient</button>
@@ -498,7 +499,7 @@ export class RecipesPanel {
                                         </div>
                                       </td>
                                       <td style="padding:4px 8px;">
-                                        <input type="number" class="rcp-ing-qty" data-idx="${idx}" min="1" max="255" value="${ing.Quantity}" style="width:100%;padding:3px 6px;background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;font-family:var(--mono);" />
+                                        <input type="number" class="rcp-ing-qty" data-idx="${idx}" min="1" max="255" value="${escapeHtml(ing.Quantity)}" style="width:100%;padding:3px 6px;background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:2px;font-size:11px;font-family:var(--mono);" />
                                       </td>
                                       <td style="padding:4px 8px;text-align:center;">
                                         <button type="button" class="rcp-ing-del-btn btn-danger" data-idx="${idx}" title="Remove" style="padding:2px 6px;font-size:10px;">✕</button>
@@ -540,7 +541,7 @@ export class RecipesPanel {
   /** Visual equation bar: [icon] xN [icon] xM -> [icon] xK, with an optional trailing time. */
   private eqHtml(inputs: Array<{ Item?: string; Quantity?: number }>, output: { Item?: string; Quantity?: number } | undefined, seconds?: number): string {
     const part = (e: { Item?: string; Quantity?: number }) =>
-      `<span style="display:inline-flex;align-items:center;gap:4px;">${this.iconHtml(e.Item ?? '', 28)}<span class="mono" style="color:var(--dim);">x${e.Quantity ?? 1}</span></span>`;
+      `<span style="display:inline-flex;align-items:center;gap:4px;">${this.iconHtml(e.Item ?? '', 28)}<span class="mono" style="color:var(--dim);">x${escapeHtml(e.Quantity ?? 1)}</span></span>`;
     return `<div class="rcp-eq" style="display:flex;align-items:center;gap:10px;padding:6px 8px;flex-wrap:wrap;">${inputs.map(part).join('')}<span style="color:var(--dim);">-&gt;</span>${output ? part(output) : ''}${seconds !== undefined ? `<span class="mono" style="color:var(--dim);">${seconds}s</span>` : ''}</div>`;
   }
 
@@ -646,7 +647,7 @@ export class RecipesPanel {
         </div>
         <div style="padding:2px 6px 4px;display:flex;align-items:center;gap:8px;">
           <button type="button" id="rcp-new-proc-btn" style="padding:1px 8px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:11px;">+ New</button>
-          <span style="color:var(--dim);font-size:11px;">${flat.length} entries</span>
+          <span style="color:var(--dim);font-size:11px;">${escapeHtml(flat.length)} entries</span>
           <button type="button" id="rcp-new-machine-btn" title="New machine type" style="margin-left:auto;padding:1px 6px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:10px;">+ Type</button>
         </div>
         <div class="rcp-proc-list" style="flex:1;overflow-y:auto;">
@@ -674,7 +675,7 @@ export class RecipesPanel {
                 <div class="dcc-sec-body">
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Duration (Sec)</label>
-                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-duration" min="0.1" step="0.5" value="${selectedRecipe.DurationSec}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-duration" min="0.1" step="0.5" value="${escapeHtml(selectedRecipe.DurationSec)}" /></div>
                   </div>
                 </div>
               </div>
@@ -691,7 +692,7 @@ export class RecipesPanel {
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Quantity (1-255)</label>
-                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-ing-qty" min="1" max="255" value="${selectedRecipe.Ingredient?.Quantity ?? 1}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-ing-qty" min="1" max="255" value="${escapeHtml(selectedRecipe.Ingredient?.Quantity ?? 1)}" /></div>
                   </div>
                 </div>
               </div>
@@ -708,7 +709,7 @@ export class RecipesPanel {
                   </div>
                   <div class="dcc-prop-row">
                     <label class="dcc-prop-label">Quantity (1-255)</label>
-                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-prod-qty" min="1" max="255" value="${selectedRecipe.Product?.Quantity ?? 1}" /></div>
+                    <div class="dcc-prop-val"><input type="number" id="rcp-proc-prod-qty" min="1" max="255" value="${escapeHtml(selectedRecipe.Product?.Quantity ?? 1)}" /></div>
                   </div>
                 </div>
               </div>
@@ -746,7 +747,7 @@ export class RecipesPanel {
       <!-- Column 1: Categories List -->
       <div class="dcc-pane" style="width:260px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;">
         <div class="dcc-pane-hdr">
-          <span>${cats.length} entries</span>
+          <span>${escapeHtml(cats.length)} entries</span>
           <button type="button" id="rcp-new-cat-btn" style="padding:1px 6px;background:var(--panel3);color:var(--text);border:1px solid var(--line2);border-radius:2px;cursor:pointer;font-size:10px;">+ Add Category</button>
         </div>
         <div class="rcp-cat-list" style="flex:1;overflow-y:auto;padding:4px;">
@@ -788,7 +789,7 @@ export class RecipesPanel {
           .join('')}
         ${
           selectedCat
-            ? `<div style="padding:6px 8px 2px;color:var(--dim);font-size:11px;">${craftable.length} craftable items in this category (last loaded state):</div>
+            ? `<div style="padding:6px 8px 2px;color:var(--dim);font-size:11px;">${escapeHtml(craftable.length)} craftable items in this category (last loaded state):</div>
                <div style="display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 6px;">${craftable.map((id) => `<span title="${escapeHtml(id)}">${this.iconHtml(id, 24)}</span>`).join('')}</div>`
             : ''
         }
@@ -839,6 +840,7 @@ export class RecipesPanel {
   // ==========================================================================
 
   private bindEvents(): void {
+    bindStopClick(this.container);
     // Subtab Buttons
     this.container.querySelector('#rcp-tab-crafting')?.addEventListener('click', () => this.setSubtab('crafting'));
     this.container.querySelector('#rcp-tab-processing')?.addEventListener('click', () => this.setSubtab('processing'));

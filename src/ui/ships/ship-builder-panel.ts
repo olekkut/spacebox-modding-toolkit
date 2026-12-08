@@ -359,7 +359,7 @@ export function createShipBuilderController(opts: {
       h += `<div class="row2"><span>Direction</span><div class="seg">${DIR_NAMES.map((n, i) => `<button data-dir="${i}" class="${S.placeDir === i ? 'on' : ''}">${n}</button>`).join('')}</div></div>`;
       h += `<div class="row2"><span>Roll</span><div class="seg">${ROLLS.map((d, i) => `<button data-roll="${i}" class="${S.placeRot === i ? 'on' : ''}">${d}&deg;</button>`).join('')}</div></div>`;
     }
-    if (S.edits.length) h += `<button id="btn-clear-edits">Clear manual edits (${S.edits.length})</button>`;
+    if (S.edits.length) h += `<button id="btn-clear-edits">Clear manual edits (${escapeHtml(S.edits.length)})</button>`;
     el.innerHTML = h;
   }
 

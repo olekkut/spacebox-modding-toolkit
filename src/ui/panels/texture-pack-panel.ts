@@ -409,14 +409,14 @@ export class TexturePackPanel {
             ${iconSvg('fileImage', 13)}
             <strong style="font-size:11.5px;">Texture Pack Studio</strong>
             <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
-              ${overriddenCount} / ${diffEntries.length} Overridden
+              ${overriddenCount} / ${escapeHtml(diffEntries.length)} Overridden
             </span>
           </div>
 
           <div style="display:flex;align-items:center;gap:4px;">
             <div class="seg" role="tablist" aria-label="Texture Pack Sub-views">
               <button type="button" class="tp-subtab-btn ${this.activeSubtab === 'textures' ? 'on' : ''}" data-subtab="textures" id="tp-subtab-textures">
-                1. Textures (${diffEntries.length})
+                1. Textures (${escapeHtml(diffEntries.length)})
               </button>
               <button type="button" class="tp-subtab-btn ${this.activeSubtab === 'pack' ? 'on' : ''}" data-subtab="pack" id="tp-subtab-pack">
                 2. Pack Metadata
@@ -487,7 +487,7 @@ export class TexturePackPanel {
         <div id="tp-install-ref-section" style="border-top:1px solid var(--line);background:var(--panel);">
           <div class="dcc-pane-hdr" style="background:var(--panel2);">
             <span style="display:inline-flex;align-items:center;gap:5px;">${iconSvg('lock', 11)} Reference Install Textures (Read-Only)</span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${filteredRefs.length} install reference textures (UI / Effects / Items — never exported unless overridden)</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(filteredRefs.length)} install reference textures (UI / Effects / Items — never exported unless overridden)</span>
           </div>
           ${
             installRefs.length === 0
@@ -511,7 +511,7 @@ export class TexturePackPanel {
                             ${
                               thumb
                                 ? `<img src="${thumb}" alt="" style="width:24px;height:24px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;flex-shrink:0;" />`
-                                : `<div style="width:24px;height:24px;border:1px solid var(--line2);background:#141416;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim);flex-shrink:0;">${pix.width}</div>`
+                                : `<div style="width:24px;height:24px;border:1px solid var(--line2);background:#141416;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim);flex-shrink:0;">${escapeHtml(pix.width)}</div>`
                             }
                             <div style="min-width:0;">
                               <div style="font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(ref.id)}</div>
@@ -519,7 +519,7 @@ export class TexturePackPanel {
                             </div>
                           </div>
                           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                            <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">${ref.group}</span>
+                            <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">${escapeHtml(ref.group)}</span>
                             <span class="tp-badge-install-ref mono" style="font-size:9.5px;padding:1px 5px;border-radius:2px;background:var(--panel2);border:1px solid var(--line2);color:${ref.isOverridden ? 'var(--ok)' : 'var(--accent)'};">
                               ${ref.isOverridden ? 'OVERRIDE CREATED' : 'INSTALL REFERENCE'}
                             </span>
@@ -552,7 +552,7 @@ export class TexturePackPanel {
               )
               .join('')}
             <button type="button" id="tp-filter-install-ref" class="tp-cat-filter-btn dcc-icon-btn ${this.categoryFilter === 'InstallRef' ? 'on' : ''}" data-cat="InstallRef">
-              Reference Install Textures (Read-Only) (${installRefs.length})
+              Reference Install Textures (Read-Only) (${escapeHtml(installRefs.length)})
             </button>
           </div>
         </div>
@@ -597,14 +597,14 @@ export class TexturePackPanel {
                         const baseThumb = basePix ? renderRgbaThumbDataUrl(basePix) : '';
                         const packThumb = packPix ? renderRgbaThumbDataUrl(packPix) : '';
                         return `
-                  <tr class="tp-diff-row" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}" style="border-bottom:1px solid #19191d;">
+                  <tr class="tp-diff-row" data-id="${escapeHtml(entry.id)}" data-cat="${escapeHtml(entry.category)}" style="border-bottom:1px solid #19191d;">
                     <td style="padding:4px 8px;">
                       <div style="font-weight:500;color:var(--text);">${escapeHtml(entry.id)}</div>
                       <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(entry.relativePath)}</div>
                     </td>
                     <td style="padding:4px 8px;">
                       <span class="mono" style="font-size:10px;padding:1px 5px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);">
-                        ${entry.category}
+                        ${escapeHtml(entry.category)}
                       </span>
                     </td>
                     <td style="padding:4px 8px;">
@@ -612,7 +612,7 @@ export class TexturePackPanel {
                         ${
                           baseThumb
                             ? `<img src="${baseThumb}" alt="" style="width:24px;height:24px;image-rendering:pixelated;border:1px solid var(--line2);background:#141416;" />`
-                            : `<div style="width:24px;height:24px;border:1px solid var(--line2);background:#141416;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim);">${entry.baseWidth || 32}</div>`
+                            : `<div style="width:24px;height:24px;border:1px solid var(--line2);background:#141416;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--dim);">${escapeHtml(entry.baseWidth || 32)}</div>`
                         }
                         <span class="mono" style="font-size:10.5px;color:var(--dim);">
                           ${entry.baseBytes ? `${entry.baseWidth || 32}×${entry.baseHeight || 32}px` : 'Missing'}
@@ -640,13 +640,13 @@ export class TexturePackPanel {
                     </td>
                     <td style="padding:4px 8px;text-align:right;">
                       <div style="display:inline-flex;gap:4px;">
-                        <button type="button" class="tp-btn-paint dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}">
+                        <button type="button" class="tp-btn-paint dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${escapeHtml(entry.category)}">
                           ${iconSvg('brush', 11)} Paint
                         </button>
-                        <button type="button" class="tp-btn-copy dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}">
+                        <button type="button" class="tp-btn-copy dcc-icon-btn" data-id="${escapeHtml(entry.id)}" data-cat="${escapeHtml(entry.category)}">
                           Copy to Pack
                         </button>
-                        <button type="button" class="tp-btn-remove dcc-icon-btn btn-danger" data-id="${escapeHtml(entry.id)}" data-cat="${entry.category}" ${!entry.isOverridden ? 'disabled' : ''}>
+                        <button type="button" class="tp-btn-remove dcc-icon-btn btn-danger" data-id="${escapeHtml(entry.id)}" data-cat="${escapeHtml(entry.category)}" ${!entry.isOverridden ? 'disabled' : ''}>
                           Remove from Pack
                         </button>
                       </div>
@@ -731,8 +731,8 @@ export class TexturePackPanel {
         <!-- LEFT PANE: Tile Outliner -->
         <aside class="dcc-pane" style="border-right:1px solid var(--line);">
           <div class="dcc-pane-hdr">
-            <span>Composite Tiles <small style="color:var(--dim);font-weight:400;">(${filteredTiles.length})</small></span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${currentAtlas.width}×${currentAtlas.height}</span>
+            <span>Composite Tiles <small style="color:var(--dim);font-weight:400;">(${escapeHtml(filteredTiles.length)})</small></span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(currentAtlas.width)}×${escapeHtml(currentAtlas.height)}</span>
           </div>
           <div class="dcc-subbar">
             <input type="text" id="tp-atlas-search" class="dcc-input" placeholder="Search atlas tiles..." value="${escapeHtml(this.atlasSearchQuery)}" />
@@ -758,7 +758,7 @@ export class TexturePackPanel {
                         : `<span style="width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;flex-shrink:0;">${iconSvg('fileImage', 11)}</span>`
                     }
                     <span class="mono" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${isOvr ? 'var(--ok)' : 'var(--text)'};">${escapeHtml(tile.name)}</span>
-                    <span class="mono" style="font-size:10px;color:var(--dim);">${tile.width}×${tile.height}</span>
+                    <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(tile.width)}×${escapeHtml(tile.height)}</span>
                   </div>
                 `;
               })
@@ -783,15 +783,15 @@ export class TexturePackPanel {
 
             <div style="display:flex;align-items:center;gap:6px;">
               <label style="font-size:11px;color:var(--dim);">Zoom</label>
-              <input type="range" id="tp-zoom-slider" min="25" max="400" step="25" value="${this.zoomPercent}" style="width:90px;accent-color:var(--accent);cursor:pointer;" />
-              <span id="tp-zoom-display" class="mono" style="font-size:11px;color:var(--text);min-width:38px;">${this.zoomPercent}%</span>
+              <input type="range" id="tp-zoom-slider" min="25" max="400" step="25" value="${escapeHtml(this.zoomPercent)}" style="width:90px;accent-color:var(--accent);cursor:pointer;" />
+              <span id="tp-zoom-display" class="mono" style="font-size:11px;color:var(--text);min-width:38px;">${escapeHtml(this.zoomPercent)}%</span>
               <button type="button" id="tp-fit-btn" class="dcc-icon-btn">Fit</button>
               <button type="button" id="tp-recompile-btn" class="dcc-icon-btn">${iconSvg('refresh', 12)} Recompile</button>
             </div>
           </div>
 
           <div id="tp-canvas-viewport" style="flex:1;overflow:auto;padding:12px;display:flex;align-items:flex-start;justify-content:flex-start;background:var(--bg);">
-            <canvas id="tp-atlas-canvas" width="${currentAtlas.width}" height="${currentAtlas.height}" style="border:1px solid var(--line2);image-rendering:pixelated;width:${Math.round((currentAtlas.width * this.zoomPercent) / 100)}px;height:${Math.round((currentAtlas.height * this.zoomPercent) / 100)}px;cursor:crosshair;"></canvas>
+            <canvas id="tp-atlas-canvas" width="${escapeHtml(currentAtlas.width)}" height="${escapeHtml(currentAtlas.height)}" style="border:1px solid var(--line2);image-rendering:pixelated;width:${Math.round((currentAtlas.width * this.zoomPercent) / 100)}px;height:${Math.round((currentAtlas.height * this.zoomPercent) / 100)}px;cursor:crosshair;"></canvas>
           </div>
 
           <div class="dcc-subbar" style="border-top:1px solid var(--line);border-bottom:0;justify-content:space-between;font-size:11px;color:var(--dim);">
@@ -802,7 +802,7 @@ export class TexturePackPanel {
                   : 'Hover over any tile on the composite atlas to inspect'
               }
             </span>
-            <span class="mono">${this.atlasTarget} (${currentAtlas.width}×${currentAtlas.height}px)</span>
+            <span class="mono">${escapeHtml(this.atlasTarget)} (${escapeHtml(currentAtlas.width)}×${escapeHtml(currentAtlas.height)}px)</span>
           </div>
         </section>
       </div>

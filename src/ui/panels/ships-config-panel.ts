@@ -223,7 +223,7 @@ export class ShipsConfigPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Cruise Velocity</span>
               <div class="dcc-prop-val" style="justify-content:flex-end;">
-                <strong class="mono" id="ships-tel-speed">${cfg.MaxSpeed} m/s</strong>
+                <strong class="mono" id="ships-tel-speed">${escapeHtml(cfg.MaxSpeed)} m/s</strong>
               </div>
             </div>
             <div class="dcc-prop-row">
@@ -247,7 +247,7 @@ export class ShipsConfigPanel {
             <div class="dcc-prop-row">
               <span class="dcc-prop-label">Boarding Envelope</span>
               <div class="dcc-prop-val" style="justify-content:flex-end;">
-                <strong class="mono">${cfg.BoardDistance}m .. ${cfg.LeaveDistance}m</strong>
+                <strong class="mono">${escapeHtml(cfg.BoardDistance)}m .. ${escapeHtml(cfg.LeaveDistance)}m</strong>
               </div>
             </div>
           </div>
@@ -299,17 +299,17 @@ export class ShipsConfigPanel {
                 ${fields
                   .map(
                     (f) => `
-                  <div class="dcc-prop-row" data-help-field="${f.key}">
+                  <div class="dcc-prop-row" data-help-field="${escapeHtml(f.key)}">
                     <span class="dcc-prop-label">${escapeHtml(f.label)}${f.unit ? ` <small style="color:var(--dim);">(${escapeHtml(f.unit)})</small>` : ''}</span>
                     <div class="dcc-prop-val">
                       <input
                         type="number"
-                        id="ships-field-${f.key}"
-                        data-ship-field="${f.key}"
-                        min="${f.min}"
-                        max="${f.max}"
-                        step="${f.step}"
-                        value="${cfg[f.key]}"
+                        id="ships-field-${escapeHtml(f.key)}"
+                        data-ship-field="${escapeHtml(f.key)}"
+                        min="${escapeHtml(f.min)}"
+                        max="${escapeHtml(f.max)}"
+                        step="${escapeHtml(f.step)}"
+                        value="${escapeHtml(cfg[f.key])}"
                       />
                     </div>
                   </div>`,
