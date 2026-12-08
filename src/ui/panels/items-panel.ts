@@ -1,3 +1,4 @@
+import { describeItemUses, findItemUses } from '../../core/item-uses';
 import type {
   ItemJSON,
   ItemType,
@@ -1236,6 +1237,16 @@ export class ItemsPanel {
         before: beforeSnap,
         after: null,
       });
+      // Deleting is undoable, so it is not blocked; but say what still names the item, since nothing else does.
+      const e = this.store.entities;
+      const uses = findItemUses({
+        blueprints: e.blueprints, machineRecipes: e.machineRecipes, disassemblyItems: e.disassemblyItems,
+        lootTables: e.lootTables, mobs: e.mobs, tutorials: e.tutorials, projectiles: e.projectiles,
+        blocks: this.store.workspace.projects.map((p) => p.meta),
+      }, id);
+      this.cb.onStatus(uses.length
+        ? `Deleted item ${id}. Still named by ${describeItemUses(uses)}: fix those or press Ctrl+Z to undo`
+        : `Deleted item ${id}`);
     });
 
     // Raw JSON Modal
