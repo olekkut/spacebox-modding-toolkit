@@ -125,6 +125,9 @@ describe('6-Face Cross layout', () => {
     const p = vendingLike();
     p.meta.blockId = 'vend_test';
     p.meta.modelObj = undefined;
+    // As an opened vending machine is held: the box is baked to the block's 1x2x1 Size.
+    p.meta.size = { x: 1, y: 2, z: 1 };
+    p.meta.sizeBaked = true;
     const files = buildCustomBlockModFiles(p);
     const keys = Object.keys(files);
     for (const n of ['front', 'side', 'top']) expect(keys.some((k) => k.endsWith(`/${n}.png`))).toBe(true);

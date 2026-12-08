@@ -280,15 +280,27 @@ const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
   return true;
 };
 
-/** Returns true when this project represents a native 1x1x1 Spacebox cubic block (1-Face All or 6-Face Unfolded Cube). */
+/**
+ * True when the block can be written the way the game draws a plain block: a single unrotated box with no hidden face
+ * that fills the block's cells exactly (1x1x1, or its Size for a block such as a 1x2x1 vending machine), showing one
+ * texture on every face (1-Face) or a texture per face (6-Face). The mode is the one the cube-map bar shows, whether it
+ * was picked or detected. Anything else (a slab, a panel, a rotated or multi-part model) needs an .obj model.
+ */
 export function shouldExportAsNativeCube(project: StudioProject): boolean {
   const m = project.meta;
   if (m.isPatch || m.modelObj) return false;
-  if (m.cubeMapping !== 'single' && m.cubeMapping !== 'six_face') return false;
   if (project.elements.length !== 1) return false;
   const el = project.elements[0]!;
   if (el.kind !== 'box') return false;
-  return el.rotation[0] === 0 && el.rotation[1] === 0 && el.rotation[2] === 0;
+  if (el.rotation[0] !== 0 || el.rotation[1] !== 0 || el.rotation[2] !== 0) return false;
+  if (FACE_ORDER.some((f) => el.faces[f].hidden)) return false;
+  const c = m.sizeBaked ? blockCellSize(m) : { x: 1, y: 1, z: 1 };
+  const want = [c.x, c.y, c.z];
+  const fills = [0, 1, 2].every((a) =>
+    Math.abs(el.to[a]! - el.from[a]! - want[a]!) < 1e-6 && Math.abs(el.to[a]! + el.from[a]!) < 1e-6);
+  if (!fills) return false;
+  const mode = detectCubeMapping(project);
+  return mode === 'single' || mode === 'six_face';
 }
 
 /**
@@ -384,8 +396,12 @@ export function emitNativeCubeBlockFiles(
     };
   }
 
-  const project = flattenTextureSlots(projectIn);
-  const { texture } = project;
+  // 1-Face: every face shows the whole of one texture. Write that texture as it is: baking slots would also bake the
+  // per-cell repeats of a multi-cell block, which the game then repeats a second time.
+  const box = projectIn.elements[0] as StudioBox;
+  const texture: StudioTexture = projectIn.textures?.length
+    ? findTextureSlot(projectIn, box.faces.south.textureId)
+    : flattenTextureSlots(projectIn).texture;
   const texName = projectIn.meta.texName || `${id}Tex`;
   const hasOff = layerHasPixels(texture, 'off');
   const hasEm = layerHasPixels(texture, 'em');
