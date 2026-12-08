@@ -444,9 +444,14 @@ export function createWorkspaceShell(opts: {
     $('ws-ships').classList.toggle('on', tab === 'ships');
     updateWorkspaceHeader();
 
-    if (swOpts?.updateHash !== false && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+    if (swOpts?.updateHash !== false && typeof window !== 'undefined' && window.location && window.history) {
+      // A new history entry per workspace switch, so Back / Forward move between workspaces (see main.ts).
       const nextHash = `#${tab}`;
-      if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash);
+      const h = window.history;
+      if (window.location.hash !== nextHash) {
+        if (typeof h.pushState === 'function') h.pushState(null, '', nextHash);
+        else h.replaceState?.(null, '', nextHash);
+      }
     }
 
     if (modHubPanel && tab !== 'mod') modHubPanel.setActive(false);

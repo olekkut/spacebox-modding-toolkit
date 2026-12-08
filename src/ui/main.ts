@@ -439,6 +439,14 @@ shell.updateWorkspaceHeader();
   const initialTab: WorkspaceTabId =
     rawHash === 'studio' ? 'studio' : rawHash === 'ships' || params.has('dev') || params.has('demo') ? 'ships' : 'mod';
   void shell.switchWorkspace(initialTab, { updateHash: false });
+  // Follow the URL hash after start-up too: Back / Forward and edited or pasted #mod, #studio, #ships links.
+  const followHash = (): void => {
+    const h = location.hash.replace(/^#/, '').toLowerCase();
+    const ws: WorkspaceTabId = h === 'mod' || h === 'studio' || h === 'ships' ? h : initialTab;
+    if (ws !== shell.getActiveWs()) void shell.switchWorkspace(ws, { updateHash: false });
+  };
+  window.addEventListener('hashchange', followHash);
+  window.addEventListener('popstate', followHash);
 }
 
 boot?.set(100, 'Ready');
