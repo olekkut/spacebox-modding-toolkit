@@ -50,6 +50,7 @@ import {
   syncTransformGizmo,
   toggleDoorTest,
 } from './viewport-3d';
+import { maybeShowSnapHint } from './snap-hint';
 
 export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   if (!ctx.orbit) return;
@@ -374,6 +375,7 @@ export function startModalTransform(ctx: StudioContext, mode: 'grab' | 'rotate' 
   ctx.transform.detach();
   applyOrbitKeymap(ctx, false);
   updateModalGuidesAndHud(ctx);
+  maybeShowSnapHint(ctx);
 }
 
 export function confirmModalTransform(ctx: StudioContext): void {
@@ -450,6 +452,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
       ctx.dragStartSize = el ? getElementBounds(el).size : [0, 0, 0];
       ctx.dragPivotSnapshot = ctx.vpTool === 'pivot';
       ctx.transformProxy.scale.set(1, 1, 1);
+      maybeShowSnapHint(ctx);
       requestStudioRender(ctx);
     } else {
       ctx.dragBaseElement = null;
