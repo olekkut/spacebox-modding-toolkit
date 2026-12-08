@@ -542,6 +542,7 @@ export class OverviewPanel {
     if (iconInput) {
       iconInput.addEventListener('change', async () => {
         const file = iconInput.files?.[0];
+        iconInput.value = ''; // so picking the same file again still fires change
         if (!file) return;
         const buf = await file.arrayBuffer();
         this.store.workspace.iconPng = new Uint8Array(buf);

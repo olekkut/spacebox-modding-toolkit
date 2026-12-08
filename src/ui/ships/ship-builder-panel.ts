@@ -591,13 +591,24 @@ export function createShipBuilderController(opts: {
 
   // ---------- file buttons, drag & drop, extension zips, and profile I/O ----------
   $('btn-gameset').addEventListener('click', () => $('in-gameset').click());
+  // Each file input is cleared once read, so picking the same file again (to start over from it) still fires `change`.
   $('in-gameset').addEventListener('change', (e) => {
-    const files = (e.target as HTMLInputElement).files;
-    if (files?.length) void core.setGameSet(fileListSource(files));
+    const input = e.target as HTMLInputElement;
+    const files = input.files;
+    if (files?.length) {
+      const src = fileListSource(files);
+      input.value = '';
+      void core.setGameSet(src);
+    }
   });
   $('btn-model').addEventListener('click', () => $('in-model').click());
   async function openModel(f: File): Promise<void> { await core.setModel(new Uint8Array(await f.arrayBuffer()), f.name); }
-  $('in-model').addEventListener('change', (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void openModel(f); });
+  $('in-model').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (f) void openModel(f);
+  });
 
   const view = $('view');
   if (view) {
@@ -629,7 +640,9 @@ export function createShipBuilderController(opts: {
   $('btn-save-profile').addEventListener('click', () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json'));
   $('btn-load-profile').addEventListener('click', () => $('in-profile').click());
   $('in-profile').addEventListener('change', async (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
     if (!f) return;
     try { S.profile = parseProfile(decoder.decode(new Uint8Array(await f.arrayBuffer()))); syncControls(); renderCropValues(); core.run(false); }
     catch (err) { fail(`Not a valid profile: ${err instanceof Error ? err.message : String(err)}`); }

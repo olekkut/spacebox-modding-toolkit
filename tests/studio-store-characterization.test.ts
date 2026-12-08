@@ -304,7 +304,9 @@ describe('StudioStore Barrel Contract, Regressions, and Slice Characterization',
       dispatchEvent: (ev: { type: string }) => void;
     };
     sndIn.files = [{ name: 'pulse.ogg', arrayBuffer: async () => oggBytes.buffer.slice(0) }];
+    (sndIn as unknown as { value: string }).value = 'pulse.ogg';
     sndIn.dispatchEvent({ type: 'change' });
+    expect((sndIn as unknown as { value: string }).value).toBe('');
     await new Promise((r) => setTimeout(r, 10));
     expect(store.entities.soundFiles.get('Sounds/pulse.ogg')).toEqual(oggBytes);
     expect(store.findSoundBytes('pulse')?.mime).toBe('audio/ogg');

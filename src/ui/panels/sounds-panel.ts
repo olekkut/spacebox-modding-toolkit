@@ -507,6 +507,7 @@ export class SoundsPanel {
     const importInput = this.container.querySelector('#snd-import-file') as HTMLInputElement | null;
     importInput?.addEventListener('change', async () => {
       const file = importInput.files?.[0];
+      importInput.value = ''; // so picking the same file again still fires change
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const destPath = `Sounds/${file.name}`;

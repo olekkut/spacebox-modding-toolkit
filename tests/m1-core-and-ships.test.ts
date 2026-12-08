@@ -839,6 +839,23 @@ describe('Milestone 1 Core, Resources Isolation, Remote Packs, Field Help, Viewe
       doc.getElementById('btn-redo')!.click();
       expect(controller.state.profile.rules.length).toBe(0);
 
+      // Opening the same file again starts over from it: the input is cleared after each pick, so the browser fires
+      // `change` for a repeat pick of the same file.
+      doc.documentElement.querySelector('#rows .row')!.click();
+      doc.getElementById('btn-air')!.click();
+      expect(controller.state.profile.rules.length).toBe(1);
+      const inModel = doc.getElementById('in-model') as unknown as {
+        files?: Array<{ name: string; arrayBuffer: () => Promise<ArrayBuffer> }>;
+        value: string;
+        dispatchEvent: (ev: { type: string }) => void;
+      };
+      inModel.files = [{ name: 'tiny.sbs', arrayBuffer: async () => sbsBytes.slice().buffer }];
+      inModel.value = 'tiny.sbs';
+      inModel.dispatchEvent({ type: 'change' });
+      expect(inModel.value).toBe('');
+      await new Promise((r) => setTimeout(r, 60));
+      expect(controller.state.profile.rules.length).toBe(0);
+
       // Inject a synthetic conversion result with 160 distinct block states to verify 100ms filter debounce
       controller.state.result = {
         grid: sbsGrid,

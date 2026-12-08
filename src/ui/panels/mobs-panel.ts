@@ -1243,8 +1243,10 @@ export class MobsPanel {
     (this.container.querySelector('#mo-load-files-top-btn') as HTMLElement | null)?.addEventListener('click', triggerFilePick);
     assetFileIn?.addEventListener('change', () => {
       if (!assetFileIn.files || assetFileIn.files.length === 0) return;
+      const files = Array.from(assetFileIn.files);
+      assetFileIn.value = ''; // so picking the same files again still fires change
       const m = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
-      void this.store.loadMobAssetFiles(assetFileIn.files, m).then((msg) => this.cb.onStatus(msg));
+      void this.store.loadMobAssetFiles(files, m).then((msg) => this.cb.onStatus(msg));
     });
 
     bindEntityPluginActions(
