@@ -135,8 +135,23 @@ export function syncTexSizeSelect(ctx: StudioContext): void {
   sel.value = String(ref.width);
 }
 
+/** UV outlines and tile guides mean nothing on the 6-Face cross (each face fills its own texture): grey them out. */
+function syncOverlayToggles(ctx: StudioContext): void {
+  const cross = isCrossMode(ctx);
+  for (const id of ['#st-uv-vis', '#st-tiles-vis']) {
+    const inp = ctx.root.querySelector<HTMLInputElement>(id);
+    const lbl = inp?.closest('label');
+    if (!inp || !lbl) continue;
+    inp.disabled = cross;
+    lbl.style.opacity = cross ? '0.45' : '';
+    if (!lbl.dataset.titleOn) lbl.dataset.titleOn = lbl.title;
+    lbl.title = cross ? 'Not used on the 6-Face cross: each face fills its own texture' : lbl.dataset.titleOn;
+  }
+}
+
 export function syncCubeMapBar(ctx: StudioContext): void {
   syncTexSizeSelect(ctx);
+  syncOverlayToggles(ctx);
   const bar = ctx.root.querySelector<HTMLElement>('#st-cube-map-bar');
   if (!bar) return;
   const isUnitCube = isUnitCubicBox(ctx.store.project);
@@ -432,6 +447,8 @@ export function renderCanvas2d(ctx: StudioContext): void {
     ctx2d.font = '10px "Cascadia Mono", Consolas, monospace';
     ctx2d.textBaseline = 'top';
     const box = proj.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+    // While painting, the face under the cursor drops its name tag so it never hides the pixels being edited.
+    const hoverCell = ctx.editMode === 'paint' && ctx.hover2dPx ? cubeCrossCellAt(ctx.hover2dPx[0], ctx.hover2dPx[1], cross) : null;
     for (const cell of cross.cells) {
       const x0 = cell.rect[0] * z, y0 = cell.rect[1] * z;
       const cw = (cell.rect[2] - cell.rect[0]) * z, ch = (cell.rect[3] - cell.rect[1]) * z;
@@ -439,7 +456,7 @@ export function renderCanvas2d(ctx: StudioContext): void {
       ctx2d.strokeStyle = selected ? '#d9822b' : 'rgba(255, 255, 255, 0.25)';
       ctx2d.lineWidth = selected ? 2 : 1;
       ctx2d.strokeRect(x0 + 0.5, y0 + 0.5, cw - 1, ch - 1);
-      if (cw >= 32 && ch >= 14) {
+      if (cw >= 32 && ch >= 14 && hoverCell?.studioFace !== cell.studioFace) {
         // Face name, the face's own texture size, and a link mark when other faces paint the same pixels.
         const uv = box?.faces[cell.studioFace].uv;
         const res = uv ? `${Math.round(Math.abs(uv[2] - uv[0]))}x${Math.round(Math.abs(uv[3] - uv[1]))}` : '';

@@ -502,8 +502,8 @@ export function renderStudioShell(ctx: StudioContext): void {
             <label>Sym <select id="st-sym-mode" title="Mirror symmetry axis"><option value="off">Off</option><option value="h">H</option><option value="v">V</option><option value="quad">Quad</option></select></label>
             <label title="Preserve transparent pixels"><input id="st-lock-alpha" type="checkbox" /> Lock α</label>
             <label id="st-clip-face-wrap" title="Restrict brush strokes inside clicked face/UV rect"><input id="st-clip-face" type="checkbox" /> Clip Face</label>
-            <label><input id="st-uv-vis" type="checkbox" checked /> UV</label>
-            <label><input id="st-tiles-vis" type="checkbox" checked /> Tiles</label>
+            <label title="Show the parts' UV outlines on the texture"><input id="st-uv-vis" type="checkbox" checked /> UV</label>
+            <label title="Show atlas tile guides on the texture"><input id="st-tiles-vis" type="checkbox" checked /> Tiles</label>
             <label><input id="st-grid2d-toggle" type="checkbox" checked /> Grid</label>
             <button type="button" id="st-compare-btn" title="Hold to compare against pre-edit texture">${iconSvg('compare', 11)} Compare</button>
             <label style="margin-left:auto;">Zoom <select id="st-zoom"><option value="fit" selected>Fit</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="6">6x</option><option value="8">8x</option><option value="12">12x</option><option value="16">16x</option><option value="24">24x</option><option value="32">32x</option></select></label>
