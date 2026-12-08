@@ -556,17 +556,15 @@ export function renderStudioShell(ctx: StudioContext): void {
             <button type="button" data-vptool="pivot" title="Move Pivot Point without shifting mesh [4]">Pivot</button>
             <button type="button" data-vptool="paint3d" title="Paint directly on 3D surface [5], RMB orbits">Paint 3D</button>
           </div>
-          <div class="seg">
-            <button type="button" id="st-gizmo-space" title="Toggle World / Local gizmo axes [X]">World</button>
-          </div>
         </div>
         <div class="st-vp-cams" id="st-cam-btns">
           <span class="st-snap-ctl" role="group" aria-label="Grid snap">
             <button type="button" id="st-snap-grid" class="${ctx.snapGrid ? 'on' : ''}" aria-pressed="${ctx.snapGrid}" title="${escapeHtml(snapButtonTitle(ctx.snapGrid, ctx.gridSteps))}">Snap</button>
             <select id="st-snap-step" title="Grid step in blocks (1/16 = one texel)" aria-label="Grid step">${GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join('')}</select>
           </span>
+          <button type="button" id="st-gizmo-space" aria-pressed="false" title="Gizmo axes: World. Click or press X for Local">World</button>
           <span class="st-vp-sep"></span>
-          <button type="button" data-cam="iso" title="Home (isometric)">${ribbonIconSvg('home', 14)}</button>
+          <button type="button" data-cam="fit" title="Frame the selected part (Fit)" aria-label="Fit">${ribbonIconSvg('fit', 14)}</button>
           <button type="button" data-cam="front">Front</button>
           <button type="button" data-cam="top">Top</button>
           <button type="button" data-cam="side">Side</button>

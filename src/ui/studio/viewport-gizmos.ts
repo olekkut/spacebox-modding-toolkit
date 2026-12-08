@@ -74,6 +74,18 @@ export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   ctx.orbit.enabled = !ctx.transform?.dragging;
 }
 
+export function toggleGizmoSpace(ctx: StudioContext): void {
+  ctx.gizmoSpace = ctx.gizmoSpace === 'world' ? 'local' : 'world';
+  const local = ctx.gizmoSpace === 'local';
+  const b = q<HTMLButtonElement>(ctx, '#st-gizmo-space');
+  b.textContent = local ? 'Local' : 'World';
+  b.classList.toggle('on', local);
+  b.setAttribute('aria-pressed', String(local));
+  b.title = `Gizmo axes: ${local ? 'Local' : 'World'}. Click or press X for ${local ? 'World' : 'Local'}`;
+  syncTransformGizmo(ctx);
+  ctx.cb.onStatus(`Gizmo axes: ${local ? 'Local' : 'World'}`);
+}
+
 export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
   ctx.editMode = mode;
   ctx.root.querySelectorAll('#st-mode button').forEach((b) =>
@@ -468,13 +480,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-vptool]');
     if (btn) setViewportTool(ctx, btn.dataset.vptool as ViewportTool);
   });
-  q(ctx, '#st-gizmo-space').addEventListener('click', (e) => {
-    ctx.gizmoSpace = ctx.gizmoSpace === 'world' ? 'local' : 'world';
-    const b = e.target as HTMLButtonElement;
-    b.textContent = ctx.gizmoSpace === 'world' ? 'World' : 'Local';
-    b.classList.toggle('on', ctx.gizmoSpace === 'local');
-    syncTransformGizmo(ctx);
-  });
+  q(ctx, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
   q(ctx, '#st-snap-grid').addEventListener('click', () => {
     ctx.snapGrid = !ctx.snapGrid;
     syncSnapControls(ctx);
@@ -509,7 +515,9 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   });
   q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
     ctx.showCellBounds = !ctx.showCellBounds;
-    ctx.boundsGroup.visible = ctx.showCellBounds;
+    // Only the 1x1x1 cell wireframe: the floor grid and origin axes have their own toggles.
+    const cell = ctx.boundsGroup.getObjectByName('cell-bounds');
+    if (cell) cell.visible = ctx.showCellBounds;
     (e.target as HTMLButtonElement).classList.toggle('on', ctx.showCellBounds);
     requestStudioRender(ctx);
   });
@@ -517,6 +525,10 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cam]');
     if (!btn) return;
     const c = btn.dataset.cam;
+    if (c === 'fit') {
+      frameSelectedPart(ctx);
+      return;
+    }
     if (c === 'front') ctx.camera.position.set(0, 0.08, 2.0);
     else if (c === 'top') ctx.camera.position.set(0, 2.1, 0.05);
     else if (c === 'side') ctx.camera.position.set(2.0, 0.08, 0);

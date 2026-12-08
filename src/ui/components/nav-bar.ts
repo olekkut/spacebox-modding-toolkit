@@ -16,7 +16,7 @@ export interface NavBarPrefs {
 }
 
 export const NAV_SLOTS: Record<Exclude<NavSlot, 'sep'>, { label: string; icon: string; studio?: string; ships?: string }> = {
-  fit: { label: 'Fit', icon: 'fit', studio: '#st-cam-btns button[data-cam="iso"]', ships: '#cams button[data-view="fit"]' },
+  fit: { label: 'Fit', icon: 'fit', studio: '#st-cam-btns button[data-cam="fit"]', ships: '#cams button[data-view="fit"]' },
   iso: { label: 'Iso', icon: 'viewIso', studio: '#st-cam-btns button[data-cam="iso"]', ships: '#cams button[data-view="iso"]' },
   front: { label: 'Front', icon: 'viewFront', studio: '#st-cam-btns button[data-cam="front"]', ships: '#cams button[data-view="front"]' },
   top: { label: 'Top', icon: 'viewTop', studio: '#st-cam-btns button[data-cam="top"]', ships: '#cams button[data-view="top"]' },

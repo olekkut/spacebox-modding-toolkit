@@ -123,6 +123,7 @@ export function initThreeViewport(ctx: StudioContext): void {
     0.11,
     0.07,
   );
+  bounds.name = 'cell-bounds';
   ctx.boundsGroup.add(bounds, grid, axes, frontArrow);
   ctx.originHelpers = [axes, frontArrow];
   ctx.scene.add(ctx.boundsGroup);

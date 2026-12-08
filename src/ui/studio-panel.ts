@@ -34,7 +34,8 @@ import {
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
   cancelModalTransform, confirmModalTransform, frameSelectedPart, pickAt3dEvent,
-  setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, updateModalGuidesAndHud,
+  setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
+  updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
 export type { StudioCallbacks } from './studio/studio-state-and-shell';
@@ -396,12 +397,8 @@ export class ModelStudioPanel {
       else if (e.key === '3') setViewportTool(ctx, 'rotate');
       else if (e.key === '4') setViewportTool(ctx, 'pivot');
       else if (e.key === '5') setViewportTool(ctx, 'paint3d');
-      else if (e.key.toLowerCase() === 'x') {
-        ctx.gizmoSpace = ctx.gizmoSpace === 'world' ? 'local' : 'world';
-        q(ctx, '#st-gizmo-space').textContent = ctx.gizmoSpace === 'world' ? 'World' : 'Local';
-        q(ctx, '#st-gizmo-space').classList.toggle('on', ctx.gizmoSpace === 'local');
-        syncTransformGizmo(ctx);
-      } else if (e.key.toLowerCase() === 't') {
+      else if (e.key.toLowerCase() === 'x') toggleGizmoSpace(ctx);
+      else if (e.key.toLowerCase() === 't') {
         q<HTMLButtonElement>(ctx, '#st-prev-state').click();
       } else if (e.key.toLowerCase() === 'b') setDrawTool(ctx, 'pencil');
       else if (e.key.toLowerCase() === 'g') setDrawTool(ctx, 'glow');
