@@ -167,7 +167,9 @@ export class MockElement {
     this.parentElement = null;
   }
 
-  focus(): void {}
+  focus(): void {
+    this.dispatchEvent({ type: 'focus' });
+  }
 
   select(): void {}
 
