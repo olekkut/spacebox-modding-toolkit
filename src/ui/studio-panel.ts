@@ -398,6 +398,7 @@ export class ModelStudioPanel {
       else if (e.key === '4') setViewportTool(ctx, 'pivot');
       else if (e.key === '5') setViewportTool(ctx, 'paint3d');
       else if (e.key.toLowerCase() === 'x') toggleGizmoSpace(ctx);
+      else if (e.key === 'Delete' && ctx.editMode === 'edit') deleteSelectedPart(ctx);
       else if (e.key.toLowerCase() === 't') {
         q<HTMLButtonElement>(ctx, '#st-prev-state').click();
       } else if (e.key.toLowerCase() === 'b') setDrawTool(ctx, 'pencil');

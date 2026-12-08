@@ -376,6 +376,9 @@ export function studioShortcutsForPreset(preset: StudioKeymapPreset): Array<[str
     ['1 - 5', '3D Studio tools (Move, Resize, Rotate, Pivot, Paint 3D)'],
     ['R / Shift+R', 'Rotate block placement / Roll in Ship Builder'],
     ['T', 'Toggle Active / Inactive preview state'],
+    ['X', 'Toggle World / Local gizmo axes'],
+    ['Delete', 'Delete selected 3D part (Edit mode)'],
+    ['Ctrl (hold)', 'Invert grid snap while dragging a 3D part'],
     ['LMB / RMB Drag', 'Orbit / Pan 3D camera (Scroll Wheel to zoom)'],
     ...common,
   ];

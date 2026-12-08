@@ -41,11 +41,17 @@ import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizm
 
 export function deleteSelectedPart(ctx: StudioContext): void {
   const proj = ctx.store.project;
-  if (!ctx.store.selectedPartId || proj.elements.length <= 1) return;
+  const sel = selectedElement(ctx);
+  if (!sel) return;
+  if (proj.elements.length <= 1) {
+    ctx.cb.onStatus('A block needs at least one part: add another part before deleting this one');
+    return;
+  }
   pushStudioUndo(ctx);
-  proj.elements = proj.elements.filter((e) => e.id !== ctx.store.selectedPartId);
+  proj.elements = proj.elements.filter((e) => e.id !== sel.id);
   ctx.store.selectedPartId = proj.elements[0]?.id ?? null;
   ctx.syncAll();
+  ctx.cb.onStatus(`Deleted "${sel.name}" (Ctrl+Z to undo)`);
 }
 
 export function duplicateSelected(ctx: StudioContext): void {
@@ -80,7 +86,7 @@ export function renderOutliner(ctx: StudioContext): void {
   );
   if (open('root')) {
     rows.push(
-      `<div class="ol-row" data-ol="meta" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`,
+      `<div class="ol-row" data-ol="meta" tabindex="0" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`,
     );
     rows.push(
       `<div class="ol-row" data-ol="origin" ${pad(1)} title="Origin and FrontDirection arrow"><span class="ol-tri"></span>${treeIconSvg('origin')}<span class="ol-name">Origin / FrontDirection</span><span class="ol-acts"><button type="button" class="ol-eye${originOn ? '' : ' off'}" data-ol-origin="1" title="Show / hide the origin axes">${iconSvg('eye', 12)}</button></span></div>`,
@@ -91,7 +97,7 @@ export function renderOutliner(ctx: StudioContext): void {
     if (open('tex')) {
       for (const sl of slots) {
         rows.push(
-          `<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${slotThumbUrl(ctx, sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`,
+          `<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" tabindex="0" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${slotThumbUrl(ctx, sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`,
         );
       }
     }
@@ -104,7 +110,7 @@ export function renderOutliner(ctx: StudioContext): void {
         const vis = el.visible !== false;
         const icon =
           el.kind === 'box' ? treeIconSvg('box') : el.kind === 'cylinder' ? treeIconSvg('cylinder') : treeIconSvg('mesh');
-        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
+        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" tabindex="0" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
           <span class="ol-tri"></span>${icon}
           <span class="st-elname ol-name" data-ol-rename="${el.id}">${escapeHtml(el.name)}</span>
           <span class="ol-acts">
@@ -176,6 +182,30 @@ export function bindOutliner(ctx: StudioContext): void {
       rebuildMeshOnly(ctx);
       syncTransformGizmo(ctx);
       renderCanvas2d(ctx);
+    }
+  });
+  // Keyboard: Enter / Space picks the focused row, Up / Down move between rows.
+  list.addEventListener('keydown', (ev) => {
+    const row = ev.target as HTMLElement;
+    if (!row.classList?.contains('ol-row')) return;
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const key = row.dataset.id ?? row.dataset.olSlot ?? row.dataset.ol;
+      row.click();
+      if (key !== undefined) {
+        const again = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')].find(
+          (r) => (r.dataset.id ?? r.dataset.olSlot ?? r.dataset.ol) === key,
+        );
+        again?.focus();
+      }
+    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const rows = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')];
+      const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
+      if (next) {
+        ev.preventDefault();
+        next.focus();
+      }
     }
   });
   list.addEventListener('dblclick', (ev) => {
