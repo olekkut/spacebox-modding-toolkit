@@ -40,6 +40,7 @@ import { ensureBuiltinPluginsRegistered, syncRegistryWithStore } from './plugins
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
+import { installUnsavedChangesGuard } from './unsaved-guard';
 import { createWorkspaceShell, type WorkspaceShell } from './shell/workspace-shell';
 import { mountAppMenusAndPalette } from './shell/app-menus-and-palette';
 
@@ -59,6 +60,7 @@ const fail = (msg: string): void => {
 };
 
 const studioStore = new StudioStore();
+installUnsavedChangesGuard(studioStore);
 ensureBuiltinPluginsRegistered(globalPluginRegistry);
 syncRegistryWithStore(studioStore, globalPluginRegistry);
 applyAppearanceToDocument(loadAppearancePrefs());
