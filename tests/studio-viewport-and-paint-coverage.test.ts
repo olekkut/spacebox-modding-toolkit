@@ -468,6 +468,14 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     store.selectedPartId = firstBox.id;
     ctx.syncAll();
 
+    // A click on the gizmo that moves nothing adds no undo step
+    setViewportTool(ctx, 'translate');
+    const undoableBeforeClick = store.canUndo('studio');
+    fireTransformEvent('dragging-changed', { value: true });
+    fireTransformEvent('dragging-changed', { value: false });
+    expect(store.canUndo('studio')).toBe(undoableBeforeClick);
+    expect(undoableBeforeClick).toBe(false);
+
     // Translate drag
     setViewportTool(ctx, 'translate');
     ctx.snapGrid = true;

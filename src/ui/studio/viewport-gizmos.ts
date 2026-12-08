@@ -509,11 +509,14 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   });
 
   const rt = getStudioViewportRuntime(ctx);
+  // The undo step is taken on the first movement, so a click on the gizmo that moves nothing leaves the history
+  // (and the redo stack) alone.
+  let undoPending = false;
   const onDragChanged = (ev: unknown) => {
     const dragging = Boolean((ev as { value?: unknown })?.value);
     ctx.orbit.enabled = !dragging;
     if (dragging) {
-      pushStudioUndo(ctx);
+      undoPending = true;
       const el = selectedElement(ctx);
       ctx.dragStartPos.copy(ctx.transformProxy.position);
       ctx.dragBaseElement = el ? cloneElement(el) : null;
@@ -523,17 +526,25 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
       maybeShowSnapHint(ctx);
       requestStudioRender(ctx);
     } else {
+      const moved = !undoPending;
+      undoPending = false;
       ctx.dragBaseElement = null;
       ctx.dragPivotSnapshot = false;
       ctx.transformProxy.scale.set(1, 1, 1);
       syncTransformGizmo(ctx);
       renderElementProps(ctx);
       renderCanvas2d(ctx);
-      emitStoreChange(ctx, 'paint');
+      if (moved) emitStoreChange(ctx, 'paint');
       requestStudioRender(ctx);
     }
   };
-  const onObjectChange = () => applyTransformDrag(ctx);
+  const onObjectChange = () => {
+    if (undoPending) {
+      undoPending = false;
+      pushStudioUndo(ctx);
+    }
+    applyTransformDrag(ctx);
+  };
   rt.onTransformDragChanged = onDragChanged;
   rt.onTransformObjectChange = onObjectChange;
   ctx.transform.addEventListener('dragging-changed', onDragChanged as never);
