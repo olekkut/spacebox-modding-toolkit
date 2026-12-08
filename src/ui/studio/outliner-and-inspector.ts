@@ -16,7 +16,9 @@ import {
   setElementPivot,
   setElementPosition,
   setElementSize,
-  snapBlock,
+  ROTATION_SNAP_DEG,
+  gridStepLabel,
+  snapBoundsToGrid,
   translateElementBy,
   type AxisName,
   type StudioTextureSlot,
@@ -39,11 +41,17 @@ import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizm
 
 export function deleteSelectedPart(ctx: StudioContext): void {
   const proj = ctx.store.project;
-  if (!ctx.store.selectedPartId || proj.elements.length <= 1) return;
+  const sel = selectedElement(ctx);
+  if (!sel) return;
+  if (proj.elements.length <= 1) {
+    ctx.cb.onStatus('A block needs at least one part: add another part before deleting this one');
+    return;
+  }
   pushStudioUndo(ctx);
-  proj.elements = proj.elements.filter((e) => e.id !== ctx.store.selectedPartId);
+  proj.elements = proj.elements.filter((e) => e.id !== sel.id);
   ctx.store.selectedPartId = proj.elements[0]?.id ?? null;
   ctx.syncAll();
+  ctx.cb.onStatus(`Deleted "${sel.name}" (Ctrl+Z to undo)`);
 }
 
 export function duplicateSelected(ctx: StudioContext): void {
@@ -78,7 +86,7 @@ export function renderOutliner(ctx: StudioContext): void {
   );
   if (open('root')) {
     rows.push(
-      `<div class="ol-row" data-ol="meta" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`,
+      `<div class="ol-row" data-ol="meta" tabindex="0" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`,
     );
     rows.push(
       `<div class="ol-row" data-ol="origin" ${pad(1)} title="Origin and FrontDirection arrow"><span class="ol-tri"></span>${treeIconSvg('origin')}<span class="ol-name">Origin / FrontDirection</span><span class="ol-acts"><button type="button" class="ol-eye${originOn ? '' : ' off'}" data-ol-origin="1" title="Show / hide the origin axes">${iconSvg('eye', 12)}</button></span></div>`,
@@ -89,7 +97,7 @@ export function renderOutliner(ctx: StudioContext): void {
     if (open('tex')) {
       for (const sl of slots) {
         rows.push(
-          `<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${slotThumbUrl(ctx, sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`,
+          `<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" tabindex="0" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${slotThumbUrl(ctx, sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`,
         );
       }
     }
@@ -102,7 +110,7 @@ export function renderOutliner(ctx: StudioContext): void {
         const vis = el.visible !== false;
         const icon =
           el.kind === 'box' ? treeIconSvg('box') : el.kind === 'cylinder' ? treeIconSvg('cylinder') : treeIconSvg('mesh');
-        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
+        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" tabindex="0" ${pad(2)} title="${el.kind} part (double-click the name to rename)">
           <span class="ol-tri"></span>${icon}
           <span class="st-elname ol-name" data-ol-rename="${el.id}">${escapeHtml(el.name)}</span>
           <span class="ol-acts">
@@ -176,6 +184,30 @@ export function bindOutliner(ctx: StudioContext): void {
       renderCanvas2d(ctx);
     }
   });
+  // Keyboard: Enter / Space picks the focused row, Up / Down move between rows.
+  list.addEventListener('keydown', (ev) => {
+    const row = ev.target as HTMLElement;
+    if (!row.classList?.contains('ol-row')) return;
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const key = row.dataset.id ?? row.dataset.olSlot ?? row.dataset.ol;
+      row.click();
+      if (key !== undefined) {
+        const again = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')].find(
+          (r) => (r.dataset.id ?? r.dataset.olSlot ?? r.dataset.ol) === key,
+        );
+        again?.focus();
+      }
+    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const rows = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')];
+      const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
+      if (next) {
+        ev.preventDefault();
+        next.focus();
+      }
+    }
+  });
   list.addEventListener('dblclick', (ev) => {
     const span = (ev.target as HTMLElement).closest<HTMLElement>('[data-ol-rename]');
     const id = span?.dataset.olRename;
@@ -220,11 +252,12 @@ export function renderElementProps(ctx: StudioContext): void {
 
   const bounds = getElementBounds(el);
   const toUi = (v: number) => (ctx.unitMode === 'px' ? Number((v * 16).toFixed(2)) : Number(v.toFixed(4)));
-  const fromUi = (v: number) => {
-    const blk = ctx.unitMode === 'px' ? v / 16 : v;
-    return ctx.snapGrid ? snapBlock(blk, 32) : Number(blk.toFixed(4));
-  };
-  const step = ctx.unitMode === 'px' ? '0.5' : '0.03125';
+  // Typed values are kept as typed; the spinner and label scrubbing step by the grid step while snap is on.
+  const fromUi = (v: number) => Number((ctx.unitMode === 'px' ? v / 16 : v).toFixed(4));
+  const stepBlocks = ctx.snapGrid ? 1 / ctx.gridSteps : 1 / 64;
+  const step = String(ctx.unitMode === 'px' ? stepBlocks * 16 : stepBlocks);
+  const rotStep = ctx.snapGrid ? String(ROTATION_SNAP_DEG) : '1';
+  const gridName = `${gridStepLabel(ctx.gridSteps)} block`;
 
   const axisGroup = (group: string, vals: readonly [number, number, number], st: string, isDeg = false) => {
     const f = (n: number) => (isDeg ? Math.round(n * 10) / 10 : toUi(n));
@@ -272,7 +305,7 @@ export function renderElementProps(ctx: StudioContext): void {
     <div class="st-tgroup">
       <div class="st-thead"><b>Size</b>
         <span class="st-tacts">
-          <button type="button" data-qact="snap-px" title="Snap position & size cleanly to 1/16 px grid">Snap Px</button>
+          <button type="button" data-qact="snap-px" title="Move every edge of the part onto the ${gridName} grid">To Grid</button>
         </span>
       </div>
       ${axisGroup('size', bounds.size, step)}
@@ -294,7 +327,7 @@ export function renderElementProps(ctx: StudioContext): void {
           <button type="button" data-qact="rot-bake" title="Bake rotation into coordinates and zero angle">Bake</button>
         </span>
       </div>
-      ${axisGroup('rot', el.rotation, '5', true)}
+      ${axisGroup('rot', el.rotation, rotStep, true)}
     </div>
     <div class="st-qstrip">
       <button type="button" data-qact="mirror-x">Mirror X</button>
@@ -383,12 +416,9 @@ export function renderElementProps(ctx: StudioContext): void {
       if (act === 'center-xz') setElementPosition(el, [0, b.center[1], 0]);
       else if (act === 'floor-y') translateElementBy(el, [0, -0.5 - b.min[1], 0]);
       else if (act === 'snap-px') {
-        setElementPosition(el, [snapBlock(b.center[0], 16), snapBlock(b.center[1], 16), snapBlock(b.center[2], 16)]);
-        setElementSize(el, [
-          Math.max(1 / 16, snapBlock(b.size[0], 16)),
-          Math.max(1 / 16, snapBlock(b.size[1], 16)),
-          Math.max(1 / 16, snapBlock(b.size[2], 16)),
-        ]);
+        const g = snapBoundsToGrid(b.min, b.max, ctx.gridSteps);
+        setElementSize(el, [g.max[0] - g.min[0], g.max[1] - g.min[1], g.max[2] - g.min[2]]);
+        setElementPosition(el, [(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2, (g.min[2] + g.max[2]) / 2]);
       } else if (act === 'piv-center') setElementPivot(el, getElementWorldCenter(el), true);
       else if (act === 'piv-origin') setElementPivot(el, [0, 0, 0], true);
       else if (act === 'rot-90y') el.rotation[1] = (el.rotation[1] + 90) % 360;

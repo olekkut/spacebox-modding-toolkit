@@ -186,7 +186,7 @@ export function mountAppMenusAndPalette(opts: {
       // View
       case 'view:cam-fit':
         if (activeWs === 'ships') (document.querySelector('#cams button[data-view="fit"]') as HTMLButtonElement | null)?.click();
-        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="iso"]') as HTMLButtonElement | null)?.click();
+        else if (activeWs === 'studio') (document.querySelector('#st-cam-btns button[data-cam="fit"]') as HTMLButtonElement | null)?.click();
         break;
       case 'view:cam-front':
         if (activeWs === 'ships') (document.querySelector('#cams button[data-view="front"]') as HTMLButtonElement | null)?.click();

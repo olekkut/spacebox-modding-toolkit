@@ -616,7 +616,10 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     root.querySelector<HTMLElement>('#st-auto-rot')?.click();
     expect(ctx.autoRotate).toBe(true);
     root.querySelector<HTMLElement>('#st-cell-vis')?.click();
-    for (const cam of ['iso', 'front', 'top', 'side']) {
+    // Cell Bounds hides only the cell wireframe, never the floor grid or origin axes.
+    expect(ctx.boundsGroup.visible).toBe(true);
+    expect(ctx.boundsGroup.getObjectByName('cell-bounds')?.visible).toBe(false);
+    for (const cam of ['fit', 'iso', 'front', 'top', 'side']) {
       root.querySelector<HTMLElement>(`#st-cam-btns button[data-cam="${cam}"]`)?.click();
     }
     root.querySelector<HTMLElement>('#st-mode button[data-mode="paint"]')?.click();

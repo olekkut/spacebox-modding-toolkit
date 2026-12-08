@@ -34,7 +34,8 @@ import {
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
   cancelModalTransform, confirmModalTransform, frameSelectedPart, pickAt3dEvent,
-  setBlenderCameraView, setEditMode, setViewportTool, startModalTransform, updateModalGuidesAndHud,
+  setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
+  updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
 export type { StudioCallbacks } from './studio/studio-state-and-shell';
@@ -205,6 +206,9 @@ export class ModelStudioPanel {
           return;
         }
         if (e.button !== 0) return;
+        // A press on a gizmo handle belongs to the gizmo: without this, Ctrl/Shift+drag (snap invert) would also
+        // start an orbit pan that follows the cursor, so the handle never moves.
+        if (ctx.transform?.axis && ctx.vpTool !== 'paint3d') ctx.orbit.enabled = false;
         if (ctx.vpTool === 'paint3d') {
           const hit = raycastMain(ctx, e);
           if (!hit) {
@@ -312,6 +316,7 @@ export class ModelStudioPanel {
 
     ctx.boundKeyDown = (e: KeyboardEvent) => {
       if (!ctx.active || ctx.disposed || hasBlockingModalOpen()) return;
+      if (e.key === 'Control') setSnapInvert(ctx, true);
       if (e.key === 'Shift' && ctx.keymapPreset === 'blender' && !ctx.modalTransform.active) {
         applyOrbitKeymap(ctx, true);
       }
@@ -392,12 +397,9 @@ export class ModelStudioPanel {
       else if (e.key === '3') setViewportTool(ctx, 'rotate');
       else if (e.key === '4') setViewportTool(ctx, 'pivot');
       else if (e.key === '5') setViewportTool(ctx, 'paint3d');
-      else if (e.key.toLowerCase() === 'x') {
-        ctx.gizmoSpace = ctx.gizmoSpace === 'world' ? 'local' : 'world';
-        q(ctx, '#st-gizmo-space').textContent = ctx.gizmoSpace === 'world' ? 'World' : 'Local';
-        q(ctx, '#st-gizmo-space').classList.toggle('on', ctx.gizmoSpace === 'local');
-        syncTransformGizmo(ctx);
-      } else if (e.key.toLowerCase() === 't') {
+      else if (e.key.toLowerCase() === 'x') toggleGizmoSpace(ctx);
+      else if (e.key === 'Delete' && ctx.editMode === 'edit') deleteSelectedPart(ctx);
+      else if (e.key.toLowerCase() === 't') {
         q<HTMLButtonElement>(ctx, '#st-prev-state').click();
       } else if (e.key.toLowerCase() === 'b') setDrawTool(ctx, 'pencil');
       else if (e.key.toLowerCase() === 'g') setDrawTool(ctx, 'glow');
@@ -416,6 +418,7 @@ export class ModelStudioPanel {
 
     ctx.boundKeyUp = (e: KeyboardEvent) => {
       if (ctx.disposed) return;
+      if (e.key === 'Control') setSnapInvert(ctx, false);
       if (e.key === 'Shift' && ctx.keymapPreset === 'blender' && !ctx.modalTransform.active) {
         applyOrbitKeymap(ctx, false);
       }
@@ -430,6 +433,8 @@ export class ModelStudioPanel {
     ctx.boundPointerMove = (e: PointerEvent) => {
       if (!ctx.active || ctx.disposed) return;
       ctx.lastClientPointer = { x: e.clientX, y: e.clientY };
+      // Catches a Ctrl press or release the key events missed (e.g. while another window had focus).
+      if (Boolean(e.ctrlKey) !== ctx.snapInvert) setSnapInvert(ctx, Boolean(e.ctrlKey));
       if (ctx.modalTransform.active && ctx.modalTransform.snapshot && ctx.modalTransform.mode !== 'idle') {
         const delta = ctx.modalTransform.updatePointer(ctx.lastClientPointer, e.shiftKey);
         applyModalDeltaToSelected(ctx, ctx.modalTransform.snapshot, delta, ctx.modalTransform.mode);

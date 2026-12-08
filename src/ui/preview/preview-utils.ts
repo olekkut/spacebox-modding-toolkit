@@ -224,8 +224,8 @@ void main() {
   float a = major * 0.55;
   if (uSub > 0.5 && abs(vPos.x) <= uHalf.x && abs(vPos.y) <= uHalf.y) {
     vec2 q = vPos * 16.0;
-    float minor = max(gridLine(q.x + 0.5), gridLine(q.y + 0.5));
-    a = max(a, minor * 0.12);
+    float minor = max(gridLine(q.x), gridLine(q.y)); // lines on texel edges (k/16)
+    a = max(a, minor * 0.22);
   }
   a *= fade;
   if (a < 0.01) discard;
