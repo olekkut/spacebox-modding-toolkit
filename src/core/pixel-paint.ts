@@ -96,9 +96,13 @@ export function hsvToRgb(h: number, s: number, v: number): [number, number, numb
  * more frequent one are left out, so near-identical shades from noise or dithering do not
  * fill the swatch list with look-alikes.
  */
-export function extractTexturePalette(rgba: Uint8Array, maxColors = 24, minDistance = 12): string[] {
+export function extractTexturePalette(rgba: Uint8Array, maxColors = 24, minDistance = 12, maxSamples = 65536): string[] {
   const counts = new Map<number, number>();
-  for (let i = 0; i + 3 < rgba.length; i += 4) {
+  // Textures over 256x256 are sampled, so a 2048 px texture costs about as much as a 256 px one. The step is odd, so
+  // on power-of-two widths it walks across the columns instead of reading the same ones on every row.
+  const pixels = rgba.length >> 2;
+  const step = pixels > maxSamples ? (Math.ceil(pixels / maxSamples) | 1) * 4 : 4;
+  for (let i = 0; i + 3 < rgba.length; i += step) {
     if (rgba[i + 3]! <= 10) continue;
     const key = (rgba[i]! << 16) | (rgba[i + 1]! << 8) | rgba[i + 2]!;
     counts.set(key, (counts.get(key) ?? 0) + 1);

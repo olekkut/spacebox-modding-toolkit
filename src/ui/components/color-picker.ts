@@ -66,7 +66,13 @@ export class CompactColorPicker {
   private opacity = 1;
   private hex = '#e8a321';
   private activeTab: 'current' | 'recent' | 'presets' = 'current';
-  private currentPalette: string[] = [];
+  private currentPaletteCache: string[] | null = [];
+  private currentRgba: Uint8Array | null = null;
+  /** Colours of the texture being edited, worked out only when the "This Texture" tab shows them (a 2048 px texture is 4 million pixels). */
+  private get currentPalette(): string[] {
+    this.currentPaletteCache ??= this.currentRgba ? extractTexturePalette(this.currentRgba, 20) : [];
+    return this.currentPaletteCache;
+  }
   private recent: string[] = ['#e8a321', '#30e0ff', '#cfd8e3', '#2b303a', '#e04850', '#68f848'];
   private svCanvas!: HTMLCanvasElement;
   private hueInput!: HTMLInputElement;
@@ -125,7 +131,8 @@ export class CompactColorPicker {
   }
 
   public setCurrentTexture(rgba: Uint8Array | null | undefined): void {
-    this.currentPalette = rgba ? extractTexturePalette(rgba, 20) : [];
+    this.currentRgba = rgba ?? null;
+    this.currentPaletteCache = null;
     if (this.activeTab === 'current') this.renderSwatches();
   }
 

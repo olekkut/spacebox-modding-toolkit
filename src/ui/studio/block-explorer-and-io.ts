@@ -62,6 +62,48 @@ export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   ctx.syncAll();
 }
 
+/** Thumbnail each block row showed last, so an edit can keep it while the new one waits. */
+const shownThumbs = new WeakMap<StudioProject, string>();
+const staleThumbs = new Set<StudioProject>();
+let thumbTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The block's thumbnail for its row. A thumbnail is a WebGL render of the whole model (a big texture is first packed
+ * into an atlas), which took most of the time of every edit. A block that already has one keeps showing it, and the
+ * new one is drawn once edits pause.
+ */
+function blockRowThumb(ctx: StudioContext, p: StudioProject): string {
+  const cached = blockThumbCache.peekProjectThumb(p);
+  if (cached) {
+    shownThumbs.set(p, cached);
+    return cached;
+  }
+  const shown = shownThumbs.get(p);
+  if (shown) {
+    staleThumbs.add(p);
+    if (thumbTimer) clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(() => refreshStaleThumbs(ctx), 400);
+    return shown;
+  }
+  const url = thumbSrcFor(ctx, p);
+  shownThumbs.set(p, url);
+  return url;
+}
+
+function refreshStaleThumbs(ctx: StudioContext): void {
+  thumbTimer = null;
+  const projects = ctx.store.workspace.projects;
+  for (const p of staleThumbs) {
+    const idx = projects.indexOf(p);
+    if (idx < 0) continue;
+    const url = thumbSrcFor(ctx, p);
+    shownThumbs.set(p, url);
+    const img = ctx.root.querySelector<HTMLImageElement>(`.st-brow[data-bidx="${idx}"] img.st-thumb`);
+    if (img) img.src = url;
+  }
+  staleThumbs.clear();
+}
+
 export function renderBlockList(ctx: StudioContext): void {
   const host = q(ctx, '#st-blocks');
   const ws = ctx.store.workspace;
@@ -76,7 +118,7 @@ export function renderBlockList(ctx: StudioContext): void {
       const hasOff = layerHasPixels(p.texture, 'off');
       const hasEm = layerHasPixels(p.texture, 'em');
       return `<div class="st-brow ${sel}" data-bidx="${idx}" title="${escapeHtml(p.meta.name)} (${escapeHtml(p.meta.blockId)})">
-        <img class="st-thumb" src="${thumbSrcFor(ctx, p)}" alt="" />
+        <img class="st-thumb" src="${blockRowThumb(ctx, p)}" alt="" />
         <div class="st-bmeta">
           <div class="st-bname">${escapeHtml(p.meta.name)}</div>
           <div class="st-bid">${escapeHtml(p.meta.blockId)}</div>

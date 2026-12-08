@@ -55,16 +55,57 @@ export function projectOnActiveSlot(ctx: StudioContext): StudioProject {
   return { ...proj, elements };
 }
 
+/** Longest side of a texture's list icon; bigger textures are scaled down before encoding. */
+const SLOT_THUMB_MAX = 48;
+
+/** Encoded icons by their pixels, so redrawing the lists encodes only icons that changed. */
+const slotThumbUrls = new Map<string, string>();
+
 export function slotThumbUrl(ctx: StudioContext, slot: StudioTextureSlot): string {
+  // A big texture is sampled straight to icon size: copying and encoding a 2048 px texture as PNG for a 24 px icon took
+  // about 80 ms, twice per edit (outliner and Textures list). Encoding even small icons was most of a list redraw.
+  const scale = Math.min(1, SLOT_THUMB_MAX / Math.max(slot.width, slot.height));
+  const w = Math.max(1, Math.round(slot.width * scale));
+  const h = Math.max(1, Math.round(slot.height * scale));
+  let px: Uint8Array;
+  if (scale === 1) {
+    px = slot.on.subarray(0, w * h * 4);
+  } else {
+    px = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(slot.height - 1, Math.floor((y + 0.5) / scale));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(slot.width - 1, Math.floor((x + 0.5) / scale));
+        const s = (sy * slot.width + sx) * 4;
+        const d = (y * w + x) * 4;
+        px[d] = slot.on[s]!;
+        px[d + 1] = slot.on[s + 1]!;
+        px[d + 2] = slot.on[s + 2]!;
+        px[d + 3] = slot.on[s + 3]!;
+      }
+    }
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < px.length; i++) {
+    h1 = Math.imul(h1 ^ px[i]!, 0x01000193);
+    h2 = Math.imul(h2 + px[i]!, 0x5bd1e995) ^ (h2 >>> 15);
+  }
+  const key = `${w}x${h}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+  const hit = slotThumbUrls.get(key);
+  if (hit) return hit;
   const c = ctx.thumbBufferCanvas;
-  c.width = slot.width;
-  c.height = slot.height;
+  c.width = w;
+  c.height = h;
   const tctx = c.getContext('2d');
   if (!tctx) return '';
-  const img = tctx.createImageData(slot.width, slot.height);
-  img.data.set(slot.on);
+  const img = tctx.createImageData(w, h);
+  img.data.set(px);
   tctx.putImageData(img, 0, 0);
-  return c.toDataURL();
+  const url = c.toDataURL();
+  if (slotThumbUrls.size >= 256) slotThumbUrls.delete(slotThumbUrls.keys().next().value!);
+  slotThumbUrls.set(key, url);
+  return url;
 }
 
 export function getCurrentPaletteRgba(ctx: StudioContext): Uint8Array {
