@@ -1,0 +1,54 @@
+# 3D Design workspace: UX review
+
+Scope: the 3D Design workspace only (`src/ui/studio/*`, `src/ui/studio-panel.ts`, `src/studio/*`).
+Checked in the running app with the default keymap and the ribbon on, at several window sizes.
+Comparable tile/voxel modellers and browser texture editors were used only as a yardstick.
+
+## What was checked
+
+- Viewport toolbar: Move / Resize / Rotate / Pivot / Paint 3D, World / Local, Snap, camera strip, nav bar.
+- Gizmos: drag with the mouse, Blender-style modal G / R / S, Ctrl held during a drag.
+- Camera views: Fit, Front, Top, Side, Iso, ribbon and View menu entries that click them.
+- Outliner: selection, eye / lock, rename, delete, keyboard access.
+- Inspector: position / size / pivot / rotation fields, px vs block units, To Grid.
+- UV editor 2D, pixel painter, palette and texture slots: looked at in Split and 3D layouts.
+  No blocking issues found there in this pass.
+
+## Fixed
+
+| Problem | Fix |
+| --- | --- |
+| Grid snap did nothing useful: drags snapped the *offset* by 1/32 block, so parts that started off-grid stayed off-grid, and the gizmo never jumped. | Snap now lands the part's minimum corner (or the resized edge) on absolute grid lines. The gizmo is moved to the snapped spot while dragging. Same rules for modal G / R / S. Rotation snaps to 15°. |
+| Snap step did not match the visible grid. | Default step is 1/16 block (one texel), with a compact step picker next to Snap: 1/16, 1/8, 1/4, 1/2, 1. Choice and on/off are remembered. |
+| No way to drag freely without turning Snap off. | Hold **Ctrl** while dragging to invert snap (Blender convention). The HUD says "Snap 1/16 (Ctrl inverts)" or "Snap off". |
+| Ctrl + press on a gizmo handle panned the camera instead of grabbing. | Orbit controls are paused when the press lands on a gizmo axis. |
+| Snap button state was hidden when the ribbon is on. | Snap and the step picker live in the always-visible camera strip. The button has a clear on state and `aria-pressed`. |
+| Inspector typed values were silently rounded to 1/32 block, and the spinner step ignored the grid. | Typed values are kept as typed (4 decimals). The spinner step follows the grid step (or 1/64 block when snap is off). Rotation steps by 15° with snap on. |
+| "Snap Px" button only rounded to 1/32. | Renamed **To Grid**: snaps both box edges to the current grid step. |
+| The 1/16 floor sub-grid was drawn half a texel off, so cube edges sat between lines. | Sub-grid lines are on texel edges and a little brighter. |
+| Cell Bounds toggle also hid the floor grid and the origin axes. | It hides only the 1×1×1 cell wireframe. Origin axes keep their own outliner toggle. |
+| The ⌂ button and Iso did the same thing, and nav bar / View menu "Fit" just reset to Iso. | ⌂ is now **Fit** (frames the selected part). Nav bar and View → Fit use it. |
+| World / Local state was invisible with the ribbon on. | The World / Local button sits next to Snap, shows its state, and X / ribbon / button share one code path with a status message. |
+| Delete key did nothing in the default keymap. | Delete removes the selected part in Edit mode (undoable). Shortcut list updated. |
+| Deleting the last part silently did nothing. | Status bar explains why. A successful delete says "Ctrl+Z to undo". |
+| Outliner rows were mouse-only. | Rows are focusable: Up / Down move, Enter / Space select, with a focus ring. |
+| In the 3D layout, the paint quickbar covered the wider camera strip. | The quickbar reserves room for the strip and wraps instead. |
+
+Snapping math lives in `src/core/studio/grid-snap.ts` and is covered by `tests/studio-grid-snap.test.ts`.
+
+## Left as is, and why
+
+- **Inspector size edits grow from the centre.** An odd size in texels puts both edges on half texels. Changing the anchor would change how every existing size edit behaves. Use To Grid, or drag the gizmo with snap on.
+- **Switching to the 3D layout turns on Paint mode, and it stays on after going back to Split.** The mode is clearly shown, and it may be intended. Flagged only.
+- **Fit frames tightly on small parts.** This is the existing framing distance. Fine for detail work, but a little close for thin parts.
+- **No cursor-coordinate readout in texels while hovering.** This would be a new feature, not a fix.
+- **UV editor, pixel painter and palette** got only a visual pass in this round, not a click-through of every tool.
+
+## Recommendations
+
+1. Add a hover readout of the cursor position in texels on the floor or face under the mouse. It makes snapped placement predictable.
+2. Add an option for edge-anchored size edits in the inspector (min / centre / max), so typed sizes keep one edge fixed.
+3. Add face-snap ("stick to surface") placement for new parts, the way tile-based modellers build on existing faces.
+4. Give Paint mode its own remembered state per layout, so going back to Split restores Edit mode.
+5. Add a texel-density warning when a part's UV area does not match 16 px per block.
+6. Add a short on-canvas hint the first time snap is used: "Ctrl inverts snap".
