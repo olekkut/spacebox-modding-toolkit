@@ -9,6 +9,7 @@ import {
   type TextureLayer,
 } from '../../core/model-studio';
 import { createFieldSchemaRegistry } from '../../core/spacebox-help';
+import { shareUnchangedLayers, trimUndoToBudget } from './undo-layer-sharing';
 import type { StudioWorkspace } from '../../core/studio-workspace';
 import type { GameMode, PlayerSpawnParameters } from '../../core/player';
 import type { ItemJSON } from '../../core/items';
@@ -105,8 +106,11 @@ export function pushBlockUndo(host: HistoryStoreHost): void {
   host.pulseActivity('edit');
   host.scheduleAutosave();
   const h = historyForCurrentBlock(host);
-  h.undo.push({ ...cloneProjectSnapshot(host.project), at: Date.now() });
+  const snap: ProjectSnapshot = { ...cloneProjectSnapshot(host.project), at: Date.now() };
+  shareUnchangedLayers(snap, h.undo.at(-1));
+  h.undo.push(snap);
   if (h.undo.length > 30) h.undo.shift();
+  trimUndoToBudget(h.undo);
   h.redo = [];
   host.wsRedo = [];
 }
@@ -387,7 +391,10 @@ export function undoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const prev = h.undo.pop();
   if (prev) {
-    h.redo.push(cloneProjectSnapshot(host.project));
+    const now = cloneProjectSnapshot(host.project);
+    shareUnchangedLayers(now, prev);
+    h.redo.push(now);
+    trimUndoToBudget(h.redo);
     applyBlockSnapshot(host, prev);
     return true;
   }
@@ -406,7 +413,10 @@ export function redoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const next = h.redo.pop();
   if (next) {
-    h.undo.push(cloneProjectSnapshot(host.project));
+    const now = cloneProjectSnapshot(host.project);
+    shareUnchangedLayers(now, next);
+    h.undo.push(now);
+    trimUndoToBudget(h.undo);
     applyBlockSnapshot(host, next);
     return true;
   }
