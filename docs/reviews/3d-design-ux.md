@@ -82,6 +82,27 @@ A second pass checked the tools that predate 6-Face mode:
 - **Texture ids.** Ids restarted on every page load, so a texture added after a reload could take the id of a saved one and faces mixed the two up. New ids are unique across loads, and duplicates in restored autosaves are repaired.
 - Checked and fine: symmetry mirrors inside the face under the cursor, painting after Flip U, Flip V or Rot 90 lands where you click, Compare and Gen Inactive cover every face texture.
 
+### Outliner, inspector, gizmo, export and keyboard
+
+A third pass checked editing, undo, export and keyboard use:
+
+- **Cylinder radius.** Typing in the Radius field rebuilt the inspector after every key, so focus left the field and only one digit was typed. The field now keeps focus, and position and size update in place.
+- **Rename undo.** Renaming a part twice in the inspector merged both renames into one undo step. Each rename is now its own step.
+- **Locked parts.** Delete removed a locked part. It now leaves it and says to unlock it in the outliner first.
+- **Gizmo click.** A click on the gizmo that moved nothing added an undo step and cleared Redo. Undo is now recorded only when the part really moves.
+- **Plain cube export.** Whether a block was exported as a plain cube (Size and textures, no .obj) depended on a stored flag. Cubes whose mode was detected from their faces became .obj models, half-height slabs became full cubes, and edited multi-cell blocks lost their Size. Export now decides from the block's shape: one unrotated box with no hidden faces that fills its cells, in 1-Face or 6-Face mode. A round-trip test exports such blocks and imports them again, and compares mode, texture names, Size and the texels of every layer.
+- **Leaving with unsaved changes.** Closing or reloading the tab with unsaved edits gave no warning, and a recovery snapshot still waiting on its 1.2-4 s delay was lost. The browser now asks before leaving while any open document has unsaved changes, and the waiting snapshot is written as soon as the page is hidden.
+- **Keyboard.** Texture rows in the Textures panel take focus: Enter or Space edits the texture, F2 renames it, Delete removes it when no face uses it, and Up / Down move between rows. F2 renames the focused part in the outliner. Enter and Esc in a rename field return focus to the row. Keys the Textures list handles no longer also reach the 3D Design shortcuts, so Delete on a texture row does not delete the selected part.
+- **Screen readers.** Toggle and segment buttons (Edit / Paint, viewport tools, draw tools, layers, layouts, inspector tabs, cube-map modes, quickbar sizes and opacities, Wireframe, Grid, Cell Bounds, Turntable, State) showed their state only with a colour. They now also set `aria-pressed`, from the first render on.
+- **Undo after deleting a block.** Undo history is kept per block id, and deleting a block left its history behind. A block added later with the same id could undo into the deleted block's parts and textures. Adding a block now drops any history under its id.
+- **Big textures.** With a 2048 px texture, adding a part or undoing took about 0.8 s, and each undo step kept a full copy of every texture: thirty steps of three 16 MiB layers come to about 1.4 GiB for one block. Now:
+  - an undo step shares the layers that did not change with the step before it, and a block's history is held to 256 MiB of texture data (keeping at least 5 steps). Twenty steps that leave the texture alone took about 70 MB instead of about 1 GB;
+  - the block list keeps the old thumbnail while editing and redraws it once edits pause (the 3D thumbnail was about 480 ms of every edit);
+  - texture icons in the outliner and Textures list are sampled to 48 px and encoded only when their pixels change;
+  - the colour picker's This Texture palette is worked out only while that tab shows, and samples textures over 256x256.
+  - Result: adding a part now takes about 90 ms with a 2048 px texture (was 810 ms), undo about 110 ms (was 820 ms), and about 25 ms on a normal block (was 95 ms). With 160 parts, packing the new part's UVs takes up to 26 ms, which was left as is.
+- Checked and fine: restoring an autosave clears undo history; multi-part blocks keep their parts through export and import (bounds differ only by rotation, faceting and touching parts that merge).
+
 ## Recommendations
 
 1. Add a hover readout of the cursor position in texels on the floor or face under the mouse. It makes snapped placement predictable.

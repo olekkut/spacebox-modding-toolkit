@@ -87,6 +87,14 @@ Done in the follow-up change: items 1–6 below, plus the missing snap quarters 
 
 Done in the second follow-up: item 7 (the shell switches workspace on `hashchange` and `popstate`, and workspace switches push a history entry, so Back, Forward and pasted links work), and the rest of item 8: property captions in the Recipes, Disassembly, Loot, Generation, Tutorials and Sounds panels are tied to their fields with `for`, the progress bar's icon-only Cancel button has a name, and the texture painter's colour picker has an H/S/L row next to Hex and RGB.
 
+Done in a third pass (Ship Builder, file pickers, Blocks panel and leaving the page):
+
+- **Same file twice.** Picking the same file again in a file picker did nothing, because the browser sends no change event for an unchanged value. The Ship Builder (GameSet, model, profile), Mobs, Overview and Sounds pickers now clear the value after reading it, so a file edited outside the app can be loaded again.
+- **Ship Builder Target menu.** After Undo, Redo or Load Profile the Target menu still showed the old profile. It now follows the profile, and a loaded custom profile is listed as "Custom: <name>".
+- **Blocks panel.** Duplicating the same block twice gave two blocks with one id, whose files overwrite each other on export, and New Block could take an existing id after a delete. Undo did not remove the new block either. New Block and Duplicate now make the id unique, and one Undo removes the block.
+- **Leaving the page.** Closing or reloading with unsaved changes gave no warning. The browser now asks first, and a recovery snapshot that is waiting to be written is written as soon as the page is hidden.
+- Checked and fine in the Ship Builder: export and generator limits, crop, and undo of place and erase.
+
 ## Recommendations (priority order)
 
 1. **Use one Undo/Redo.** The panel-local Undo/Redo buttons in Recipes, Disassembly, Loot, Tutorials and Ships duplicate the title-bar Undo/Redo, and some of them also reset the "last saved" snapshot. Route them through the shared history and remove the panel buttons.
