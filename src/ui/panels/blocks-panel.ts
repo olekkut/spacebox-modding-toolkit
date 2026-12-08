@@ -1203,7 +1203,7 @@ export class BlocksPanel {
     const moveUpBtn = this.container.querySelector('#blk-move-up-btn') as HTMLButtonElement | null;
     moveUpBtn?.addEventListener('click', () => {
       if (this.selectedIndex > 0) {
-        this.store.pushUndo();
+        this.store.pushWorkspaceUndo();
         const temp = projects[this.selectedIndex - 1]!;
         projects[this.selectedIndex - 1] = projects[this.selectedIndex]!;
         projects[this.selectedIndex] = temp;
@@ -1217,7 +1217,7 @@ export class BlocksPanel {
     const moveDownBtn = this.container.querySelector('#blk-move-down-btn') as HTMLButtonElement | null;
     moveDownBtn?.addEventListener('click', () => {
       if (this.selectedIndex < projects.length - 1) {
-        this.store.pushUndo();
+        this.store.pushWorkspaceUndo();
         const temp = projects[this.selectedIndex + 1]!;
         projects[this.selectedIndex + 1] = projects[this.selectedIndex]!;
         projects[this.selectedIndex] = temp;
@@ -1234,12 +1234,10 @@ export class BlocksPanel {
         this.callbacks?.onError('Cannot delete the last remaining block in workspace.');
         return;
       }
-      this.store.pushUndo();
-      const removed = projects.splice(this.selectedIndex, 1)[0];
-      if (this.selectedIndex >= projects.length) {
-        this.selectedIndex = projects.length - 1;
-      }
-      this.store.activeBlockIndex = this.selectedIndex;
+      // deleteBlock records a block-list undo step, so one Undo brings the block back.
+      const removed = projects[this.selectedIndex];
+      if (!this.store.deleteBlock(this.selectedIndex)) return;
+      this.selectedIndex = this.store.activeBlockIndex;
       this.store.markDirty(`Blocks/${removed?.meta.blockId ?? 'deleted'}`, 'block');
       this.callbacks?.onStatus(`Deleted block ${removed?.meta.blockId}`);
     });

@@ -192,6 +192,18 @@ describe('BlocksPanel Component Unit Tests', () => {
     expect(store.workspace.projects[prevIdx]!.meta.blockId).toBe(newId);
     expect(store.workspace.projects[newIdx]!.meta.blockId).toBe(prevId);
 
+    // One Undo puts the order back
+    expect(store.undo('studio')).toBe(true);
+    expect(store.workspace.projects[prevIdx]!.meta.blockId).toBe(prevId);
+    expect(store.workspace.projects[newIdx]!.meta.blockId).toBe(newId);
+
+    // Delete, then one Undo brings the block back
+    const countBeforeDelete = store.workspace.projects.length;
+    container.querySelector<MockElement>('#blk-delete-btn')?.click();
+    expect(store.workspace.projects.length).toBe(countBeforeDelete - 1);
+    expect(store.undo('studio')).toBe(true);
+    expect(store.workspace.projects.length).toBe(countBeforeDelete);
+
     panel.destroy();
   });
 

@@ -38,7 +38,7 @@ import {
 import {
   buildHistoryTimeline, canRedoOnHost, canUndoOnHost, deleteLanguageFileOnHost,
   deletePresetOnHost, deleteStructureOnHost, historyForCurrentBlock, populateEntityBaselines,
-  pushBlockUndo, pushEntityChangeOnHost, redoEntityOnHost, redoOnHost, renameItemOnHost,
+  pushBlockUndo, pushEntityChangeOnHost, pushWorkspaceUndoOnHost, redoEntityOnHost, redoOnHost, renameItemOnHost,
   renameProjectBlockIdOnHost, setLanguageFileOnHost, setPresetOnHost, setShipPhysicsOnHost,
   setStructureOnHost, undoEntityOnHost, undoOnHost, updatePackConfigOnHost,
 } from './store/undo-history';
@@ -348,6 +348,8 @@ export class StudioStore {
   }
 
   pushUndo(): void { pushBlockUndo(this); }
+  /** Undo step for a change to the block list itself (order, add, remove), not to one block's model. */
+  pushWorkspaceUndo(): void { pushWorkspaceUndoOnHost(this); }
   /** @internal */
   captureEntityBaselines(): void { populateEntityBaselines(this, true); }
   /** Seeds missing entity baselines after lazy panel default initialization without overwriting active baselines. */
