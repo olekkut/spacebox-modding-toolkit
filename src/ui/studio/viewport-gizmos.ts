@@ -243,14 +243,36 @@ export function setBlenderCameraView(ctx: StudioContext, view: BlenderCameraView
   ctx.cb.onStatus(`Camera: ${view[0]!.toUpperCase()}${view.slice(1)}`);
 }
 
+/**
+ * Frames the whole model (at least the 1x1x1 block cell), keeping the current view direction. Used when a block is
+ * opened, so a 2x3x2 block does not start with the camera inside it.
+ */
+export function frameWholeModel(ctx: StudioContext): void {
+  const min = [-0.5, -0.5, -0.5], max = [0.5, 0.5, 0.5];
+  for (const el of ctx.store.project.elements) {
+    if (el.visible === false) continue;
+    const b = getElementBounds(el);
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a]!, b.center[a]! - b.size[a]! / 2);
+      max[a] = Math.max(max[a]!, b.center[a]! + b.size[a]! / 2);
+    }
+  }
+  const center = [0, 1, 2].map((a) => (min[a]! + max[a]!) / 2);
+  const radius = Math.max(0.45, Math.hypot(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) * 0.85);
+  const dir = ctx.camera.position.clone().sub(ctx.orbit.target);
+  if (dir.lengthSq() < 1e-4) dir.set(1.3, 1.05, 1.55);
+  dir.normalize();
+  ctx.orbit.target.set(center[0]!, center[1]!, center[2]!);
+  ctx.camera.position.copy(ctx.orbit.target).addScaledVector(dir, radius * 2.2);
+  ctx.orbit.update();
+  requestStudioRender(ctx);
+}
+
 export function frameSelectedPart(ctx: StudioContext): void {
   const sel = selectedElement(ctx);
   if (!sel) {
-    ctx.orbit.target.set(0, 0, 0);
-    ctx.camera.position.set(1.3, 1.05, 1.55);
-    ctx.orbit.update();
-    requestStudioRender(ctx);
-    ctx.cb.onStatus('Framed origin');
+    frameWholeModel(ctx);
+    ctx.cb.onStatus('Framed the whole model');
     return;
   }
   const center = getElementWorldCenter(sel);

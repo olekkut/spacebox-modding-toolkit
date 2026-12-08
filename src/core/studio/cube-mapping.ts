@@ -490,6 +490,21 @@ export function composeCubeCross(
   return { width, height, layout, rgba, cellRects };
 }
 
+/** The face texture pixel shown at cross pixel `(px, py)`: texture name and pixel coords, or null off the cross. */
+export function cubeCrossTexelAt(
+  project: StudioProject,
+  layout: CubeCrossLayout,
+  px: number,
+  py: number,
+): { face: StudioFaceName; spaceboxFace: string; texture: string; x: number; y: number } | null {
+  const box = project.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+  const cell = layout.cells.find((c) => px >= c.rect[0] && px < c.rect[2] && py >= c.rect[1] && py < c.rect[3]);
+  if (!box || !cell) return null;
+  const { slot, i } = crossTexel(project, box, cell, Math.floor(px), Math.floor(py));
+  const p = i / 4;
+  return { face: cell.studioFace, spaceboxFace: cell.spaceboxFace, texture: slot.name ?? '', x: p % slot.width, y: Math.floor(p / slot.width) };
+}
+
 /** Maps a pixel `(px, py)` on the unfolded cross to its face cell + local pixel coords, or null off the cross. */
 export function cubeCrossCellAt(
   px: number,

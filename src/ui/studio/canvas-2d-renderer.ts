@@ -4,7 +4,7 @@
 import type * as THREE from 'three';
 import {
   activeTextureSlotId, composeCubeCross, computeElementUvSegments,
-  cubeCrossCellAt, detectCubeMapping, elementUvRects, findTextureSlot, isUnitCubicBox, planCubeCross,
+  cubeCrossCellAt, detectCubeMapping, elementUvRects, faceNativeSize, findTextureSlot, isUnitCubicBox, planCubeCross,
   type CubeCrossLayout, type StudioBox, type StudioFaceName, type StudioProject, type StudioTextureSlot, type UVRectPx,
 } from '../../core/model-studio';
 import {
@@ -520,9 +520,23 @@ export function renderCanvas2d(ctx: StudioContext): void {
     ) {
       const [hx, hy] = ctx.hover2dPx;
       const minOff = -Math.floor((ctx.brushSize - 1) / 2);
+      let bx = hx + minOff, by = hy + minOff, bw = ctx.brushSize, bh = ctx.brushSize;
+      const cell = cross ? cubeCrossCellAt(hx, hy, cross) : null;
+      const box = cell ? (proj.elements.find((e) => e.kind === 'box') as StudioBox | undefined) : undefined;
+      if (cell && box) {
+        // A face drawn larger than its texture paints whole texels: outline the texels the brush will change.
+        const [nw, nh] = faceNativeSize(box.faces[cell.studioFace].uv, box.faces[cell.studioFace].rotation);
+        const kx = (cell.rect[2] - cell.rect[0]) / nw, ky = (cell.rect[3] - cell.rect[1]) / nh;
+        if (kx > 1 || ky > 1) {
+          bx = cell.rect[0] + (Math.floor((hx - cell.rect[0]) / kx) + minOff) * kx;
+          by = cell.rect[1] + (Math.floor((hy - cell.rect[1]) / ky) + minOff) * ky;
+          bw = ctx.brushSize * kx;
+          bh = ctx.brushSize * ky;
+        }
+      }
       ctx2d.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx2d.lineWidth = 1;
-      ctx2d.strokeRect((hx + minOff) * z + 0.5, (hy + minOff) * z + 0.5, ctx.brushSize * z - 1, ctx.brushSize * z - 1);
+      ctx2d.strokeRect(bx * z + 0.5, by * z + 0.5, bw * z - 1, bh * z - 1);
     }
   }
 

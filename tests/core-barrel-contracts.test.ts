@@ -140,6 +140,7 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'createStudioTexture',
   'createTextureSlot',
   'cubeCrossCellAt',
+  'cubeCrossTexelAt',
   'decodePngToRgba',
   'detectCubeMapping',
   'dimGlowColor',

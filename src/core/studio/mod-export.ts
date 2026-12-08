@@ -357,7 +357,13 @@ export function emitNativeCubeBlockFiles(
         activeMap[cell.spaceboxFace] = existing.name;
         inactiveMap[cell.spaceboxFace] = existing.hasOff ? existing.offName : existing.name;
       } else {
-        const name = `${id}_${cell.spaceboxFace.toLowerCase()}`;
+        // A face that shows a whole texture keeps that texture's file name (vendingMachineFront stays
+        // vendingMachineFront); faces cut from part of a texture get a per-face name.
+        const slot = findTextureSlot(projectIn, box.faces[cell.studioFace].textureId);
+        const faceName = `${id}_${cell.spaceboxFace.toLowerCase()}`;
+        const own = ft === slot && slot.name ? slot.name.replace(/\.png$/i, '').replace(/[^A-Za-z0-9_-]/g, '_') : '';
+        let name = own && !uniqueFaces.some((u) => u.name === own) ? own : faceName;
+        while (uniqueFaces.some((u) => u.name === name)) name += '_b';
         const offName = `${name}Off`;
         const hasOff = layerHasPixels(ft, 'off');
         const hasEm = layerHasPixels(ft, 'em');

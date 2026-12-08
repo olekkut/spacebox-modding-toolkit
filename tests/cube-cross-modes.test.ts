@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyCrossBufferToSlots,
+  buildCustomBlockModFiles,
   composeCubeCross,
   createBoxElement,
   createPresetProject,
   cubeCrossCellAt,
+  cubeCrossTexelAt,
   detectCubeMapping,
   facesDifferingFromForward,
   findTextureSlot,
@@ -109,6 +111,24 @@ describe('6-Face Cross layout', () => {
     // Right and Back show the same side pixel unchanged; without the base they would overwrite the edit.
     applyCrossBufferToSlots(p, 'on', cross.rgba, cross.layout, base);
     expect(readPixel(findTextureSlot(p, 'side'), 'on', 5, 5)).toEqual([9, 9, 9, 255]);
+  });
+
+  it('reads out the face texture pixel under the cursor', () => {
+    const p = vendingLike();
+    const layout = planCubeCross(p);
+    expect(cubeCrossTexelAt(p, layout, 40, 40)).toMatchObject({ spaceboxFace: 'Forward', texture: 'front.png', x: 8, y: 8 });
+    expect(cubeCrossTexelAt(p, layout, 1, 1)).toBeNull();
+  });
+
+  it('exports faces that show a whole texture under that texture file name', () => {
+    const p = vendingLike();
+    p.meta.blockId = 'vend_test';
+    p.meta.modelObj = undefined;
+    const files = buildCustomBlockModFiles(p);
+    const keys = Object.keys(files);
+    for (const n of ['front', 'side', 'top']) expect(keys.some((k) => k.endsWith(`/${n}.png`))).toBe(true);
+    const json = JSON.parse(new TextDecoder().decode(files[keys.find((k) => k.endsWith('vend_test.json'))!]!));
+    expect(json.Textures.Active).toMatchObject({ Forward: 'front', Left: 'side', Right: 'side', Back: 'side', Up: 'top', Down: 'top' });
   });
 
   it('finds the face under a cross pixel and nothing in the margins', () => {

@@ -119,6 +119,7 @@ export {
   boxFaceDims,
   composeCubeCross,
   cubeCrossCellAt,
+  cubeCrossTexelAt,
   detectCubeMapping,
   faceNativeSize,
   faceTexelAt,

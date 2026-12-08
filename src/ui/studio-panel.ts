@@ -34,12 +34,15 @@ import {
 import { formatTexelPoint } from './studio/texel-readout';
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
-  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, pickAt3dEvent, placePendingAt3dEvent,
+  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, pickAt3dEvent, placePendingAt3dEvent,
   setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
 export type { StudioCallbacks } from './studio/studio-state-and-shell';
+
+/** Block last framed per studio, so opening another block frames it once (undo and edits never move the camera). */
+const lastFramedBlock = new WeakMap<StudioContext, string>();
 
 function syncStudioAll(ctx: StudioContext): void {
   q(ctx, '#st-pack-badge').textContent = String(ctx.store.workspace.projects.length);
@@ -48,6 +51,11 @@ function syncStudioAll(ctx: StudioContext): void {
   renderElementProps(ctx);
   renderMeta(ctx);
   rebuildMeshOnly(ctx);
+  const blockKey = `${ctx.store.activeBlockIndex}:${ctx.store.project.meta.blockId}`;
+  if (ctx.renderer && ctx.orbit && lastFramedBlock.get(ctx) !== blockKey) {
+    lastFramedBlock.set(ctx, blockKey);
+    frameWholeModel(ctx);
+  }
   syncTransformGizmo(ctx);
   syncGpuTextures(ctx);
   syncCubeMapBar(ctx);

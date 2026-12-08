@@ -516,7 +516,7 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
 
     store.selectedPartId = null;
     frameSelectedPart(ctx);
-    expect(statuses.some((s) => s.includes('Framed origin'))).toBe(true);
+    expect(statuses.some((s) => s.includes('Framed the whole model'))).toBe(true);
 
     // Modal transforms (G / R / S) + axis guides + confirm / cancel + guards
     startModalTransform(ctx, 'grab');

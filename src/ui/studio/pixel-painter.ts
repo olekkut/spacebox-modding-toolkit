@@ -3,7 +3,7 @@
 
 import type * as THREE from 'three';
 import {
-  CUBE_CROSS_LAYOUT, activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt,
+  CUBE_CROSS_LAYOUT, activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt, cubeCrossTexelAt,
   detectCubeMapping, dimGlowColor, elementUvRects, facesDifferingFromForward, planCubeCross, readPixel,
   resizeProjectTexture, scaleCubeFaceTextures, stampBevel, stampHazardStripes, stampRivets, switchCubeMapping,
   type CubeMappingMode, type StudioTexture, type TextureLayer, type UVRectPx,
@@ -161,7 +161,14 @@ export function flushCrossSession(ctx: StudioContext, allLayers: boolean): void 
   const sess = ctx.activeCrossSession;
   if (!sess) return;
   const layers: TextureLayer[] = allLayers ? ['on', 'off', 'em'] : [ctx.store.activeLayer];
-  for (const l of layers) applyCrossBufferToSlots(ctx.store.project, l, sess.tex[l], sess.layout, sess.base[l]);
+  for (const l of layers) {
+    applyCrossBufferToSlots(ctx.store.project, l, sess.tex[l], sess.layout, sess.base[l]);
+    // Re-read the cross from the face textures: a face drawn larger than its texture shows the whole texel it
+    // painted, and faces sharing the texture show the stroke right away.
+    const fresh = composeCubeCross(ctx.store.project, l, sess.layout).rgba;
+    sess.tex[l] = fresh;
+    sess.base[l] = fresh.slice();
+  }
   syncGpuTextures(ctx);
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);
@@ -485,10 +492,10 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     if (hoverChanged) {
       const dims = getCanvasTexDims(ctx);
       if (dims.cross) {
-        const cell = cubeCrossCellAt(px, py, dims.cross);
-        q(ctx, '#st-px-readout').textContent = cell
-          ? `Px ${cell.localX}, ${cell.localY} (${layer}) • ${cell.spaceboxFace}`
-          : `Px ${px}, ${py} (empty cross margin)`;
+        const hit = cubeCrossTexelAt(proj, dims.cross, px, py);
+        q(ctx, '#st-px-readout').textContent = hit
+          ? `${hit.spaceboxFace}: px ${hit.x}, ${hit.y} (${layer})${hit.texture ? ` in ${hit.texture}` : ''}`
+          : 'Outside the six faces';
       } else {
         const regions = elementUvRects(proj);
         const tileHit = regions.find(
