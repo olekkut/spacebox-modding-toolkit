@@ -348,7 +348,8 @@ export function uvHoverCursor(ctx: StudioContext, e: PointerEvent): string {
  * After a face gets another texture, a 1-Face / 6-Face block follows what its faces now use (one texture on all six
  * reads as 1-Face, several as 6-Face) instead of keeping a stale mode. Custom UV stays as chosen.
  */
-function redetectCubeMapping(ctx: StudioContext): void {
+/** Drops a stored 1-Face / 6-Face mode after an edit that may have changed the layout, so the bar shows what the UVs are now. */
+export function redetectCubeMapping(ctx: StudioContext): void {
   const meta = ctx.store.project.meta;
   if (meta.cubeMapping === 'single' || meta.cubeMapping === 'six_face') delete meta.cubeMapping;
   ctx.activeCrossSession = null;

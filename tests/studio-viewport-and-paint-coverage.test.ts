@@ -978,6 +978,16 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     uvModeSel.dispatchEvent(domEv('change'));
     expect((store.project.elements[0] as StudioBox).uvMode).toBe('box');
     expect(detectCubeMapping(store.project)).toBe('custom');
+
+    // Auto-UV on a 1-Face cube packs the faces into a net: the 1-Face mode must not stay on either.
+    const unwrapCube = createPresetProject(STUDIO_PRESETS[0]!.key);
+    unwrapCube.elements = [createBoxElement({ from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] })];
+    unwrapCube.meta.cubeMapping = 'single';
+    store.addProject(unwrapCube, true);
+    ctx.syncAll();
+    expect(detectCubeMapping(store.project)).toBe('single');
+    root.querySelector<HTMLElement>('#st-unwrap')!.click();
+    expect(detectCubeMapping(store.project)).toBe('custom');
   });
 
   it('covers block-explorer-and-io: block filter/select/delete, starter modal, file/drop imports, inspector tabs, raw JSON, metadata inputs, and exports', async () => {

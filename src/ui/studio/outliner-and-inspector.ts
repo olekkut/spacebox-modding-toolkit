@@ -41,7 +41,7 @@ import {
 import { loadSizeAnchor, saveSizeAnchor, setElementSizeAnchored, type SizeAnchor } from './size-anchor';
 import { isStickToSurface, setPendingPlacement } from './surface-placement';
 import { texelDensityWarning } from './texel-density';
-import { selectTextureSlot } from './uv-editor-2d';
+import { redetectCubeMapping, selectTextureSlot } from './uv-editor-2d';
 import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizmo } from './viewport-3d';
 
 export function deleteSelectedPart(ctx: StudioContext): void {
@@ -552,6 +552,7 @@ export function bindOutlinerToolbar(ctx: StudioContext): void {
   q(ctx, '#st-unwrap').addEventListener('click', () => {
     pushStudioUndo(ctx);
     autoUnwrapProject(ctx.store.project, { preservePixels: true });
+    redetectCubeMapping(ctx);
     allocateGpuTextures(ctx);
     ctx.syncAll();
     emitStoreChange(ctx, 'paint');
