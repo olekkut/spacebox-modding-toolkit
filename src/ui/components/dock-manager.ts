@@ -250,6 +250,7 @@ export class DockManager {
   private z = 500;
   private menu: HTMLElement | null = null;
   private menuOff: ((ev: Event) => void) | null = null;
+  private menuKey: ((ev: KeyboardEvent) => void) | null = null;
   private preview: HTMLElement;
   private snapOverlay: SnapOverlayController;
   private doc: Doc;
@@ -1760,7 +1761,19 @@ export class DockManager {
       }
     };
     this.menuOff = off;
-    if (typeof window !== 'undefined') window.addEventListener('pointerdown', off, true);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
+      this.closeMenu();
+      anchor.focus?.();
+    };
+    this.menuKey = onKey;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerdown', off, true);
+      window.addEventListener('keydown', onKey, true);
+    }
+    (m.querySelector('button:not([disabled])') as HTMLElement | null)?.focus?.();
   }
 
   private closeMenu(): void {
@@ -1768,6 +1781,8 @@ export class DockManager {
       window.removeEventListener('pointerdown', this.menuOff, true);
     }
     this.menuOff = null;
+    if (this.menuKey && typeof window !== 'undefined') window.removeEventListener('keydown', this.menuKey, true);
+    this.menuKey = null;
     this.menu?.remove();
     this.menu = null;
   }

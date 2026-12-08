@@ -182,6 +182,57 @@ describe('ribbon', () => {
     expect(dup).toBe(1);
   });
 
+  it('closes the workspace menu on Escape and on a click outside the ribbon', () => {
+    const doc = (globalThis as any).document;
+    const docListeners: Record<string, Array<(e: any) => void>> = {};
+    doc.addEventListener = (t: string, fn: (e: any) => void) => { (docListeners[t] ??= []).push(fn); };
+    const { host } = setup();
+    const menu = () => host.querySelector('#ribbon-ws-menu').classList.contains('open');
+    host.querySelector('[data-rb="ws-menu"]').click();
+    expect(menu()).toBe(true);
+    for (const fn of docListeners.keydown ?? []) fn({ key: 'Escape', preventDefault() {} });
+    expect(menu()).toBe(false);
+    host.querySelector('[data-rb="ws-menu"]').click();
+    expect(menu()).toBe(true);
+    const outside = doc.createElement('div');
+    for (const fn of docListeners.mousedown ?? []) fn({ target: outside });
+    expect(menu()).toBe(false);
+    delete doc.addEventListener;
+  });
+
+  it('Duplicate only matches duplicate labels, not other Copy actions', async () => {
+    const { DUPLICATE_LABEL } = await import('../src/ui/components/ribbon');
+    for (const ok of ['Duplicate', 'Copy', 'Duplicate Mob', 'Duplicate Selected Block', 'Duplicate Chapter']) expect(DUPLICATE_LABEL.test(ok), ok).toBe(true);
+    for (const no of ['Copy Sound Key', 'Copy to Pack', 'Duplicates found here']) expect(DUPLICATE_LABEL.test(no), no).toBe(false);
+  });
+
+  it('Raw JSON finds the "{ } Raw JSON" section buttons', () => {
+    const raw = RIBBON_GROUPS.mod.flatMap((g) => g.buttons).find((b) => b.id === 'rb-raw')!;
+    const re = (raw.target as { find: RegExp }).find;
+    for (const label of ['{ } Raw JSON', '{ } JSON', 'Raw JSON']) expect(re.test(label), label).toBe(true);
+  });
+
+  it('checkbox toggles found by label show the checkbox state', () => {
+    const { ribbon, page } = setup();
+    const mod = page.querySelector('#ws-mod');
+    const doc = (globalThis as any).document;
+    const label = doc.createElement('label');
+    const box = doc.createElement('input');
+    box.attributes.type = 'checkbox';
+    label.appendChild(box);
+    const text = doc.createElement('span');
+    text.textContent = 'Wireframe';
+    label.appendChild(text);
+    mod.appendChild(label);
+    ribbon.setTab('View');
+    const btn = () => (ribbon as any).root.querySelector('[data-rb-id="rb-wire"]');
+    ribbon.refresh();
+    expect(btn().classList.contains('on')).toBe(false);
+    box.checked = true;
+    ribbon.refresh();
+    expect(btn().classList.contains('on')).toBe(true);
+  });
+
   it('every ribbon button has an icon', () => {
     for (const ws of Object.values(RIBBON_GROUPS)) {
       for (const g of ws) for (const btn of g.buttons) expect(RIBBON_ICON_NAMES, btn.id).toContain(btn.icon);

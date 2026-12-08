@@ -343,6 +343,23 @@ function isControlClick(target: HTMLElement | null, header: HTMLElement): boolea
   return false;
 }
 
+/**
+ * Lets a click-to-collapse header work from the keyboard too: it joins the tab order,
+ * announces itself as a toggle button and flips on Enter/Space (only when the header
+ * itself has focus, so typing in a control inside it is untouched).
+ */
+export function bindHeaderKeys(header: HTMLElement, toggle: () => boolean, collapsed: boolean): void {
+  header.tabIndex = 0;
+  header.setAttribute?.('role', 'button');
+  header.setAttribute?.('aria-expanded', String(!collapsed));
+  header.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.target !== header || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault?.();
+    const collapsedNow = toggle(); // call first: an optional-call below would skip its arguments
+    header.setAttribute?.('aria-expanded', String(!collapsedNow));
+  });
+}
+
 export function attachCollapsibleBoxes(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('.box').forEach((box) => {
     const h2 = box.querySelector<HTMLElement>('h2');
@@ -355,21 +372,33 @@ export function attachCollapsibleBoxes(root: HTMLElement): void {
     if (header.dataset.collapseBound === '1') return;
     header.dataset.collapseBound = '1';
     h2.classList.add('collapsible-h2');
-    header.addEventListener('click', (e: MouseEvent) => {
-      if (isControlClick(e.target as HTMLElement, header)) return;
+    const toggleBox = (): boolean => {
       const collapsed = box.classList.toggle('collapsed');
       box.classList.toggle('box-collapsed', collapsed);
       header.dataset.expanded = String(!collapsed);
+      header.setAttribute?.('aria-expanded', String(!collapsed));
+      return collapsed;
+    };
+    header.addEventListener('click', (e: MouseEvent) => {
+      if (isControlClick(e.target as HTMLElement, header)) return;
+      toggleBox();
     });
+    bindHeaderKeys(header, toggleBox, box.classList.contains('collapsed'));
   });
 
   root.querySelectorAll<HTMLElement>('.dcc-sec-hdr').forEach((hdr) => {
     if (hdr.dataset.collapseBound === '1') return;
     hdr.dataset.collapseBound = '1';
+    const toggleSec = (): boolean => {
+      const collapsed = hdr.classList.toggle('collapsed');
+      hdr.setAttribute?.('aria-expanded', String(!collapsed));
+      return collapsed;
+    };
     hdr.addEventListener('click', (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest('button, select, input, a, label')) return;
-      hdr.classList.toggle('collapsed');
+      toggleSec();
     });
+    bindHeaderKeys(hdr, toggleSec, hdr.classList.contains('collapsed'));
   });
 }

@@ -362,7 +362,7 @@
       #demo { position: absolute; left: 8px; bottom: 36px; background: #261e12; border: 1px solid #5c451e; color: var(--warn); padding: 3px 8px; border-radius: 2px; font-size: 11px; display: none; pointer-events: none; }
       #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.75); border: 2px dashed var(--accent); color: var(--accent); font-size: 15px; pointer-events: none; }
       #drop.on { display: flex; }
-      .crop { display: grid; grid-template-columns: 14px 1fr 1fr; gap: 4px; align-items: center; font-size: 11px; color: var(--dim); }
+      .crop { display: grid; grid-template-columns: 14px minmax(0, 1fr) 44px minmax(0, 1fr) 44px; gap: 4px; align-items: center; font-size: 11px; color: var(--dim); }
       .crop input[type=number] { width: 100%; }
       .cat { margin-top: 6px; }
       .cat-h { font-size: 10.5px; color: var(--dim); margin: 4px 0 3px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -1541,7 +1541,7 @@
             <h2>Cross-section (source coordinates)</h2>
             <div class="crop" id="crop"></div>
             <div class="chips"><button id="btn-crop-reset">Reset</button></div>
-            <label class="f"><span>Hollow</span><span><input id="chk-hollow" type="checkbox" /> thickness <input id="num-hollow" type="number" min="1" max="3" value="1" /></span></label>
+            <label class="f"><span>Hollow</span><span><input id="chk-hollow" type="checkbox" /> thickness <input id="num-hollow" type="number" min="1" max="3" value="1" aria-label="Hollow wall thickness" /></span></label>
             <label class="f"><span>Mirror Z</span><input id="chk-flip" type="checkbox" /></label>
           </div>
           <div class="box">

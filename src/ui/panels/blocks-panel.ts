@@ -395,6 +395,7 @@ export class BlocksPanel {
     const nameEl = row.querySelector<HTMLElement>('.blk-row-name');
     if (nameEl && nameEl.textContent !== String(project.meta.name || project.meta.blockId)) {
       nameEl.textContent = String(project.meta.name || project.meta.blockId);
+      nameEl.title = nameEl.textContent;
     }
   }
 
@@ -486,7 +487,7 @@ export class BlocksPanel {
             : `<span class="blk-thumb-slot" data-thumb-idx="${idx}" style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);background:#141416;border-radius:2px;flex-shrink:0;color:var(--dim);">${iconSvg('cube', 12)}</span>`
         }
         <div style="flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2;">
-          <span class="blk-row-name" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
+          <span class="blk-row-name" title="${escapeHtml(displayName)}" style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</span>
           <span class="mono" style="font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.meta.blockId)}</span>
         </div>
         <span class="mono" style="font-size:9.5px;padding:1px 4px;background:var(--panel2);border:1px solid var(--line2);border-radius:2px;color:var(--dim);flex-shrink:0;">${escapeHtml(typeTag)}</span>

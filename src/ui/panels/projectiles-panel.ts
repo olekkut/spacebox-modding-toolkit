@@ -114,7 +114,7 @@ export class ProjectilesPanel {
             <span class="mono" style="font-size:11px;color:var(--dim);">(${escapeHtml(this.store.entities.projectiles.size)} projectiles)</span>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" id="pr-raw-json-btn">[ ] Raw JSON</button>
+            <button type="button" id="pr-raw-json-btn">{ } Raw JSON</button>
           </div>
         </div>
 

@@ -216,6 +216,35 @@ describe('collapsible boxes', () => {
     expect(box.classList.contains('collapsed')).toBe(false);
   });
 
+  it('collapsible headers are keyboard reachable and toggle on Enter/Space, not on keys from inner controls', async () => {
+    const { attachCollapsibleBoxes } = await import('../src/ui/components/splitter');
+    const doc = (globalThis as any).document;
+    const root = doc.createElement('div');
+    root.innerHTML =
+      '<div class="box" id="b"><div class="st-rowhead"><h2>Parts</h2><button id="act">Auto-UV</button></div><div>rows</div></div>' +
+      '<div class="dcc-sec-hdr" id="sec"><span>Section</span><button id="sec-act">x</button></div>';
+    attachCollapsibleBoxes(root);
+    const box = root.querySelector('#b');
+    const head = root.querySelector('.st-rowhead');
+    const key = (target: any, k: string) => target.dispatchEvent({ type: 'keydown', key: k, target, preventDefault() {} });
+    expect(head.tabIndex).toBe(0);
+    key(head, 'Enter');
+    expect(box.classList.contains('collapsed')).toBe(true);
+    key(root.querySelector('#act'), 'Enter'); // bubbles from the button: ignored
+    expect(box.classList.contains('collapsed')).toBe(true);
+    key(head, ' ');
+    expect(box.classList.contains('collapsed')).toBe(false);
+    key(head, 'a');
+    expect(box.classList.contains('collapsed')).toBe(false);
+
+    const sec = root.querySelector('#sec');
+    expect(sec.tabIndex).toBe(0);
+    key(sec, 'Enter');
+    expect(sec.classList.contains('collapsed')).toBe(true);
+    key(root.querySelector('#sec-act'), ' ');
+    expect(sec.classList.contains('collapsed')).toBe(true);
+  });
+
   it('the CSS keeps .st-rowhead and h2 out of the collapsed hide rule', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync('index.html', 'utf8');

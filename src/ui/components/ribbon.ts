@@ -58,6 +58,12 @@ const WINDOW_GROUP: RibbonGroup = { name: 'Window', buttons: [
   b('rb-ui-up', 'Larger UI', 'scaleUp', 'Larger UI (Ctrl+=)', { action: 'view:ui-scale-up' }, undefined, undefined, 'UI scale'),
 ] };
 
+/**
+ * Section buttons the ribbon's Duplicate runs: "Duplicate", "Copy", "Duplicate Mob", "Duplicate Selected Block".
+ * Longer labels such as "Copy Sound Key" or "Copy to Pack" are other actions and must not match.
+ */
+export const DUPLICATE_LABEL = /^(Duplicate|Copy|Dup)(\s+(selected\s+)?\w+)?$/i;
+
 export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
   mod: [
     { name: 'Project', buttons: [
@@ -66,7 +72,7 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
     ] },
     { name: 'Entity', buttons: [
       b('rb-new', 'New', 'plus', 'Create a new entry in this section', { find: /^\+?\s*New\b/i }, undefined, undefined, 'Create'),
-      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { find: /^(Duplicate|Copy|Dup)\b/i }, undefined, undefined, 'Create'),
+      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { find: DUPLICATE_LABEL }, undefined, undefined, 'Create'),
       b('rb-del', 'Delete', 'trash', 'Delete the selected entry', { find: /^(Delete|Del)\b/i }, undefined, undefined, 'Create'),
       b('rb-up', 'Move Up', 'moveUp', 'Move the selected entry up', { find: /^Move up(\s|$)/i }, undefined, undefined, 'Order'),
       b('rb-down', 'Move Down', 'moveDown', 'Move the selected entry down', { find: /^Move down(\s|$)/i }, undefined, undefined, 'Order'),
@@ -356,9 +362,27 @@ export class Ribbon {
     });
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('mousedown', (e) => {
-        if (this.popup && !isInsideNode(e.target, this.root)) { this.popup = null; this.render(); }
+        if (isInsideNode(e.target, this.root)) return;
+        if (this.menuOpen) this.setMenuOpen(false);
+        if (this.popup) { this.popup = null; this.render(); }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || (!this.menuOpen && !this.popup)) return;
+        e.preventDefault?.();
+        if (this.menuOpen) {
+          this.setMenuOpen(false);
+          (this.root.querySelector('[data-rb="ws-menu"]') as HTMLElement | null)?.focus?.();
+        }
+        if (this.popup) { this.popup = null; this.render(); }
       });
     }
+  }
+
+  /** Opens or closes the workspace switcher menu without re-rendering the ribbon. */
+  private setMenuOpen(open: boolean): void {
+    this.menuOpen = open;
+    this.root.querySelector('#ribbon-ws-menu')?.classList.toggle('open', open);
+    (this.root.querySelector('[data-rb="ws-menu"]') as HTMLElement | null)?.setAttribute?.('aria-expanded', String(open));
   }
 
   /** Updates dynamic plugin buttons and hides buttons belonging to inactive built-in plugins (e.g. `#rb-wiki`, `#rb-wikipack`). */
@@ -562,7 +586,7 @@ export class Ribbon {
     if (!tabs.some((t) => t.name === this.tabByWs[this.ws])) this.tabByWs[this.ws] = tabs[0]!.name;
     this.root.innerHTML = `
       <div class="rb-switcher" id="ribbon-ws-switcher" title="Switch workspace">
-        <button type="button" class="rb-ws-tile" data-rb="ws-menu" style="--ws-accent:${meta.color}">
+        <button type="button" class="rb-ws-tile" data-rb="ws-menu" aria-haspopup="menu" aria-expanded="${this.menuOpen}" style="--ws-accent:${meta.color}">
           <span class="rb-ws-ic" style="color:${meta.color}">${ribbonIconSvg(meta.icon, 26)}</span>
           <b>${meta.short}</b>
           <small>Workspace &#9662;</small>
@@ -671,7 +695,16 @@ export class Ribbon {
           el.classList.toggle('on', btn.invertState ? !on : on);
         }
         if ('action' in btn.target) { el.disabled = false; continue; }
-        if ('find' in btn.target) { el.disabled = !this.findTarget(btn.target.find, btn.target.checkbox); continue; }
+        if ('find' in btn.target) {
+          const found = this.findTarget(btn.target.find, btn.target.checkbox);
+          el.disabled = !found;
+          // Checkbox toggles found by label (Wireframe, Turntable, Inactive) show the checkbox state.
+          if (btn.target.checkbox && !btn.state) {
+            const box = found?.querySelector?.('input[type="checkbox"]') as HTMLInputElement | null | undefined;
+            el.classList.toggle('on', Boolean(box?.checked));
+          }
+          continue;
+        }
         const target = this.resolve(btn) as HTMLButtonElement | null;
         el.disabled = !target || Boolean(target.disabled);
       }
@@ -691,8 +724,8 @@ export class Ribbon {
     if (!el || el.disabled) return;
     const rb = el.dataset.rb;
     if (rb === 'ws-menu') {
-      this.menuOpen = !this.menuOpen;
-      this.root.querySelector('#ribbon-ws-menu')?.classList.toggle('open', this.menuOpen);
+      this.setMenuOpen(!this.menuOpen);
+      if (this.menuOpen) (this.root.querySelector('#ribbon-ws-menu .rb-ws-opt.on') as HTMLElement | null)?.focus?.();
       return;
     }
     if (rb === 'tabs-menu') {
@@ -721,8 +754,7 @@ export class Ribbon {
     }
     const ws = el.dataset.rbWs as RibbonWorkspace | undefined;
     if (ws) {
-      this.menuOpen = false;
-      this.root.querySelector('#ribbon-ws-menu')?.classList.remove('open');
+      this.setMenuOpen(false);
       this.opts.onWorkspace(ws);
       return;
     }

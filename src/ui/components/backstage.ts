@@ -5,6 +5,7 @@
 import { escapeHtml } from '../../core/syntax-highlight';
 import { ribbonIconSvg } from './icons';
 import { APP_BRAND } from '../../core/brand';
+import { focusFirst, rememberFocus } from './dialog-focus';
 import { loadRecent, type RecentEntry, type WelcomeAction } from './welcome-modal';
 import type { AutosaveMeta } from '../../core/autosave';
 import {
@@ -117,6 +118,8 @@ const when = (t: number) => {
 export class Backstage {
   private view: BackstageView = 'start';
   private recoverCount = 0;
+  /** Gives focus back to the control that opened the backstage. */
+  private restoreFocus: (() => void) | null = null;
   private keyHandler = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !this.isOpen) return;
     e.preventDefault();
@@ -133,10 +136,12 @@ export class Backstage {
   get isOpen(): boolean { return !this.root.hidden; }
 
   async open(view: BackstageView = 'start'): Promise<void> {
+    if (!this.isOpen) this.restoreFocus = rememberFocus();
     this.view = view;
     this.root.hidden = false;
     window.addEventListener('keydown', this.keyHandler);
     this.render();
+    focusFirst(this.root, '.bs-rail button.on', '.bs-rail button');
     try { this.recoverCount = (await this.cb.listRecover()).length; } catch { this.recoverCount = 0; }
     this.render();
   }
@@ -144,6 +149,8 @@ export class Backstage {
   close(): void {
     this.root.hidden = true;
     window.removeEventListener('keydown', this.keyHandler);
+    this.restoreFocus?.();
+    this.restoreFocus = null;
   }
 
   toggle(view: BackstageView = 'start'): void {
@@ -281,7 +288,12 @@ export class Backstage {
         <p><a href="${APP_BRAND.repoUrl}" target="_blank" rel="noopener noreferrer">${APP_BRAND.repoUrl.replace('https://', '')}</a></p>
         <p>Licensed under AGPL-3.0-only. Includes ports of FastNoiseLite (MIT). Made by olekkut.</p>`;
     }
+    // Re-rendering replaces the rail; keep keyboard focus on the same rail button.
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    let keepId = '';
+    for (let n = active; n; n = n.parentElement) if (n === this.root) { keepId = active?.id ?? ''; break; }
     this.root.innerHTML = `${this.rail()}<section class="bs-main">${main}</section>`;
+    if (keepId) (this.root.querySelector(`#${keepId}`) as HTMLElement | null)?.focus?.();
     const backSpan = this.root.querySelector('#bs-back-btn span');
     if (backSpan) backSpan.textContent = `\u2039\u00a0 Back to ${this.cb.projectName()}`;
     if (v === 'recover') {
