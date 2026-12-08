@@ -58,6 +58,18 @@ Done in a follow-up change:
 - **First-use snap hint (recommendation 6).** The first gizmo drag or G/R/S transform shows "Hold Ctrl to move freely" (or "to snap" when snap is off), once per browser profile.
 - **Click-through of the UV editor, pixel painter and palette.** Every draw tool, the face buttons, Rot 90 / Flip / Fill (each undoes cleanly), palette tabs, swatches and Pick were exercised. Two fixes came out of it: the eyedropper no longer turns the colour black on a transparent pixel, and the "This Texture" palette leaves out near-identical shades (the stock crate went from 20 look-alike greys to 8 distinct colours).
 
+### Cube mapping redesign
+
+The 1-Face (All), 6-Face Cross and Custom UV modes on cube blocks were reworked so that switching modes and painting are predictable:
+
+- **Proportional cross.** The 6-Face Cross is laid out at the block's real proportions: columns are Z, X, Z, X and rows Z, Y, Z, at one shared density (the highest native pixels per block, capped at a 2048 px cross). A tall vending machine front is now as tall in the cross as it is in 3D. Each cell shows the face name, its texture size, and a "shared" mark when several faces use one texture.
+- **Texel-true painting.** Painting on the cross writes back to each face's own texture at its native size, only where pixels changed. A face that shares its texture with another updates live on both. The brush outline snaps to the face's texels, and the readout names the face, the texel and the texture file.
+- **Switching without loss.** 1-Face to 6-Face copies the art into six textures at their native size. 6-Face to 1-Face asks first when faces differ, and lists them. Edit mode is kept across the switch, and undo restores the mode as well as the textures.
+- **Mode follows assignments.** "Use for face" and "Use for all" re-detect the mode, so assigning one texture to every face goes back to 1-Face.
+- **Resolution.** The size menu shows the real width x height of the face texture. Lowering the resolution asks first. In 6-Face mode every face texture is scaled together, and one undo restores them all.
+- **Export keeps names.** Exported 6-Face blocks keep each texture's own file name instead of renaming it per face.
+- **Viewport.** Opening a block frames the whole model. The 3D view keeps the model in frame when the Texture & UV editor is widened, and the viewport toolbar collapses to icons on narrow widths. On short screens the colour picker takes less height, so the texture canvas has more room.
+
 ## Recommendations
 
 1. Add a hover readout of the cursor position in texels on the floor or face under the mouse. It makes snapped placement predictable.
