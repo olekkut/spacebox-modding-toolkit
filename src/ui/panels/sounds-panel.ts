@@ -231,7 +231,7 @@ export class SoundsPanel {
         <div id="snd-install-audio-group" style="margin-top:${visibleModFiles.length > 0 ? '8px' : '0'};border:1px solid var(--line);background:var(--panel);border-radius:2px;">
           <div class="dcc-pane-hdr" style="background:var(--panel2);">
             <span style="display:inline-flex;align-items:center;gap:5px;">${iconSvg('lock', 11)} ${INSTALL_AUDIO_CAT}</span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${installAudioPaths.length} files (not exported)</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(installAudioPaths.length)} files (not exported)</span>
           </div>
           ${
             installAudioPaths.length > 0
@@ -254,7 +254,7 @@ export class SoundsPanel {
         <div class="snd-topbar" style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--panel2);min-height:28px;">
           <div style="display:flex;align-items:center;gap:10px;">
             <span style="font-size:11px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.05em;">Sounds Browser &amp; Audio Engine</span>
-            <span style="font-size:11px;color:var(--dim);">${soundFiles.size} mod audio, ${installAudioPaths.length} install audio</span>
+            <span style="font-size:11px;color:var(--dim);">${escapeHtml(soundFiles.size)} mod audio, ${escapeHtml(installAudioPaths.length)} install audio</span>
           </div>
           <div style="display:flex;gap:6px;">
             <label style="padding:3px 10px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;display:inline-flex;align-items:center;gap:4px;">
@@ -268,7 +268,7 @@ export class SoundsPanel {
           missingRefs.length > 0
             ? `
           <div id="snd-missing-alert" style="background:#3a1818;color:#f5b7b1;padding:6px 12px;font-size:11px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--bad);">
-            <span>[!] <strong>Missing Audio References:</strong> ${missingRefs.length} missing file(s) referenced in GameSet</span>
+            <span>[!] <strong>Missing Audio References:</strong> ${escapeHtml(missingRefs.length)} missing file(s) referenced in GameSet</span>
           </div>
         `
             : ''
@@ -373,7 +373,7 @@ export class SoundsPanel {
               <div class="dcc-sec-hdr">
                 <span class="chev">▾</span>
                 <span>Referenced In GameSet</span>
-                <span class="badge" style="margin-left:auto;background:var(--bg);padding:1px 5px;border-radius:2px;font-size:10px;color:var(--dim);font-family:var(--mono);">${usages.length} usages</span>
+                <span class="badge" style="margin-left:auto;background:var(--bg);padding:1px 5px;border-radius:2px;font-size:10px;color:var(--dim);font-family:var(--mono);">${escapeHtml(usages.length)} usages</span>
               </div>
               <div id="snd-usages-list" class="dcc-sec-body" style="padding:6px 8px;display:flex;flex-direction:column;gap:4px;overflow-y:auto;">
                 ${

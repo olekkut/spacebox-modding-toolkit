@@ -4,6 +4,7 @@
 import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } from '../../core/loot';
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
@@ -135,7 +136,7 @@ export class LootPanel {
         <div class="lt-topbar" style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid var(--line);background:var(--panel2);min-height:28px;">
           <div style="display:flex;align-items:center;gap:10px;">
             <span style="font-size:11px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.05em;">Loot Drop Tables Editor</span>
-            <span style="font-size:11px;color:var(--dim);">${allTableIds.length} tables loaded</span>
+            <span style="font-size:11px;color:var(--dim);">${escapeHtml(allTableIds.length)} tables loaded</span>
           </div>
           <div style="display:flex;gap:4px;">
             <button type="button" id="lt-undo-btn" title="Undo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Undo</button>
@@ -149,7 +150,7 @@ export class LootPanel {
           <!-- Left Column: Tables Catalog -->
           <div class="lt-col-catalog dcc-pane" style="width:250px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);">
             <div class="dcc-pane-hdr">
-              <span>Loot Tables (${filteredTableIds.length})</span>
+              <span>Loot Tables (${escapeHtml(filteredTableIds.length)})</span>
               <button type="button" id="lt-new-table-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
             </div>
             <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
@@ -167,9 +168,9 @@ export class LootPanel {
                           <div class="lt-table-card ${isSelected ? 'active' : ''}" data-id="${escapeHtml(id)}" style="padding:5px 8px;border-radius:2px;background:${isSelected ? 'var(--sel)' : 'var(--bg)'};border:1px solid ${isSelected ? 'var(--accent)' : 'var(--line)'};cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
                             <div style="overflow:hidden;flex:1;margin-right:6px;">
                               <div style="font-weight:600;font-size:11px;color:var(--text);font-family:var(--mono);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">${escapeHtml(id)}</div>
-                              <div style="font-size:10px;color:var(--dim);margin-top:2px;">${tbl.length} drop entries</div>
+                              <div style="font-size:10px;color:var(--dim);margin-top:2px;">${escapeHtml(tbl.length)} drop entries</div>
                             </div>
-                            <div style="display:flex;gap:3px;" onclick="event.stopPropagation();">
+                            <div style="display:flex;gap:3px;" data-stop-click>
                               <button type="button" class="lt-table-dup-btn" data-id="${escapeHtml(id)}" title="Duplicate" style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Copy</button>
                               <button type="button" class="lt-table-del-btn btn-danger" data-id="${escapeHtml(id)}" title="Delete" style="padding:1px 5px;font-size:10px;">✕</button>
                             </div>
@@ -207,7 +208,7 @@ export class LootPanel {
 
                   <!-- Drop Entries List -->
                   <div class="dcc-sec">
-                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Drop Entries (${currentTable.length})</span></div>
+                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Drop Entries (${escapeHtml(currentTable.length)})</span></div>
                     <div class="dcc-sec-body" style="padding:6px 8px;">
                       ${
                         currentTable.length === 0
@@ -237,22 +238,22 @@ export class LootPanel {
                                         <div>
                                           <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim);margin-bottom:2px;">
                                             <span style="display:inline-flex;align-items:center;">Probability${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'Probability')}</span>
-                                            <span style="color:var(--accent);font-weight:600;font-family:var(--mono);">${entry.Probability}%</span>
+                                            <span style="color:var(--accent);font-weight:600;font-family:var(--mono);">${escapeHtml(entry.Probability)}%</span>
                                           </div>
                                           <div style="display:flex;align-items:center;gap:6px;">
-                                            <input type="range" class="lt-entry-prob-range" data-index="${idx}" min="0" max="100" value="${entry.Probability}" style="flex:1;" />
-                                            <input type="number" class="lt-entry-prob-num" data-index="${idx}" min="0" max="100" value="${entry.Probability}" style="width:50px;padding:2px 4px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                                            <input type="range" class="lt-entry-prob-range" data-index="${idx}" min="0" max="100" value="${escapeHtml(entry.Probability)}" style="flex:1;" />
+                                            <input type="number" class="lt-entry-prob-num" data-index="${idx}" min="0" max="100" value="${escapeHtml(entry.Probability)}" style="width:50px;padding:2px 4px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                           </div>
                                         </div>
 
                                         <div>
                                           <label style="display:inline-flex;align-items:center;font-size:10px;color:var(--dim);margin-bottom:2px;">Min Count${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'MinCount')}</label>
-                                          <input type="number" class="lt-entry-min-in" data-index="${idx}" min="0" value="${entry.MinCount}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                                          <input type="number" class="lt-entry-min-in" data-index="${idx}" min="0" value="${escapeHtml(entry.MinCount)}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                         </div>
 
                                         <div>
                                           <label style="display:inline-flex;align-items:center;font-size:10px;color:var(--dim);margin-bottom:2px;">Max Count${fieldHelpBadgeHtml(this.store.fieldSchema, 'LootEntry', 'MaxCount')}</label>
-                                          <input type="number" class="lt-entry-max-in" data-index="${idx}" min="0" value="${entry.MaxCount}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                                          <input type="number" class="lt-entry-max-in" data-index="${idx}" min="0" value="${escapeHtml(entry.MaxCount)}" style="width:100%;box-sizing:border-box;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                                         </div>
                                       </div>
                                     </div>
@@ -280,7 +281,7 @@ export class LootPanel {
                 <div class="dcc-prop-row">
                   <label class="dcc-prop-label">PRNG Seed</label>
                   <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                    <input type="number" id="lt-sim-seed-in" value="${this.simSeed}" style="flex:1;font-family:var(--mono);" />
+                    <input type="number" id="lt-sim-seed-in" value="${escapeHtml(this.simSeed)}" style="flex:1;font-family:var(--mono);" />
                     <button type="button" id="lt-sim-random-seed-btn" style="padding:2px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">New Seed</button>
                   </div>
                 </div>
@@ -288,7 +289,7 @@ export class LootPanel {
                   <label class="dcc-prop-label">Single Roll</label>
                   <div class="dcc-prop-val">
                     <button type="button" id="lt-sim-roll-btn" style="width:100%;padding:4px 10px;background:var(--panel3);border:1px solid var(--accent);border-radius:2px;color:var(--text);font-weight:600;font-size:11px;cursor:pointer;">
-                      Roll Once (Seed ${this.simSeed})
+                      Roll Once (Seed ${escapeHtml(this.simSeed)})
                     </button>
                   </div>
                 </div>
@@ -313,7 +314,7 @@ export class LootPanel {
               this.lastSingleRollDrops !== null
                 ? `
                   <div class="dcc-sec">
-                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Single Roll Drops (Seed ${this.simSeed})</span></div>
+                    <div class="dcc-sec-hdr"><span class="chev">▾</span><span>Single Roll Drops (Seed ${escapeHtml(this.simSeed)})</span></div>
                     <div class="dcc-sec-body" style="padding:6px 8px;">
                       ${
                         this.lastSingleRollDrops.length === 0
@@ -325,7 +326,7 @@ export class LootPanel {
                                   (d) => `
                                 <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg);padding:4px 8px;border-radius:2px;border:1px solid var(--line);font-size:11px;font-family:var(--mono);">
                                   <span style="color:var(--text);">${escapeHtml(d.item)}</span>
-                                  <span style="color:var(--accent);font-weight:600;">x${d.count}</span>
+                                  <span style="color:var(--accent);font-weight:600;">x${escapeHtml(d.count)}</span>
                                 </div>
                               `
                                 )
@@ -346,7 +347,7 @@ export class LootPanel {
                   <div class="dcc-sec">
                     <div class="dcc-sec-hdr">
                       <span class="chev">▾</span>
-                      <span>Simulation Summary (${this.lastMultiTrialResult.trials} trials)</span>
+                      <span>Simulation Summary (${escapeHtml(this.lastMultiTrialResult.trials)} trials)</span>
                     </div>
                     <div class="dcc-sec-body" style="padding:6px 8px;">
                       <table id="lt-sim-summary-table" style="width:100%;border-collapse:collapse;font-size:11px;">
@@ -365,11 +366,11 @@ export class LootPanel {
                               (e) => `
                             <tr style="border-bottom:1px solid var(--line);color:var(--text);font-family:var(--mono);">
                               <td style="padding:4px 2px;">${escapeHtml(e.id)}</td>
-                              <td style="padding:4px 2px;">${e.expectedProbability}%</td>
+                              <td style="padding:4px 2px;">${escapeHtml(e.expectedProbability)}%</td>
                               <td style="padding:4px 2px;color:var(--accent);font-weight:600;">
                                 ${e.dropRate.toFixed(1)}%
                               </td>
-                              <td style="padding:4px 2px;">${e.totalCount}</td>
+                              <td style="padding:4px 2px;">${escapeHtml(e.totalCount)}</td>
                               <td style="padding:4px 2px;">${e.averageCount.toFixed(2)}</td>
                             </tr>
                           `
@@ -392,6 +393,7 @@ export class LootPanel {
   }
 
   private bindEvents(currentTable: LootTable | null): void {
+    bindStopClick(this.container);
     // Undo / Redo
     this.container.querySelector('#lt-undo-btn')?.addEventListener('click', () => {
       this.store.undo();

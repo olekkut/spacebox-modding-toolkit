@@ -10,6 +10,7 @@ import type {
 } from '../../core/tutorials';
 import { substituteTutorialTokens } from '../../core/tutorials';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -300,13 +301,13 @@ export class TutorialsPanel {
       <!-- Tutorial Meta Summary -->
       <div style="padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2);">
         <div style="font-size:12px;font-weight:700;color:var(--text);">${escapeHtml(tut.Name || tut.Id)}</div>
-        <div style="font-size:10px;color:var(--dim);margin-top:2px;font-family:var(--mono);">ID: <code>${escapeHtml(tut.Id)}</code>, Order: ${tut.Order ?? 1}</div>
+        <div style="font-size:10px;color:var(--dim);margin-top:2px;font-family:var(--mono);">ID: <code>${escapeHtml(tut.Id)}</code>, Order: ${escapeHtml(tut.Order ?? 1)}</div>
         <div style="font-size:10px;color:var(--dim);margin-top:2px;">Modes: ${escapeHtml((tut.GameModes ?? ['all']).join(', '))}</div>
       </div>
 
       <!-- Chapters List -->
       <div class="dcc-pane-hdr">
-        <span>Chapters (${chapters.length})</span>
+        <span>Chapters (${escapeHtml(chapters.length)})</span>
         <button type="button" id="tut-add-chapter-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;">+ Chapter</button>
       </div>
 
@@ -328,9 +329,9 @@ export class TutorialsPanel {
                           <div style="font-size:11px;font-weight:700;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                             ${chIdx + 1}. ${escapeHtml(ch.Title || ch.Id)}
                           </div>
-                          <div style="font-size:10px;color:var(--dim);">${steps.length} steps ${ch.Optional ? 'Optional' : ''}</div>
+                          <div style="font-size:10px;color:var(--dim);">${escapeHtml(steps.length)} steps ${ch.Optional ? 'Optional' : ''}</div>
                         </div>
-                        <div style="display:flex;gap:2px;" onclick="event.stopPropagation();">
+                        <div style="display:flex;gap:2px;" data-stop-click>
                           <button type="button" class="tut-ch-move-up" data-chindex="${chIdx}" ${isFirstCh ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isFirstCh ? 'not-allowed' : 'pointer'};opacity:${isFirstCh ? 0.3 : 1};font-size:9px;">▲</button>
                           <button type="button" class="tut-ch-move-down" data-chindex="${chIdx}" ${isLastCh ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isLastCh ? 'not-allowed' : 'pointer'};opacity:${isLastCh ? 0.3 : 1};font-size:9px;">▼</button>
                           <button type="button" class="tut-ch-dup" data-chindex="${chIdx}" title="Duplicate Chapter" style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:9px;">Copy</button>
@@ -354,7 +355,7 @@ export class TutorialsPanel {
                                   </div>
                                   <div style="font-size:9px;color:var(--dim);">${taskCount} tasks</div>
                                 </div>
-                                <div style="display:flex;gap:2px;" onclick="event.stopPropagation();">
+                                <div style="display:flex;gap:2px;" data-stop-click>
                                   <button type="button" class="tut-step-move-up" data-chindex="${chIdx}" data-stepindex="${stIdx}" ${isFirstStep ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isFirstStep ? 'not-allowed' : 'pointer'};opacity:${isFirstStep ? 0.3 : 1};font-size:9px;">▲</button>
                                   <button type="button" class="tut-step-move-down" data-chindex="${chIdx}" data-stepindex="${stIdx}" ${isLastStep ? 'disabled' : ''} style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${isLastStep ? 'not-allowed' : 'pointer'};opacity:${isLastStep ? 0.3 : 1};font-size:9px;">▼</button>
                                   <button type="button" class="tut-step-dup" data-chindex="${chIdx}" data-stepindex="${stIdx}" title="Duplicate Step" style="padding:1px 4px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:9px;">Copy</button>
@@ -438,7 +439,7 @@ export class TutorialsPanel {
               <label class="dcc-prop-label">Completion Reward</label>
               <div class="dcc-prop-val" style="display:flex;gap:4px;">
                 <input type="text" id="tut-ch-reward-item-in" value="${escapeHtml(chReward?.Item || '')}" placeholder="Reward Item ID" style="flex:1;" />
-                <input type="number" id="tut-ch-reward-count-in" min="1" max="255" value="${chReward?.Count || 1}" style="width:65px;" />
+                <input type="number" id="tut-ch-reward-count-in" min="1" max="255" value="${escapeHtml(chReward?.Count || 1)}" style="width:65px;" />
               </div>
             </div>
           </div>
@@ -510,11 +511,11 @@ export class TutorialsPanel {
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Delay (Sec)</label>
-            <div class="dcc-prop-val"><input type="number" id="tut-step-delay-in" step="0.5" min="0" value="${step.Delay ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="tut-step-delay-in" step="0.5" min="0" value="${escapeHtml(step.Delay ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Read Seconds</label>
-            <div class="dcc-prop-val"><input type="number" id="tut-step-read-sec-in" step="0.5" min="0" value="${step.ReadSeconds ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="tut-step-read-sec-in" step="0.5" min="0" value="${escapeHtml(step.ReadSeconds ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <label class="dcc-prop-label">Complete Sound</label>
@@ -524,7 +525,7 @@ export class TutorialsPanel {
             <label class="dcc-prop-label">Reward Item & Count</label>
             <div class="dcc-prop-val" style="display:flex;gap:4px;">
               <input type="text" id="tut-step-reward-item-in" value="${escapeHtml(stepReward?.Item || '')}" placeholder="Item ID" style="flex:1;" />
-              <input type="number" id="tut-step-reward-count-in" min="1" max="255" value="${stepReward?.Count || 1}" style="width:55px;" />
+              <input type="number" id="tut-step-reward-count-in" min="1" max="255" value="${escapeHtml(stepReward?.Count || 1)}" style="width:55px;" />
               <button type="button" id="tut-step-reward-pick" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:10px;">Pick</button>
             </div>
           </div>
@@ -544,8 +545,8 @@ export class TutorialsPanel {
       <div class="dcc-sec">
         <div class="dcc-sec-hdr">
           <span class="chev">▾</span>
-          <span>Step Tasks (${step.Tasks?.length ?? 0})</span>
-          <div style="margin-left:auto;display:flex;gap:4px;align-items:center;" onclick="event.stopPropagation();">
+          <span>Step Tasks (${escapeHtml(step.Tasks?.length ?? 0)})</span>
+          <div style="margin-left:auto;display:flex;gap:4px;align-items:center;" data-stop-click>
             <select id="tut-add-task-dropdown" style="padding:1px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;">
               ${ALL_26_TASK_TYPES.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}
             </select>
@@ -772,6 +773,7 @@ export class TutorialsPanel {
     chapter: TutorialChapterJSON | null,
     step: TutorialStepJSON | null
   ): void {
+    bindStopClick(this.container);
     // Undo / Redo
     this.container.querySelector('#tut-undo-btn')?.addEventListener('click', () => {
       this.store.undo();

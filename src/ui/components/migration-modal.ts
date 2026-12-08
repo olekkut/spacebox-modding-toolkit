@@ -114,7 +114,7 @@ function renderChangeRowHtml(change: MigrationChange, index: number): string {
   const targetPath = change.field ? `${change.entityId}.${change.field}` : change.entityId;
   return `<div class="mig-diff-row" data-change-index="${index}" data-change-kind="${escapeHtml(change.kind)}" data-entity-type="${escapeHtml(String(change.entityType))}" data-entity-id="${escapeHtml(change.entityId)}">
     <div class="mig-diff-row-top">
-      <span class="mig-kind-badge ${km.cls}">${escapeHtml(km.label)}</span>
+      <span class="mig-kind-badge ${escapeHtml(km.cls)}">${escapeHtml(km.label)}</span>
       <span class="mig-entity-badge">${escapeHtml(entityLabel)}</span>
       <code class="mig-target-path">${escapeHtml(targetPath)}</code>
     </div>
@@ -263,7 +263,7 @@ export function openMigrationModal(
     const bannerHtml = appliedResult
       ? `<div id="mig-applied-banner" class="mig-banner mig-banner-ok">
           <div class="mig-banner-text">
-            <strong>Migration Applied:</strong> Updated <span>${escapeHtml(modTitle)}</span> to ${escapeHtml(toProfile.label)} (${displayChanges.length} change${displayChanges.length === 1 ? '' : 's'}).
+            <strong>Migration Applied:</strong> Updated <span>${escapeHtml(modTitle)}</span> to ${escapeHtml(toProfile.label)} (${escapeHtml(displayChanges.length)} change${displayChanges.length === 1 ? '' : 's'}).
           </div>
           <button type="button" id="mig-undo-banner-btn" class="mig-btn-undo" data-mig-action="undo">
             ${iconSvg('undo', 12)} <span>Undo Migration</span>
@@ -282,7 +282,7 @@ export function openMigrationModal(
         ? `<div id="mig-warnings-box" class="mig-warnings-box">
             <div class="mig-warnings-hdr">
               ${iconSvg('warning', 12)}
-              <span>Migration Warnings (${displayWarnings.length})</span>
+              <span>Migration Warnings (${escapeHtml(displayWarnings.length)})</span>
             </div>
             <ul id="mig-warnings-list" class="mig-warnings-list">
               ${displayWarnings.map((w) => `<li class="mig-warning-item">${escapeHtml(w)}</li>`).join('')}
@@ -339,12 +339,12 @@ export function openMigrationModal(
 
         <div id="mig-summary-strip" class="mig-summary-strip">
           <span class="mig-summary-main">
-            <strong id="mig-change-count">${displayChanges.length}</strong> planned change${displayChanges.length === 1 ? '' : 's'}
+            <strong id="mig-change-count">${escapeHtml(displayChanges.length)}</strong> planned change${displayChanges.length === 1 ? '' : 's'}
           </span>
           ${breakdownPills.join('')}
           <span class="mig-summary-spacer"></span>
           <span class="mig-stat-pill ${displayWarnings.length > 0 ? 'mig-stat-warn' : 'mig-stat-ok'}" id="mig-warning-count">
-            ${displayWarnings.length} warning${displayWarnings.length === 1 ? '' : 's'}
+            ${escapeHtml(displayWarnings.length)} warning${displayWarnings.length === 1 ? '' : 's'}
           </span>
         </div>
 

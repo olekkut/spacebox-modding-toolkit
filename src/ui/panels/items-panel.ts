@@ -290,7 +290,7 @@ export class ItemsPanel {
         <div class="items-topbar dcc-subbar" style="justify-content:space-between;">
           <div style="display:flex;align-items:center;gap:8px;">
             <span style="font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Items Catalog</span>
-            <span class="mono" style="font-size:11px;color:var(--dim);">(${this.store.entities.items.size} items)</span>
+            <span class="mono" style="font-size:11px;color:var(--dim);">(${escapeHtml(this.store.entities.items.size)} items)</span>
           </div>
           <div style="display:flex;gap:6px;">
             <button type="button" id="it-raw-json-btn">{ } Raw JSON</button>
@@ -551,7 +551,7 @@ export class ItemsPanel {
         (rm, idx) => `
         <div class="it-repmat-row" style="display:flex;gap:4px;align-items:center;width:100%;">
           <input type="text" class="it-repmat-item dcc-input mono" data-idx="${idx}" value="${escapeHtml(rm.Item ?? '')}" placeholder="item_id" style="flex:1;" />
-          <input type="number" class="it-repmat-qty dcc-input" data-idx="${idx}" min="1" max="255" value="${rm.Quantity ?? 1}" style="width:54px;" />
+          <input type="number" class="it-repmat-qty dcc-input" data-idx="${idx}" min="1" max="255" value="${escapeHtml(rm.Quantity ?? 1)}" style="width:54px;" />
           <button type="button" class="it-repmat-pick dcc-icon-btn" data-idx="${idx}" title="Pick Item" style="padding:0 5px;">...</button>
           <button type="button" class="it-repmat-del dcc-icon-btn btn-danger" data-idx="${idx}" title="Remove" style="padding:0 5px;">x</button>
         </div>`,
@@ -583,18 +583,18 @@ export class ItemsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="MaxStack">
           <div class="dcc-prop-label">MaxStack</div>
-          <div class="dcc-prop-val"><input type="number" id="it-maxstack-in" class="dcc-input" min="1" max="255" value="${item.MaxStack ?? 64}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="it-maxstack-in" class="dcc-input" min="1" max="255" value="${escapeHtml(item.MaxStack ?? 64)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Durability">
           <div class="dcc-prop-label">Durability (0.1.6)</div>
-          <div class="dcc-prop-val"><input type="number" id="it-durability-in" class="dcc-input" min="0" value="${item.Durability ?? 0}" placeholder="0 = indestructible" /></div>
+          <div class="dcc-prop-val"><input type="number" id="it-durability-in" class="dcc-input" min="0" value="${escapeHtml(item.Durability ?? 0)}" placeholder="0 = indestructible" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="BindsToOwner">
           <div class="dcc-prop-label">BindsToOwner (0.1.6)</div>
           <div class="dcc-prop-val"><input type="checkbox" id="it-binds-chk" ${item.BindsToOwner ? 'checked' : ''} /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="RepairMaterials" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
-          <div class="dcc-prop-label">RepairMaterials [ ${repMats.length} ]</div>
+          <div class="dcc-prop-label">RepairMaterials [ ${escapeHtml(repMats.length)} ]</div>
           <div class="dcc-prop-val" style="flex-direction:column;align-items:flex-start;gap:4px;">
             ${repMatsHtml}
             <button type="button" id="it-repmat-add-btn" class="dcc-icon-btn" style="padding:1px 6px;font-size:10.5px;">${iconSvg('plus', 10)} Add Material</button>
@@ -602,16 +602,16 @@ export class ItemsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="ModelDepth">
           <div class="dcc-prop-label">ModelDepth</div>
-          <div class="dcc-prop-val"><input type="number" id="it-depth-in" class="dcc-input" step="0.05" min="0.05" max="5" value="${item.ModelDepth ?? 1.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="it-depth-in" class="dcc-input" step="0.05" min="0.05" max="5" value="${escapeHtml(item.ModelDepth ?? 1.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="GlowColor">
           <div class="dcc-prop-label">GlowColor</div>
           <div class="dcc-prop-val">
             <input type="color" id="it-glow-picker" value="${glowHex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
             <div class="dcc-vec3" style="flex:1;">
-              <div class="st-axis x"><span>R</span><input type="number" id="it-glow-r" min="0" max="255" value="${glow.r}" placeholder="R" /></div>
-              <div class="st-axis y"><span>G</span><input type="number" id="it-glow-g" min="0" max="255" value="${glow.g}" placeholder="G" /></div>
-              <div class="st-axis z"><span>B</span><input type="number" id="it-glow-b" min="0" max="255" value="${glow.b}" placeholder="B" /></div>
+              <div class="st-axis x"><span>R</span><input type="number" id="it-glow-r" min="0" max="255" value="${escapeHtml(glow.r)}" placeholder="R" /></div>
+              <div class="st-axis y"><span>G</span><input type="number" id="it-glow-g" min="0" max="255" value="${escapeHtml(glow.g)}" placeholder="G" /></div>
+              <div class="st-axis z"><span>B</span><input type="number" id="it-glow-b" min="0" max="255" value="${escapeHtml(glow.b)}" placeholder="B" /></div>
             </div>
           </div>
         </div>
@@ -720,9 +720,9 @@ export class ItemsPanel {
         const chargeRanges = ['Power', 'Damage', 'BlockDamage', 'Speed', 'Recoil', 'Pitch'] as const;
         const chargeHtml = charge
           ? `<div class="dcc-prop-grid" data-help-section="Charge" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
-              <div class="dcc-prop-row" data-help-field="MaxTime"><div class="dcc-prop-label">Charge.MaxTime</div><div class="dcc-prop-val"><input type="number" id="it-wc-maxtime-in" class="dcc-input" step="0.1" min="0.05" value="${charge.MaxTime ?? 1.5}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="MinCharge"><div class="dcc-prop-label">Charge.MinCharge</div><div class="dcc-prop-val"><input type="number" id="it-wc-mincharge-in" class="dcc-input" step="0.05" min="0" value="${charge.MinCharge ?? 0.3}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="DrainPerSecond"><div class="dcc-prop-label">Charge.DrainPerSecond</div><div class="dcc-prop-val"><input type="number" id="it-wc-drain-in" class="dcc-input" step="1" min="0" value="${charge.DrainPerSecond ?? 25}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="MaxTime"><div class="dcc-prop-label">Charge.MaxTime</div><div class="dcc-prop-val"><input type="number" id="it-wc-maxtime-in" class="dcc-input" step="0.1" min="0.05" value="${escapeHtml(charge.MaxTime ?? 1.5)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="MinCharge"><div class="dcc-prop-label">Charge.MinCharge</div><div class="dcc-prop-val"><input type="number" id="it-wc-mincharge-in" class="dcc-input" step="0.05" min="0" value="${escapeHtml(charge.MinCharge ?? 0.3)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="DrainPerSecond"><div class="dcc-prop-label">Charge.DrainPerSecond</div><div class="dcc-prop-val"><input type="number" id="it-wc-drain-in" class="dcc-input" step="1" min="0" value="${escapeHtml(charge.DrainPerSecond ?? 25)}" /></div></div>
               <div class="dcc-prop-row" data-help-field="ChargeSound"><div class="dcc-prop-label">Charge.ChargeSound</div><div class="dcc-prop-val"><input type="text" id="it-wc-csnd-in" class="dcc-input mono" value="${escapeHtml(charge.ChargeSound ?? '')}" /></div></div>
               <div class="dcc-prop-row" data-help-field="FizzleSound"><div class="dcc-prop-label">Charge.FizzleSound</div><div class="dcc-prop-val"><input type="text" id="it-wc-fsnd-in" class="dcc-input mono" value="${escapeHtml(charge.FizzleSound ?? '')}" /></div></div>
               ${chargeRanges
@@ -732,8 +732,8 @@ export class ItemsPanel {
                     <div class="dcc-prop-label">Charge.${rk}</div>
                     <div class="dcc-prop-val">
                       <div class="dcc-vec2" style="flex:1;">
-                        <label class="st-axis ax"><span>Min</span><input type="number" id="it-wc-${rk}-Min" class="it-wc-range" data-rkey="${rk}" data-bound="Min" step="0.05" value="${rg?.Min ?? 0}" /></label>
-                        <label class="st-axis ay"><span>Max</span><input type="number" id="it-wc-${rk}-Max" class="it-wc-range" data-rkey="${rk}" data-bound="Max" step="0.05" value="${rg?.Max ?? 1}" /></label>
+                        <label class="st-axis ax"><span>Min</span><input type="number" id="it-wc-${rk}-Min" class="it-wc-range" data-rkey="${rk}" data-bound="Min" step="0.05" value="${escapeHtml(rg?.Min ?? 0)}" /></label>
+                        <label class="st-axis ay"><span>Max</span><input type="number" id="it-wc-${rk}-Max" class="it-wc-range" data-rkey="${rk}" data-bound="Max" step="0.05" value="${escapeHtml(rg?.Max ?? 1)}" /></label>
                       </div>
                     </div>
                   </div>`;
@@ -743,14 +743,14 @@ export class ItemsPanel {
           : '';
         const homingHtml = homing
           ? `<div class="dcc-prop-grid" data-help-section="Homing" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
-              <div class="dcc-prop-row" data-help-field="Speed"><div class="dcc-prop-label">Homing.Speed</div><div class="dcc-prop-val"><input type="number" id="it-wh-speed-in" class="dcc-input" step="0.5" min="0" value="${homing.Speed ?? 10}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="TurnRate"><div class="dcc-prop-label">Homing.TurnRate</div><div class="dcc-prop-val"><input type="number" id="it-wh-turn-in" class="dcc-input" step="5" min="0" value="${homing.TurnRate ?? 160}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="Cone"><div class="dcc-prop-label">Homing.Cone</div><div class="dcc-prop-val"><input type="number" id="it-wh-cone-in" class="dcc-input" step="1" min="0" max="180" value="${homing.Cone ?? 22}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="Range"><div class="dcc-prop-label">Homing.Range</div><div class="dcc-prop-val"><input type="number" id="it-wh-range-in" class="dcc-input" step="1" min="0" value="${homing.Range ?? 40}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="LifeTime"><div class="dcc-prop-label">Homing.LifeTime</div><div class="dcc-prop-val"><input type="number" id="it-wh-life-in" class="dcc-input" step="0.5" min="0" value="${homing.LifeTime ?? 5}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="Health"><div class="dcc-prop-label">Homing.Health</div><div class="dcc-prop-val"><input type="number" id="it-wh-hp-in" class="dcc-input" step="1" min="0" value="${homing.Health ?? 1}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Speed"><div class="dcc-prop-label">Homing.Speed</div><div class="dcc-prop-val"><input type="number" id="it-wh-speed-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(homing.Speed ?? 10)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="TurnRate"><div class="dcc-prop-label">Homing.TurnRate</div><div class="dcc-prop-val"><input type="number" id="it-wh-turn-in" class="dcc-input" step="5" min="0" value="${escapeHtml(homing.TurnRate ?? 160)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Cone"><div class="dcc-prop-label">Homing.Cone</div><div class="dcc-prop-val"><input type="number" id="it-wh-cone-in" class="dcc-input" step="1" min="0" max="180" value="${escapeHtml(homing.Cone ?? 22)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Range"><div class="dcc-prop-label">Homing.Range</div><div class="dcc-prop-val"><input type="number" id="it-wh-range-in" class="dcc-input" step="1" min="0" value="${escapeHtml(homing.Range ?? 40)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="LifeTime"><div class="dcc-prop-label">Homing.LifeTime</div><div class="dcc-prop-val"><input type="number" id="it-wh-life-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(homing.LifeTime ?? 5)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Health"><div class="dcc-prop-label">Homing.Health</div><div class="dcc-prop-val"><input type="number" id="it-wh-hp-in" class="dcc-input" step="1" min="0" value="${escapeHtml(homing.Health ?? 1)}" /></div></div>
               <div class="dcc-prop-row" data-help-field="Look"><div class="dcc-prop-label">Homing.Look</div><div class="dcc-prop-val"><input type="text" id="it-wh-look-in" class="dcc-input mono" value="${escapeHtml(homing.Look ?? '')}" placeholder="optional mesh" /></div></div>
-              <div class="dcc-prop-row" data-help-field="LookScale"><div class="dcc-prop-label">Homing.LookScale</div><div class="dcc-prop-val"><input type="number" id="it-wh-lookscale-in" class="dcc-input" step="0.05" min="0.05" value="${homing.LookScale ?? 1}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="LookScale"><div class="dcc-prop-label">Homing.LookScale</div><div class="dcc-prop-val"><input type="number" id="it-wh-lookscale-in" class="dcc-input" step="0.05" min="0.05" value="${escapeHtml(homing.LookScale ?? 1)}" /></div></div>
             </div>`
           : '';
         return `
@@ -763,11 +763,11 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row" data-help-field="ReloadTime">
             <div class="dcc-prop-label">ReloadTime (s)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-reload-in" class="dcc-input" step="0.05" min="0.05" value="${w.ReloadTime ?? 0.35}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-reload-in" class="dcc-input" step="0.05" min="0.05" value="${escapeHtml(w.ReloadTime ?? 0.35)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="PowerUsage">
             <div class="dcc-prop-label">PowerUsage</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-power-in" class="dcc-input" min="0" max="255" value="${w.PowerUsage ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-power-in" class="dcc-input" min="0" max="255" value="${escapeHtml(w.PowerUsage ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Ammo">
             <div class="dcc-prop-label">Ammo Item</div>
@@ -778,19 +778,19 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row" data-help-field="Spread">
             <div class="dcc-prop-label">Spread (0-255)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-spread-in" class="dcc-input" min="0" max="255" value="${w.Spread ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-spread-in" class="dcc-input" min="0" max="255" value="${escapeHtml(w.Spread ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Recoil">
             <div class="dcc-prop-label">Recoil (0-255)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-recoil-in" class="dcc-input" min="0" max="255" value="${w.Recoil ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-recoil-in" class="dcc-input" min="0" max="255" value="${escapeHtml(w.Recoil ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="AnimationPushback">
             <div class="dcc-prop-label">AnimationPushback</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-push-in" class="dcc-input" step="0.05" min="0" max="255" value="${w.AnimationPushback ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-push-in" class="dcc-input" step="0.05" min="0" max="255" value="${escapeHtml(w.AnimationPushback ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="AnimationSpeed">
             <div class="dcc-prop-label">AnimationSpeed</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-aspeed-in" class="dcc-input" step="0.05" min="0" value="${w.AnimationSpeed ?? 1}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-aspeed-in" class="dcc-input" step="0.05" min="0" value="${escapeHtml(w.AnimationSpeed ?? 1)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="ShotSound">
             <div class="dcc-prop-label">ShotSound</div>
@@ -805,7 +805,7 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row" data-help-field="ClickFireRateBonus">
             <div class="dcc-prop-label">ClickFireRateBonus</div>
-            <div class="dcc-prop-val"><input type="number" id="it-w-clickbonus-in" class="dcc-input" min="0" step="1" value="${w.ClickFireRateBonus ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-w-clickbonus-in" class="dcc-input" min="0" step="1" value="${escapeHtml(w.ClickFireRateBonus ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Silent">
             <div class="dcc-prop-label">Silent (0.1.6)</div>
@@ -828,19 +828,19 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row" data-help-field="Damage">
             <div class="dcc-prop-label">Damage</div>
-            <div class="dcc-prop-val"><input type="number" id="it-mel-damage-in" class="dcc-input" min="0" step="1" value="${ml.Damage ?? 14}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-damage-in" class="dcc-input" min="0" step="1" value="${escapeHtml(ml.Damage ?? 14)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Range">
             <div class="dcc-prop-label">Range</div>
-            <div class="dcc-prop-val"><input type="number" id="it-mel-range-in" class="dcc-input" min="0.5" step="0.1" value="${ml.Range ?? 2.4}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-range-in" class="dcc-input" min="0.5" step="0.1" value="${escapeHtml(ml.Range ?? 2.4)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Cooldown">
             <div class="dcc-prop-label">Cooldown (s)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-mel-cd-in" class="dcc-input" min="0.05" step="0.05" value="${ml.Cooldown ?? 0.45}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-cd-in" class="dcc-input" min="0.05" step="0.05" value="${escapeHtml(ml.Cooldown ?? 0.45)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="PowerUsage">
             <div class="dcc-prop-label">PowerUsage</div>
-            <div class="dcc-prop-val"><input type="number" id="it-mel-power-in" class="dcc-input" min="0" value="${ml.PowerUsage ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-mel-power-in" class="dcc-input" min="0" value="${escapeHtml(ml.PowerUsage ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="SwingSound">
             <div class="dcc-prop-label">SwingSound</div>
@@ -857,28 +857,28 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Tier (0-255)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-d-tier-in" class="dcc-input" min="0" max="255" value="${d.Tier ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-tier-in" class="dcc-input" min="0" max="255" value="${escapeHtml(d.Tier ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">PowerUsage</div>
-            <div class="dcc-prop-val"><input type="number" id="it-d-power-in" class="dcc-input" min="0" max="255" value="${d.PowerUsage ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-power-in" class="dcc-input" min="0" max="255" value="${escapeHtml(d.PowerUsage ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Range</div>
-            <div class="dcc-prop-val"><input type="number" id="it-d-range-in" class="dcc-input" step="0.5" value="${d.Range ?? 6.0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-range-in" class="dcc-input" step="0.5" value="${escapeHtml(d.Range ?? 6.0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Damage</div>
-            <div class="dcc-prop-val"><input type="number" id="it-d-damage-in" class="dcc-input" step="0.5" value="${d.Damage ?? 1.0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-d-damage-in" class="dcc-input" step="0.5" value="${escapeHtml(d.Damage ?? 1.0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">DrillColor</div>
             <div class="dcc-prop-val">
               <input type="color" id="it-dc-picker" value="${this.rgbToHex(d.DrillColor)}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
               <div class="dcc-vec3" style="flex:1;">
-                <div class="st-axis x"><span>R</span><input type="number" id="it-dc-r" min="0" max="255" value="${d.DrillColor?.r ?? 255}" /></div>
-                <div class="st-axis y"><span>G</span><input type="number" id="it-dc-g" min="0" max="255" value="${d.DrillColor?.g ?? 255}" /></div>
-                <div class="st-axis z"><span>B</span><input type="number" id="it-dc-b" min="0" max="255" value="${d.DrillColor?.b ?? 255}" /></div>
+                <div class="st-axis x"><span>R</span><input type="number" id="it-dc-r" min="0" max="255" value="${escapeHtml(d.DrillColor?.r ?? 255)}" /></div>
+                <div class="st-axis y"><span>G</span><input type="number" id="it-dc-g" min="0" max="255" value="${escapeHtml(d.DrillColor?.g ?? 255)}" /></div>
+                <div class="st-axis z"><span>B</span><input type="number" id="it-dc-b" min="0" max="255" value="${escapeHtml(d.DrillColor?.b ?? 255)}" /></div>
               </div>
             </div>
           </div>
@@ -897,27 +897,27 @@ export class ItemsPanel {
         const boostHtml = boost
           ? `<div class="dcc-prop-grid" data-help-section="Boost" style="grid-column:1 / -1;border-top:1px solid var(--line);padding-top:4px;">
               <div class="dcc-prop-row" data-help-field="Type"><div class="dcc-prop-label">Boost.Type</div><div class="dcc-prop-val"><input type="text" id="it-cb-type-in" class="dcc-input mono" value="${escapeHtml(boost.Type ?? 'ore_sense')}" placeholder="ore_sense, regen, night_vision" /></div></div>
-              <div class="dcc-prop-row" data-help-field="Seconds"><div class="dcc-prop-label">Boost.Seconds</div><div class="dcc-prop-val"><input type="number" id="it-cb-sec-in" class="dcc-input" min="0" step="1" value="${boost.Seconds ?? 20}" /></div></div>
-              <div class="dcc-prop-row" data-help-field="Amount"><div class="dcc-prop-label">Boost.Amount</div><div class="dcc-prop-val"><input type="number" id="it-cb-amt-in" class="dcc-input" step="0.5" value="${boost.Amount ?? 1}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Seconds"><div class="dcc-prop-label">Boost.Seconds</div><div class="dcc-prop-val"><input type="number" id="it-cb-sec-in" class="dcc-input" min="0" step="1" value="${escapeHtml(boost.Seconds ?? 20)}" /></div></div>
+              <div class="dcc-prop-row" data-help-field="Amount"><div class="dcc-prop-label">Boost.Amount</div><div class="dcc-prop-val"><input type="number" id="it-cb-amt-in" class="dcc-input" step="0.5" value="${escapeHtml(boost.Amount ?? 1)}" /></div></div>
               <div class="dcc-prop-row" data-help-field="Blocks"><div class="dcc-prop-label">Boost.Blocks</div><div class="dcc-prop-val"><input type="text" id="it-cb-blocks-in" class="dcc-input mono" value="${escapeHtml((boost.Blocks ?? []).join(', '))}" placeholder="iron_ore, uranium_ore" /></div></div>
             </div>`
           : '';
         return `
           <div class="dcc-prop-row" data-help-field="HealAmount">
             <div class="dcc-prop-label">HealAmount</div>
-            <div class="dcc-prop-val"><input type="number" id="it-c-heal-in" class="dcc-input" min="0" max="255" value="${c.HealAmount ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-heal-in" class="dcc-input" min="0" max="255" value="${escapeHtml(c.HealAmount ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="PowerAmount">
             <div class="dcc-prop-label">PowerAmount</div>
-            <div class="dcc-prop-val"><input type="number" id="it-c-power-in" class="dcc-input" min="0" max="255" value="${c.PowerAmount ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-power-in" class="dcc-input" min="0" max="255" value="${escapeHtml(c.PowerAmount ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="OxygenAmount">
             <div class="dcc-prop-label">OxygenAmount</div>
-            <div class="dcc-prop-val"><input type="number" id="it-c-oxygen-in" class="dcc-input" min="0" max="255" value="${c.OxygenAmount ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-oxygen-in" class="dcc-input" min="0" max="255" value="${escapeHtml(c.OxygenAmount ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="UseCooldown">
             <div class="dcc-prop-label">UseCooldown (s)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-c-cd-in" class="dcc-input" step="0.5" value="${c.UseCooldown ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-cd-in" class="dcc-input" step="0.5" value="${escapeHtml(c.UseCooldown ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Sound">
             <div class="dcc-prop-label">Sound</div>
@@ -928,7 +928,7 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row" data-help-field="SoundVolume">
             <div class="dcc-prop-label">SoundVolume (0.1.6)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-c-vol-in" class="dcc-input" step="0.05" min="0" max="2" value="${c.SoundVolume ?? 1}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-c-vol-in" class="dcc-input" step="0.05" min="0" max="2" value="${escapeHtml(c.SoundVolume ?? 1)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Boost">
             <div class="dcc-prop-label">Boost Buff (0.1.6)</div>
@@ -951,19 +951,19 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row" data-help-field="Health">
             <div class="dcc-prop-label">Health Bonus</div>
-            <div class="dcc-prop-val"><input type="number" id="it-eq-hp-in" class="dcc-input" value="${eq.Health ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-hp-in" class="dcc-input" value="${escapeHtml(eq.Health ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Power">
             <div class="dcc-prop-label">Power Bonus</div>
-            <div class="dcc-prop-val"><input type="number" id="it-eq-power-in" class="dcc-input" value="${eq.Power ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-power-in" class="dcc-input" value="${escapeHtml(eq.Power ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="ExplosionProtection">
             <div class="dcc-prop-label">ExplosionProtection</div>
-            <div class="dcc-prop-val"><input type="number" id="it-eq-prot-in" class="dcc-input" min="0" max="100" value="${eq.ExplosionProtection ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-prot-in" class="dcc-input" min="0" max="100" value="${escapeHtml(eq.ExplosionProtection ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="ShotProtection">
             <div class="dcc-prop-label">ShotProtection (0.1.6)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-eq-shotprot-in" class="dcc-input" min="0" max="100" value="${eq.ShotProtection ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-eq-shotprot-in" class="dcc-input" min="0" max="100" value="${escapeHtml(eq.ShotProtection ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="ArmorModel">
             <div class="dcc-prop-label">ArmorModel</div>
@@ -996,7 +996,7 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">UseCooldown (s)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-ms-cd-in" class="dcc-input" step="0.1" value="${ms.UseCooldown ?? 0.5}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-ms-cd-in" class="dcc-input" step="0.1" value="${escapeHtml(ms.UseCooldown ?? 0.5)}" /></div>
           </div>
         `;
       }
@@ -1005,15 +1005,15 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">RepairTime (s)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-rt-time-in" class="dcc-input" step="0.1" value="${rt.RepairTime ?? 1.0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-time-in" class="dcc-input" step="0.1" value="${escapeHtml(rt.RepairTime ?? 1.0)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">PowerPerSecond</div>
-            <div class="dcc-prop-val"><input type="number" id="it-rt-power-in" class="dcc-input" value="${rt.PowerPerSecond ?? 10}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-power-in" class="dcc-input" value="${escapeHtml(rt.PowerPerSecond ?? 10)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Range</div>
-            <div class="dcc-prop-val"><input type="number" id="it-rt-range-in" class="dcc-input" value="${rt.Range ?? 6}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-rt-range-in" class="dcc-input" value="${escapeHtml(rt.Range ?? 6)}" /></div>
           </div>
         `;
       }
@@ -1026,11 +1026,11 @@ export class ItemsPanel {
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Width (1-4)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-pic-w-in" class="dcc-input" min="1" max="4" value="${pic.Width ?? 1}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-pic-w-in" class="dcc-input" min="1" max="4" value="${escapeHtml(pic.Width ?? 1)}" /></div>
           </div>
           <div class="dcc-prop-row">
             <div class="dcc-prop-label">Height (1-4)</div>
-            <div class="dcc-prop-val"><input type="number" id="it-pic-h-in" class="dcc-input" min="1" max="4" value="${pic.Height ?? 1}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-pic-h-in" class="dcc-input" min="1" max="4" value="${escapeHtml(pic.Height ?? 1)}" /></div>
           </div>
         `;
       }
@@ -1039,7 +1039,7 @@ export class ItemsPanel {
         return `
           <div class="dcc-prop-row" data-help-field="Range">
             <div class="dcc-prop-label">Range</div>
-            <div class="dcc-prop-val"><input type="number" id="it-loc-range-in" class="dcc-input" min="1" step="100" value="${loc.Range ?? 12000}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="it-loc-range-in" class="dcc-input" min="1" step="100" value="${escapeHtml(loc.Range ?? 12000)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Sound">
             <div class="dcc-prop-label">Sound</div>

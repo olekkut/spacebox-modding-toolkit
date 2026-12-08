@@ -361,7 +361,7 @@ export class MobsPanel {
         <!-- LEFT PANE: Mobs Outliner -->
         <aside id="mo-left-pane" class="dcc-pane" style="border-right:1px solid var(--line);position:relative;">
           <div class="dcc-pane-hdr">
-            <span>Mobs <small style="color:var(--dim);font-weight:400;">(${this.store.entities.mobs.size})</small></span>
+            <span>Mobs <small style="color:var(--dim);font-weight:400;">(${escapeHtml(this.store.entities.mobs.size)})</small></span>
             <div style="display:flex;gap:2px;">
               <button type="button" id="mo-new-btn" class="dcc-icon-btn" title="Create New Mob">${iconSvg('plus', 11)} New</button>
               <button type="button" id="mo-dup-btn" class="dcc-icon-btn" title="Duplicate Mob">${iconSvg('copy', 11)}</button>
@@ -502,7 +502,7 @@ export class MobsPanel {
             </span>
             <div style="flex:1;min-width:0;overflow:hidden;line-height:1.2;">
               <div style="font-weight:500;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(k)}, ${escapeHtml(String(m.Behaviour || 'parasite'))}, HP ${m.Health}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(k)}, ${escapeHtml(String(m.Behaviour || 'parasite'))}, HP ${escapeHtml(m.Health)}</div>
             </div>
             ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
           </div>
@@ -533,7 +533,7 @@ export class MobsPanel {
           <span>${escapeHtml(spec.title)}</span>
           <span style="display:inline-flex;align-items:center;gap:6px;">
             <label style="display:inline-flex;align-items:center;gap:3px;font-size:10.5px;text-transform:none;font-weight:400;cursor:pointer;">
-              <input type="checkbox" class="mo-subsec-toggle" data-subsec="${spec.name}" ${subObj ? 'checked' : ''} />
+              <input type="checkbox" class="mo-subsec-toggle" data-subsec="${escapeHtml(spec.name)}" ${subObj ? 'checked' : ''} />
               Enabled
             </label>
             <span class="chev">▾</span>
@@ -546,27 +546,27 @@ export class MobsPanel {
         .map((f) => {
           const val = subObj[f.key];
           if (f.kind === 'bool') {
-            return `<div class="dcc-prop-row" data-help-field="${f.key}"><span class="dcc-prop-label">${f.key}</span><div class="dcc-prop-val"><input type="checkbox" id="mo-sub-${spec.name}-${f.key}" class="mo-sub-bool" data-subsec="${spec.name}" data-key="${f.key}" ${val === true ? 'checked' : ''} /></div></div>`;
+            return `<div class="dcc-prop-row" data-help-field="${escapeHtml(f.key)}"><span class="dcc-prop-label">${escapeHtml(f.key)}</span><div class="dcc-prop-val"><input type="checkbox" id="mo-sub-${escapeHtml(spec.name)}-${escapeHtml(f.key)}" class="mo-sub-bool" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" ${val === true ? 'checked' : ''} /></div></div>`;
           }
           if (f.kind === 'str') {
-            return `<div class="dcc-prop-row" data-help-field="${f.key}"><span class="dcc-prop-label">${f.key}</span><div class="dcc-prop-val"><input type="text" id="mo-sub-${spec.name}-${f.key}" class="mo-sub-str" data-subsec="${spec.name}" data-key="${f.key}" value="${escapeHtml(String(val ?? ''))}" placeholder="${escapeHtml(f.placeholder ?? '')}" /></div></div>`;
+            return `<div class="dcc-prop-row" data-help-field="${escapeHtml(f.key)}"><span class="dcc-prop-label">${escapeHtml(f.key)}</span><div class="dcc-prop-val"><input type="text" id="mo-sub-${escapeHtml(spec.name)}-${escapeHtml(f.key)}" class="mo-sub-str" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" value="${escapeHtml(String(val ?? ''))}" placeholder="${escapeHtml(f.placeholder ?? '')}" /></div></div>`;
           }
           if (f.kind === 'rgb') {
             const col = isRec(val) ? (val as Partial<RGBColor>) : { r: 255, g: 255, b: 255 };
             const hex = rgbToHex(col);
-            return `<div class="dcc-prop-row" data-help-field="${f.key}"><span class="dcc-prop-label">${f.key}</span><div class="dcc-prop-val">
-              <input type="color" class="mo-sub-rgb-picker" data-subsec="${spec.name}" data-key="${f.key}" value="${hex}" style="width:22px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex-shrink:0;" />
+            return `<div class="dcc-prop-row" data-help-field="${escapeHtml(f.key)}"><span class="dcc-prop-label">${escapeHtml(f.key)}</span><div class="dcc-prop-val">
+              <input type="color" class="mo-sub-rgb-picker" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" value="${hex}" style="width:22px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex-shrink:0;" />
               <div class="dcc-vec3">
-                <label class="st-axis ax"><span>R</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${spec.name}" data-key="${f.key}" data-ch="r" min="0" max="255" value="${Number(col.r ?? 255)}" /></label>
-                <label class="st-axis ay"><span>G</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${spec.name}" data-key="${f.key}" data-ch="g" min="0" max="255" value="${Number(col.g ?? 255)}" /></label>
-                <label class="st-axis az"><span>B</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${spec.name}" data-key="${f.key}" data-ch="b" min="0" max="255" value="${Number(col.b ?? 255)}" /></label>
+                <label class="st-axis ax"><span>R</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" data-ch="r" min="0" max="255" value="${Number(col.r ?? 255)}" /></label>
+                <label class="st-axis ay"><span>G</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" data-ch="g" min="0" max="255" value="${Number(col.g ?? 255)}" /></label>
+                <label class="st-axis az"><span>B</span><input type="number" class="mo-sub-rgb-ch" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" data-ch="b" min="0" max="255" value="${Number(col.b ?? 255)}" /></label>
               </div>
             </div></div>`;
           }
-          return `<div class="dcc-prop-row" data-help-field="${f.key}"><span class="dcc-prop-label">${f.key}</span><div class="dcc-prop-val"><input type="number" id="mo-sub-${spec.name}-${f.key}" class="mo-sub-num" data-subsec="${spec.name}" data-key="${f.key}" step="${f.step ?? '0.1'}" value="${typeof val === 'number' ? val : 0}" /></div></div>`;
+          return `<div class="dcc-prop-row" data-help-field="${escapeHtml(f.key)}"><span class="dcc-prop-label">${escapeHtml(f.key)}</span><div class="dcc-prop-val"><input type="number" id="mo-sub-${escapeHtml(spec.name)}-${escapeHtml(f.key)}" class="mo-sub-num" data-subsec="${escapeHtml(spec.name)}" data-key="${escapeHtml(f.key)}" step="${escapeHtml(f.step ?? '0.1')}" value="${typeof val === 'number' ? val : 0}" /></div></div>`;
         })
         .join('');
-      return `${header}<div class="dcc-sec-body dcc-prop-grid" data-help-section="${spec.name}">${rows}</div>`;
+      return `${header}<div class="dcc-sec-body dcc-prop-grid" data-help-section="${escapeHtml(spec.name)}">${rows}</div>`;
     }).join('');
   }
 
@@ -605,7 +605,7 @@ export class MobsPanel {
             </div>
             <div class="dcc-prop-row" data-help-field="Sway">
               <span class="dcc-prop-label">Sway</span>
-              <div class="dcc-prop-val"><input type="number" class="mo-part-sway" data-idx="${idx}" step="0.5" value="${p.Sway ?? 0}" /></div>
+              <div class="dcc-prop-val"><input type="number" class="mo-part-sway" data-idx="${idx}" step="0.5" value="${escapeHtml(p.Sway ?? 0)}" /></div>
             </div>
             ${PART_VECS.map((vk) => vecRow(idx, vk, p[vk])).join('')}
           </div>
@@ -632,7 +632,7 @@ export class MobsPanel {
             </div>
             <div class="dcc-prop-row" data-help-field="Weight">
               <span class="dcc-prop-label">Weight</span>
-              <div class="dcc-prop-val"><input type="number" class="mo-var-weight" data-idx="${idx}" min="0" step="1" value="${v.Weight ?? 1}" /></div>
+              <div class="dcc-prop-val"><input type="number" class="mo-var-weight" data-idx="${idx}" min="0" step="1" value="${escapeHtml(v.Weight ?? 1)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="Parts">
               <span class="dcc-prop-label">Parts (JSON)</span>
@@ -646,7 +646,7 @@ export class MobsPanel {
     return `
       <div id="mo-parts-section">
         <div class="dcc-sec-hdr">
-          <span>Articulated Parts [ ${parts.length} ]</span>
+          <span>Articulated Parts [ ${escapeHtml(parts.length)} ]</span>
           <span style="display:inline-flex;align-items:center;gap:6px;">
             <button type="button" id="mo-add-part-btn" class="dcc-icon-btn" style="padding:0 6px;font-size:10px;">${iconSvg('plus', 10)} Add Part</button>
             <span class="chev">▾</span>
@@ -659,7 +659,7 @@ export class MobsPanel {
 
       <div id="mo-variants-section">
         <div class="dcc-sec-hdr">
-          <span>Model Variants [ ${variants.length} ]</span>
+          <span>Model Variants [ ${escapeHtml(variants.length)} ]</span>
           <span style="display:inline-flex;align-items:center;gap:6px;">
             <button type="button" id="mo-add-variant-btn" class="dcc-icon-btn" style="padding:0 6px;font-size:10px;">${iconSvg('plus', 10)} Add Variant</button>
             <span class="chev">▾</span>
@@ -691,17 +691,17 @@ export class MobsPanel {
         ${
           p
             ? `<div class="dcc-sec-body dcc-prop-grid" data-help-section="${key}">
-                <div class="dcc-prop-row" data-help-field="Count"><span class="dcc-prop-label">Count</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Count" min="0" max="200" value="${p.Count ?? 16}" /></div></div>
-                <div class="dcc-prop-row" data-help-field="Speed"><span class="dcc-prop-label">Speed</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Speed" min="0" max="20" step="0.1" value="${p.Speed ?? 2.0}" /></div></div>
-                <div class="dcc-prop-row" data-help-field="Size"><span class="dcc-prop-label">Size</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Size" min="0.01" max="2" step="0.01" value="${p.Size ?? 0.08}" /></div></div>
-                <div class="dcc-prop-row" data-help-field="Life"><span class="dcc-prop-label">Life</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Life" min="0.1" max="5" step="0.05" value="${p.Life ?? 0.6}" /></div></div>
-                <div class="dcc-prop-row" data-help-field="Radius"><span class="dcc-prop-label">Radius</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Radius" min="0" max="4" step="0.05" value="${p.Radius ?? 0.3}" /></div></div>
+                <div class="dcc-prop-row" data-help-field="Count"><span class="dcc-prop-label">Count</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Count" min="0" max="200" value="${escapeHtml(p.Count ?? 16)}" /></div></div>
+                <div class="dcc-prop-row" data-help-field="Speed"><span class="dcc-prop-label">Speed</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Speed" min="0" max="20" step="0.1" value="${escapeHtml(p.Speed ?? 2.0)}" /></div></div>
+                <div class="dcc-prop-row" data-help-field="Size"><span class="dcc-prop-label">Size</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Size" min="0.01" max="2" step="0.01" value="${escapeHtml(p.Size ?? 0.08)}" /></div></div>
+                <div class="dcc-prop-row" data-help-field="Life"><span class="dcc-prop-label">Life</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Life" min="0.1" max="5" step="0.05" value="${escapeHtml(p.Life ?? 0.6)}" /></div></div>
+                <div class="dcc-prop-row" data-help-field="Radius"><span class="dcc-prop-label">Radius</span><div class="dcc-prop-val"><input type="number" class="mo-xpart-num" data-pkey="${key}" data-field="Radius" min="0" max="4" step="0.05" value="${escapeHtml(p.Radius ?? 0.3)}" /></div></div>
                 <div class="dcc-prop-row" data-help-field="Color"><span class="dcc-prop-label">Color (RGB)</span><div class="dcc-prop-val">
                   <input type="color" class="mo-xpart-picker" data-pkey="${key}" value="${hex}" style="width:22px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex-shrink:0;" />
                   <div class="dcc-vec3">
-                    <label class="st-axis ax"><span>R</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="r" min="0" max="255" value="${col.r}" /></label>
-                    <label class="st-axis ay"><span>G</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="g" min="0" max="255" value="${col.g}" /></label>
-                    <label class="st-axis az"><span>B</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="b" min="0" max="255" value="${col.b}" /></label>
+                    <label class="st-axis ax"><span>R</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="r" min="0" max="255" value="${escapeHtml(col.r)}" /></label>
+                    <label class="st-axis ay"><span>G</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="g" min="0" max="255" value="${escapeHtml(col.g)}" /></label>
+                    <label class="st-axis az"><span>B</span><input type="number" class="mo-xpart-rgb" data-pkey="${key}" data-ch="b" min="0" max="255" value="${escapeHtml(col.b)}" /></label>
                   </div>
                 </div></div>
               </div>`
@@ -767,11 +767,11 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="Scale">
           <span class="dcc-prop-label">Scale</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-scale-in" step="0.05" min="0.05" value="${m.Scale ?? 1.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-scale-in" step="0.05" min="0.05" value="${escapeHtml(m.Scale ?? 1.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Radius">
           <span class="dcc-prop-label">Radius (0.1–0.49)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-radius-in" step="0.01" min="0.05" max="0.49" value="${m.Radius ?? 0.4}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-radius-in" step="0.01" min="0.05" max="0.49" value="${escapeHtml(m.Radius ?? 0.4)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Electronic">
           <span class="dcc-prop-label">Electronic</span>
@@ -799,43 +799,43 @@ export class MobsPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row" data-help-field="Health">
           <span class="dcc-prop-label">Health</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-health-in" min="1" value="${m.Health}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-health-in" min="1" value="${escapeHtml(m.Health)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MinDamage">
           <span class="dcc-prop-label">Min Damage</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-mindmg-in" min="0" value="${m.MinDamage ?? 5}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-mindmg-in" min="0" value="${escapeHtml(m.MinDamage ?? 5)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaxDamage">
           <span class="dcc-prop-label">Max Damage</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-maxdmg-in" min="0" value="${m.MaxDamage ?? 10}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-maxdmg-in" min="0" value="${escapeHtml(m.MaxDamage ?? 10)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="AttackRange">
           <span class="dcc-prop-label">Attack Range</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-atkrange-in" step="0.1" min="0" value="${m.AttackRange ?? 1.6}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-atkrange-in" step="0.1" min="0" value="${escapeHtml(m.AttackRange ?? 1.6)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="AttackCooldown">
           <span class="dcc-prop-label">Attack Cooldown</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-atkcd-in" step="0.1" min="0.05" value="${m.AttackCooldown ?? 1.2}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-atkcd-in" step="0.1" min="0.05" value="${escapeHtml(m.AttackCooldown ?? 1.2)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Speed">
           <span class="dcc-prop-label">Wander Speed</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-speed-in" step="0.1" value="${m.Speed ?? 2.5}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-speed-in" step="0.1" value="${escapeHtml(m.Speed ?? 2.5)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="ChaseSpeed">
           <span class="dcc-prop-label">Chase Speed</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-chasespd-in" step="0.1" value="${m.ChaseSpeed ?? 4.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-chasespd-in" step="0.1" value="${escapeHtml(m.ChaseSpeed ?? 4.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="FleeSpeed">
           <span class="dcc-prop-label">Flee Speed</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-fleespd-in" step="0.1" value="${m.FleeSpeed ?? 5.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-fleespd-in" step="0.1" value="${escapeHtml(m.FleeSpeed ?? 5.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="TurnSpeed">
           <span class="dcc-prop-label">Turn Speed</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-turnspd-in" step="0.5" value="${m.TurnSpeed ?? 6.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-turnspd-in" step="0.5" value="${escapeHtml(m.TurnSpeed ?? 6.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="ReturnDistance">
           <span class="dcc-prop-label">Return Distance</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-returndist-in" min="0" value="${m.ReturnDistance ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-returndist-in" min="0" value="${escapeHtml(m.ReturnDistance ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="HostileMobs" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
           <span class="dcc-prop-label">HostileMobs</span>
@@ -857,43 +857,43 @@ export class MobsPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row" data-help-field="SightRange">
           <span class="dcc-prop-label">Sight Range</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sight-in" min="0" value="${m.SightRange ?? 14}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sight-in" min="0" value="${escapeHtml(m.SightRange ?? 14)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="FieldOfView">
           <span class="dcc-prop-label">Field Of View (deg)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-fov-in" min="0" max="360" value="${m.FieldOfView ?? 140}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-fov-in" min="0" max="360" value="${escapeHtml(m.FieldOfView ?? 140)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="HearingRange">
           <span class="dcc-prop-label">Hearing Range</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-hearing-in" min="0" value="${m.HearingRange ?? 4}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-hearing-in" min="0" value="${escapeHtml(m.HearingRange ?? 4)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="DarkSightRange">
           <span class="dcc-prop-label">Dark Sight Range</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-darksight-in" min="0" value="${m.DarkSightRange ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-darksight-in" min="0" value="${escapeHtml(m.DarkSightRange ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="SneakNoticeRange">
           <span class="dcc-prop-label">SneakNoticeRange</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sneak-in" min="0" step="0.5" value="${m.SneakNoticeRange ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sneak-in" min="0" step="0.5" value="${escapeHtml(m.SneakNoticeRange ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="ForgetTime">
           <span class="dcc-prop-label">Forget Time (s)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-forget-in" min="0" value="${m.ForgetTime ?? 4}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-forget-in" min="0" value="${escapeHtml(m.ForgetTime ?? 4)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="FleeChance">
           <span class="dcc-prop-label">Flee Chance (%)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-flee-in" min="0" max="100" value="${m.FleeChance ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-flee-in" min="0" max="100" value="${escapeHtml(m.FleeChance ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="EatTime">
           <span class="dcc-prop-label">Eat Time (s)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-eattime-in" min="1" value="${m.EatTime ?? 3}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-eattime-in" min="1" value="${escapeHtml(m.EatTime ?? 3)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="FoodSearchRadius">
           <span class="dcc-prop-label">Food Search Radius</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-foodradius-in" min="1" max="32" value="${m.FoodSearchRadius ?? 8}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-foodradius-in" min="1" max="32" value="${escapeHtml(m.FoodSearchRadius ?? 8)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="BaitRadius">
           <span class="dcc-prop-label">BaitRadius</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-bait-radius-in" min="0" value="${m.BaitRadius ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-bait-radius-in" min="0" value="${escapeHtml(m.BaitRadius ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="EdibleBlocks" style="align-items:flex-start;padding-top:4px;padding-bottom:4px;">
           <span class="dcc-prop-label">Edible Blocks</span>
@@ -981,32 +981,32 @@ export class MobsPanel {
         <div class="dcc-prop-grid" data-help-section="DeathParticles">
           <div class="dcc-prop-row" data-help-field="Count">
             <span class="dcc-prop-label">Count (0–200)</span>
-            <div class="dcc-prop-val"><input type="number" id="mo-dp-count-in" min="0" max="200" value="${dp.Count ?? 0}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="mo-dp-count-in" min="0" max="200" value="${escapeHtml(dp.Count ?? 0)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Speed">
             <span class="dcc-prop-label">Speed (0–20)</span>
-            <div class="dcc-prop-val"><input type="number" id="mo-dp-speed-in" min="0" max="20" step="0.1" value="${dp.Speed ?? 2.5}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="mo-dp-speed-in" min="0" max="20" step="0.1" value="${escapeHtml(dp.Speed ?? 2.5)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Size">
             <span class="dcc-prop-label">Size (0.01–2)</span>
-            <div class="dcc-prop-val"><input type="number" id="mo-dp-size-in" min="0.01" max="2" step="0.01" value="${dp.Size ?? 0.12}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="mo-dp-size-in" min="0.01" max="2" step="0.01" value="${escapeHtml(dp.Size ?? 0.12)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Life">
             <span class="dcc-prop-label">Life (0.1–5)</span>
-            <div class="dcc-prop-val"><input type="number" id="mo-dp-life-in" min="0.1" max="5" step="0.1" value="${dp.Life ?? 0.9}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="mo-dp-life-in" min="0.1" max="5" step="0.1" value="${escapeHtml(dp.Life ?? 0.9)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Radius">
             <span class="dcc-prop-label">Radius (0–4)</span>
-            <div class="dcc-prop-val"><input type="number" id="mo-dp-radius-in" min="0" max="4" step="0.1" value="${dp.Radius ?? 0.3}" /></div>
+            <div class="dcc-prop-val"><input type="number" id="mo-dp-radius-in" min="0" max="4" step="0.1" value="${escapeHtml(dp.Radius ?? 0.3)}" /></div>
           </div>
           <div class="dcc-prop-row" data-help-field="Color">
             <span class="dcc-prop-label">Color (RGB)</span>
             <div class="dcc-prop-val">
               <input type="color" id="mo-dp-color-picker" value="${dpHex}" style="width:22px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex-shrink:0;" />
               <div class="dcc-vec3">
-                <label class="st-axis ax"><span>R</span><input type="number" id="mo-dp-color-r" min="0" max="255" value="${dpc.r}" /></label>
-                <label class="st-axis ay"><span>G</span><input type="number" id="mo-dp-color-g" min="0" max="255" value="${dpc.g}" /></label>
-                <label class="st-axis az"><span>B</span><input type="number" id="mo-dp-color-b" min="0" max="255" value="${dpc.b}" /></label>
+                <label class="st-axis ax"><span>R</span><input type="number" id="mo-dp-color-r" min="0" max="255" value="${escapeHtml(dpc.r)}" /></label>
+                <label class="st-axis ay"><span>G</span><input type="number" id="mo-dp-color-g" min="0" max="255" value="${escapeHtml(dpc.g)}" /></label>
+                <label class="st-axis az"><span>B</span><input type="number" id="mo-dp-color-b" min="0" max="255" value="${escapeHtml(dpc.b)}" /></label>
               </div>
             </div>
           </div>
@@ -1028,15 +1028,15 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="Chance">
           <span class="dcc-prop-label">Chance (0–100%)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-chance-in" min="0" max="100" value="${sp?.Chance ?? 50}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-chance-in" min="0" max="100" value="${escapeHtml(sp?.Chance ?? 50)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaxLightLevel">
           <span class="dcc-prop-label">Max Light (0–15)</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-light-in" min="0" max="15" value="${sp?.MaxLightLevel ?? 7}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-light-in" min="0" max="15" value="${escapeHtml(sp?.MaxLightLevel ?? 7)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaxTotal">
           <span class="dcc-prop-label">Max Population</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-maxtot-in" min="1" value="${sp?.MaxTotal ?? 10}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-maxtot-in" min="1" value="${escapeHtml(sp?.MaxTotal ?? 10)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="RequiresCave">
           <span class="dcc-prop-label">RequiresCave</span>
@@ -1044,7 +1044,7 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="CaveRadius">
           <span class="dcc-prop-label">CaveRadius</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-caveradius-in" min="0" step="1" value="${sp?.CaveRadius ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-caveradius-in" min="0" step="1" value="${escapeHtml(sp?.CaveRadius ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Patrols">
           <span class="dcc-prop-label">Patrols</span>
@@ -1052,7 +1052,7 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="PatrolSpeed">
           <span class="dcc-prop-label">PatrolSpeed</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-patrolspd-in" min="0" step="0.1" value="${sp?.PatrolSpeed ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-patrolspd-in" min="0" step="0.1" value="${escapeHtml(sp?.PatrolSpeed ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Structures">
           <span class="dcc-prop-label">Structures</span>
@@ -1060,15 +1060,15 @@ export class MobsPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="StructureRange">
           <span class="dcc-prop-label">StructureRange</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-structrange-in" min="0" step="1" value="${sp?.StructureRange ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-structrange-in" min="0" step="1" value="${escapeHtml(sp?.StructureRange ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MinPerStructure">
           <span class="dcc-prop-label">MinPerStructure</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-minstruct-in" min="0" step="1" value="${sp?.MinPerStructure ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-minstruct-in" min="0" step="1" value="${escapeHtml(sp?.MinPerStructure ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaxPerStructure">
           <span class="dcc-prop-label">MaxPerStructure</span>
-          <div class="dcc-prop-val"><input type="number" id="mo-sp-maxstruct-in" min="0" step="1" value="${sp?.MaxPerStructure ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="mo-sp-maxstruct-in" min="0" step="1" value="${escapeHtml(sp?.MaxPerStructure ?? 0)}" /></div>
         </div>
       </div>
 

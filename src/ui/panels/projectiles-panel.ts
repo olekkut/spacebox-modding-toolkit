@@ -111,7 +111,7 @@ export class ProjectilesPanel {
         <div class="projectiles-topbar dcc-subbar" style="justify-content:space-between;">
           <div style="display:flex;align-items:center;gap:8px;">
             <span style="font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">Projectiles &amp; Ballistics</span>
-            <span class="mono" style="font-size:11px;color:var(--dim);">(${this.store.entities.projectiles.size} projectiles)</span>
+            <span class="mono" style="font-size:11px;color:var(--dim);">(${escapeHtml(this.store.entities.projectiles.size)} projectiles)</span>
           </div>
           <div style="display:flex;gap:6px;">
             <button type="button" id="pr-raw-json-btn">{ } Raw JSON</button>
@@ -187,14 +187,15 @@ export class ProjectilesPanel {
         const isSelected = k === this.selectedId;
         const p = projMap.get(k)!;
         const c = p.Color ?? { r: 0, g: 0, b: 255 };
-        const dotColor = `rgb(${c.r}, ${c.g}, ${c.b})`;
+        // Color comes from the mod's JSON; only numbers reach the style attribute.
+        const dotColor = `rgb(${Number(c.r) || 0}, ${Number(c.g) || 0}, ${Number(c.b) || 0})`;
         const badge = p.Emp ? ' [EMP]' : p.Look ? ` [${p.Look}]` : '';
         return `
           <div class="pr-list-card dcc-outliner-row ${isSelected ? 'on' : ''}" data-id="${escapeHtml(k)}" style="height:auto;padding:5px 8px;">
             <span style="width:8px;height:8px;border:1px solid var(--line2);background:${dotColor};flex:none;"></span>
             <div style="flex:1;overflow:hidden;">
               <div class="label" style="font-weight:600;font-size:11px;">${escapeHtml(k)}</div>
-              <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${p.Speed}, Dmg: ${p.Damage}${escapeHtml(badge)}</div>
+              <div class="mono" style="font-size:10px;color:var(--dim);">Spd: ${escapeHtml(p.Speed)}, Dmg: ${escapeHtml(p.Damage)}${escapeHtml(badge)}</div>
             </div>
           </div>
         `;
@@ -240,19 +241,19 @@ export class ProjectilesPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row" data-help-field="Speed">
           <div class="dcc-prop-label">Speed (&gt; 0)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-speed-in" class="dcc-input" step="0.5" min="0.1" value="${p.Speed}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-speed-in" class="dcc-input" step="0.5" min="0.1" value="${escapeHtml(p.Speed)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaxTravelDistance">
           <div class="dcc-prop-label">MaxTravelDistance</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-maxdist-in" class="dcc-input" min="1" value="${p.MaxTravelDistance}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-maxdist-in" class="dcc-input" min="1" value="${escapeHtml(p.MaxTravelDistance)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Length">
           <div class="dcc-prop-label">Length (&gt;= 0.05)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-length-in" class="dcc-input" step="0.1" min="0.05" value="${p.Length ?? 1.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-length-in" class="dcc-input" step="0.1" min="0.05" value="${escapeHtml(p.Length ?? 1.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Thickness">
           <div class="dcc-prop-label">Thickness (&gt;= 0.01)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-thickness-in" class="dcc-input" step="0.05" min="0.01" value="${p.Thickness ?? 0.2}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-thickness-in" class="dcc-input" step="0.05" min="0.01" value="${escapeHtml(p.Thickness ?? 0.2)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Look">
           <div class="dcc-prop-label">Look (0.1.6)</div>
@@ -260,16 +261,16 @@ export class ProjectilesPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="LookScale">
           <div class="dcc-prop-label">LookScale (0.1.6)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-lookscale-in" class="dcc-input" step="0.05" min="0.05" max="10" value="${p.LookScale ?? 1.0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-lookscale-in" class="dcc-input" step="0.05" min="0.05" max="10" value="${escapeHtml(p.LookScale ?? 1.0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Color">
           <div class="dcc-prop-label">Color (RGB)</div>
           <div class="dcc-prop-val">
             <input type="color" id="pr-color-picker" value="${hex}" style="width:24px;height:20px;padding:0;border:1px solid var(--line2);background:none;cursor:pointer;flex:none;" />
             <div class="dcc-vec3" style="flex:1;">
-              <div class="st-axis x"><span>R</span><input type="number" id="pr-color-r" min="0" max="255" value="${c.r}" placeholder="R" /></div>
-              <div class="st-axis y"><span>G</span><input type="number" id="pr-color-g" min="0" max="255" value="${c.g}" placeholder="G" /></div>
-              <div class="st-axis z"><span>B</span><input type="number" id="pr-color-b" min="0" max="255" value="${c.b}" placeholder="B" /></div>
+              <div class="st-axis x"><span>R</span><input type="number" id="pr-color-r" min="0" max="255" value="${escapeHtml(c.r)}" placeholder="R" /></div>
+              <div class="st-axis y"><span>G</span><input type="number" id="pr-color-g" min="0" max="255" value="${escapeHtml(c.g)}" placeholder="G" /></div>
+              <div class="st-axis z"><span>B</span><input type="number" id="pr-color-b" min="0" max="255" value="${escapeHtml(c.b)}" placeholder="B" /></div>
             </div>
           </div>
         </div>
@@ -280,23 +281,23 @@ export class ProjectilesPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row" data-help-field="Damage">
           <div class="dcc-prop-label">Entity Damage</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-damage-in" class="dcc-input" min="0" max="255" value="${p.Damage}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-damage-in" class="dcc-input" min="0" max="255" value="${escapeHtml(p.Damage)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="DamageBlocks">
           <div class="dcc-prop-label">DamageBlocks</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-dmgb-in" class="dcc-input" min="0" max="255" value="${p.DamageBlocks ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-dmgb-in" class="dcc-input" min="0" max="255" value="${escapeHtml(p.DamageBlocks ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="Penetration">
           <div class="dcc-prop-label">Penetration</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-penetration-in" class="dcc-input" min="0" max="255" value="${p.Penetration ?? 255}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-penetration-in" class="dcc-input" min="0" max="255" value="${escapeHtml(p.Penetration ?? 255)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="MaximumBlocksCanDestroy">
           <div class="dcc-prop-label">Max Blocks Destroy</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-maxblocks-in" class="dcc-input" min="1" max="64" value="${p.MaximumBlocksCanDestroy ?? 1}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-maxblocks-in" class="dcc-input" min="1" max="64" value="${escapeHtml(p.MaximumBlocksCanDestroy ?? 1)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="AfterDestroyBlockDeviation">
           <div class="dcc-prop-label">AfterDestroyBlockDeviation</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-deviation-in" class="dcc-input" min="0" step="0.5" value="${p.AfterDestroyBlockDeviation ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-deviation-in" class="dcc-input" min="0" step="0.5" value="${escapeHtml(p.AfterDestroyBlockDeviation ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="DropBlock">
           <div class="dcc-prop-label">DropBlock</div>
@@ -324,11 +325,11 @@ export class ProjectilesPanel {
       <div class="dcc-sec-body dcc-prop-grid">
         <div class="dcc-prop-row" data-help-field="RicochetAngle">
           <div class="dcc-prop-label">RicochetAngle (deg)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-ric-angle-in" class="dcc-input" min="0" max="90" value="${p.RicochetAngle ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-ric-angle-in" class="dcc-input" min="0" max="90" value="${escapeHtml(p.RicochetAngle ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="PossibleRicochets">
           <div class="dcc-prop-label">PossibleRicochets</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-ric-count-in" class="dcc-input" min="0" max="5" value="${p.PossibleRicochets ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-ric-count-in" class="dcc-input" min="0" max="5" value="${escapeHtml(p.PossibleRicochets ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="ImpactSphere">
           <div class="dcc-prop-label">ImpactSphere</div>
@@ -340,7 +341,7 @@ export class ProjectilesPanel {
         </div>
         <div class="dcc-prop-row" data-help-field="ImpactExplosionRadius">
           <div class="dcc-prop-label">ImpactRadius (blk)</div>
-          <div class="dcc-prop-val"><input type="number" id="pr-impact-radius-in" class="dcc-input" step="0.5" min="0" value="${p.ImpactExplosionRadius ?? 0}" /></div>
+          <div class="dcc-prop-val"><input type="number" id="pr-impact-radius-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(p.ImpactExplosionRadius ?? 0)}" /></div>
         </div>
         <div class="dcc-prop-row" data-help-field="ImpactSound">
           <div class="dcc-prop-label">ImpactSound (0.1.6)</div>
@@ -364,23 +365,23 @@ export class ProjectilesPanel {
           ? `<div class="dcc-sec-body dcc-prop-grid" data-help-section="Emp">
               <div class="dcc-prop-row" data-help-field="StunSeconds">
                 <div class="dcc-prop-label">StunSeconds</div>
-                <div class="dcc-prop-val"><input type="number" id="pr-emp-stun-in" class="dcc-input" step="0.5" min="0" value="${emp.StunSeconds ?? 4}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-stun-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(emp.StunSeconds ?? 4)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="NetworkMinSeconds">
                 <div class="dcc-prop-label">NetworkMinSeconds</div>
-                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmin-in" class="dcc-input" step="0.5" min="0" value="${emp.NetworkMinSeconds ?? 4}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmin-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(emp.NetworkMinSeconds ?? 4)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="NetworkMaxSeconds">
                 <div class="dcc-prop-label">NetworkMaxSeconds</div>
-                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmax-in" class="dcc-input" step="0.5" min="0" value="${emp.NetworkMaxSeconds ?? 7}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-netmax-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(emp.NetworkMaxSeconds ?? 7)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="PlayerPowerDrain">
                 <div class="dcc-prop-label">PlayerPowerDrain</div>
-                <div class="dcc-prop-val"><input type="number" id="pr-emp-drain-in" class="dcc-input" step="1" min="0" value="${emp.PlayerPowerDrain ?? 35}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-drain-in" class="dcc-input" step="1" min="0" value="${escapeHtml(emp.PlayerPowerDrain ?? 35)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="PlayerJamSeconds">
                 <div class="dcc-prop-label">PlayerJamSeconds</div>
-                <div class="dcc-prop-val"><input type="number" id="pr-emp-jam-in" class="dcc-input" step="0.5" min="0" value="${emp.PlayerJamSeconds ?? 4}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="pr-emp-jam-in" class="dcc-input" step="0.5" min="0" value="${escapeHtml(emp.PlayerJamSeconds ?? 4)}" /></div>
               </div>
             </div>`
           : `<div class="dcc-sec-body" style="padding:5px 8px;font-size:10.5px;color:var(--dim);">EMP disabled. Enable to configure electronic stun, power grid outage, and suit jam durations.</div>`

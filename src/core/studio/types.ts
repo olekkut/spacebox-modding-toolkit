@@ -97,6 +97,32 @@ export const STUDIO_BLOCK_TYPES = [
 ] as const;
 export type StudioBlockType = (typeof STUDIO_BLOCK_TYPES)[number];
 
+/** Maps a block JSON `Type` string to the studio type it edits as. Types the studio has no editor for map to `cube`. */
+export function studioTypeForRawType(rawType: string): StudioBlockType {
+  const low = rawType.trim().toLowerCase();
+  if (low === 'block' || low === 'cube') return 'cube';
+  return (STUDIO_BLOCK_TYPES as readonly string[]).includes(low) ? (low as StudioBlockType) : 'cube';
+}
+
+/**
+ * Where an imported block came from. Save writes an unchanged block back from its original files, and writes an
+ * edited one to the same place, leaving out fields the file never had. Set by the importer only.
+ */
+export interface StudioBlockSource {
+  /** Path of the block JSON inside the mod folder. */
+  path: string;
+  /** Block ID at import time; a block whose ID changed (or a copy of it) no longer owns `path`. */
+  id: string;
+  /** `fingerprintProject` of the block right after import. */
+  fingerprint: string;
+  /** Path of the block's crafting blueprint, when it had one. */
+  blueprintPath?: string;
+  /** `makes` + `ingredients` at import, to tell a recipe edited in the 3D Studio from one edited in the Recipes panel. */
+  recipe: string;
+  /** Block JSON keys the file did not have, with the value the importer filled in for each. */
+  defaults: Record<string, unknown>;
+}
+
 export interface StudioFaceUv {
   uv: UVRectPx;
   rotation?: 0 | 90 | 180 | 270;
@@ -271,6 +297,8 @@ export interface StudioBlockMeta {
   sourceRelPath?: string;
   /** Whether an imported block originally had a companion `blueprint.json` (`undefined` on newly authored Studio blocks). */
   hasBlueprint?: boolean;
+  /** Set when the block was loaded from a mod folder or archive. */
+  source?: StudioBlockSource;
 }
 
 export interface StudioUvRegion {

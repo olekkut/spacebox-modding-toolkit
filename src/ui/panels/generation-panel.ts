@@ -17,6 +17,7 @@ import { preserveRender } from '../components/render-preserve';
 import { installFieldTooltips } from '../components/field-help-tooltip';
 import { isRealBrowserDom, mountInlineProgress, uiFrameScheduler } from '../components/progress-bar';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { bindStopClick } from '../components/stop-click';
 import { BIOME_MAP_RESOLUTION, SECTOR_SIZE, buildPlanGenerator, planSector, type PlanGenerator, type SectorPlan } from '../../core/biome-map';
 import { parseLooseJson } from '../../core/gameset';
 import {
@@ -294,6 +295,7 @@ export class GenerationPanel {
 
     this.unsubProgress = mountInlineProgress(this.container, 'mh-sec-generation');
     this.attachSubTabListeners();
+    bindStopClick(this.container);
     if (this.activeSubTab === 'asteroids') {
       this.mountAsteroidTab();
     } else if (this.activeSubTab === 'biome_map') {
@@ -378,7 +380,7 @@ export class GenerationPanel {
               <span style="flex:none;">Radius <b id="gen-ast-radius-val" class="mono">${radius}</b></span>
               <input type="range" id="gen-ast-radius" min="2" max="256" value="${radius}" style="flex:1;min-width:80px;max-width:140px;" />
               <label for="gen-ast-seed-in" style="flex:none;">Seed</label>
-              <input type="number" id="gen-ast-seed-in" value="${this.currentSeed}" title="Asteroid seed: press Enter or Generate" style="width:78px;flex:none;" />
+              <input type="number" id="gen-ast-seed-in" value="${escapeHtml(this.currentSeed)}" title="Asteroid seed: press Enter or Generate" style="width:78px;flex:none;" />
               <button type="button" id="gen-ast-generate-btn" class="dcc-icon-btn" style="flex:none;">Generate</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:24px;">
@@ -418,27 +420,27 @@ export class GenerationPanel {
               </div>
               <div class="dcc-prop-row" data-help-field="MinRadius">
                 <label class="dcc-prop-label">Min Radius (2-256)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-ast-min-radius" min="2" max="256" value="${ast.MinRadius}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-ast-min-radius" min="2" max="256" value="${escapeHtml(ast.MinRadius)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="MaxRadius">
                 <label class="dcc-prop-label">Max Radius (2-256)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-ast-max-radius" min="2" max="256" value="${ast.MaxRadius}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-ast-max-radius" min="2" max="256" value="${escapeHtml(ast.MaxRadius)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="DensityThreshold">
                 <label class="dcc-prop-label">Density Threshold</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-ast-density" min="0" max="255" value="${ast.DensityThreshold ?? 128}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-ast-density" min="0" max="255" value="${escapeHtml(ast.DensityThreshold ?? 128)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="HollowCorePercent">
                 <label class="dcc-prop-label">Hollow Core %</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-ast-hollow" min="0" max="90" value="${ast.HollowCorePercent ?? 0}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-ast-hollow" min="0" max="90" value="${escapeHtml(ast.HollowCorePercent ?? 0)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="NoiseOctaves">
                 <label class="dcc-prop-label">Noise Octaves (1-5)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-ast-octaves" min="1" max="5" value="${ast.NoiseOctaves ?? 3}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-ast-octaves" min="1" max="5" value="${escapeHtml(ast.NoiseOctaves ?? 3)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="NoiseScale">
                 <label class="dcc-prop-label">Noise Scale</label>
-                <div class="dcc-prop-val"><input type="number" step="0.01" id="gen-ast-scale" value="${ast.NoiseScale ?? 0.08}" /></div>
+                <div class="dcc-prop-val"><input type="number" step="0.01" id="gen-ast-scale" value="${escapeHtml(ast.NoiseScale ?? 0.08)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="HasCavities">
                 <label class="dcc-prop-label">Internal Cavities</label>
@@ -460,7 +462,7 @@ export class GenerationPanel {
             <div class="dcc-sec-hdr">
               <span class="chev">▾</span>
               <span>Concentric Layers (Shell-to-Core)</span>
-              <button type="button" id="gen-add-layer-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;" onclick="event.stopPropagation();">+ Add Layer</button>
+              <button type="button" id="gen-add-layer-btn" style="margin-left:auto;padding:1px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;" data-stop-click>+ Add Layer</button>
             </div>
             <div id="gen-layers-list" class="dcc-sec-body" style="padding:6px 8px;display:flex;flex-direction:column;gap:4px;">
               ${layers
@@ -472,7 +474,7 @@ export class GenerationPanel {
                   <input type="text" class="gen-layer-fill" data-idx="${idx}" value="${escapeHtml(l.FillBlockID)}" placeholder="FillBlockID" style="flex:1;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                   <div style="display:flex;align-items:center;gap:4px;">
                     <span style="font-size:10px;color:var(--dim);">Ratio:</span>
-                    <input type="number" step="0.1" min="0.01" class="gen-layer-ratio" data-idx="${idx}" value="${l.Ratio}" style="width:50px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
+                    <input type="number" step="0.1" min="0.01" class="gen-layer-ratio" data-idx="${idx}" value="${escapeHtml(l.Ratio)}" style="width:50px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                   </div>
                   <button type="button" class="gen-del-layer-btn btn-danger" data-idx="${idx}" style="padding:2px 6px;font-size:10px;">✕</button>
                 </div>
@@ -505,13 +507,13 @@ export class GenerationPanel {
                 </div>
                 <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="SpawnChance" style="padding:2px 0;">
                   <label class="dcc-prop-label">Spawn Chance</label>
-                  <div class="dcc-prop-val"><input type="number" class="gen-vein-chance" data-vidx="${vIdx}" value="${v.SpawnChance}" /></div>
+                  <div class="dcc-prop-val"><input type="number" class="gen-vein-chance" data-vidx="${vIdx}" value="${escapeHtml(v.SpawnChance)}" /></div>
                 </div>
                 <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="MinVeinSize" style="padding:2px 0;">
                   <label class="dcc-prop-label">Size (Min-Max)</label>
                   <div class="dcc-prop-val" style="display:flex;gap:4px;">
-                    <input type="number" class="gen-vein-minsize" data-vidx="${vIdx}" value="${v.MinVeinSize}" style="flex:1;" />
-                    <input type="number" class="gen-vein-maxsize" data-vidx="${vIdx}" value="${v.MaxVeinSize}" style="flex:1;" />
+                    <input type="number" class="gen-vein-minsize" data-vidx="${vIdx}" value="${escapeHtml(v.MinVeinSize)}" style="flex:1;" />
+                    <input type="number" class="gen-vein-maxsize" data-vidx="${vIdx}" value="${escapeHtml(v.MaxVeinSize)}" style="flex:1;" />
                   </div>
                 </div>
               </div>
@@ -538,10 +540,10 @@ export class GenerationPanel {
           <div style="padding:6px 8px;color:var(--dim);font-size:11px;">Builds the biome map of one sector with the loaded GameSet. Dots are asteroid positions (bright: inside the shown slice).</div>
           <div class="dcc-prop-grid">
             ${row('World seed', `<input type="text" id="gen-map-seed" value="${escapeHtml(st.seed)}" title="World seed (text or number), the same as in Create World." />`)}
-            ${row('Sector index', `<div class="dcc-vec3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px;">${[0, 1, 2].map((a) => `<input type="number" step="1" id="gen-map-sector-${a}" value="${st.sector[a]}" title="Sector (x, y, z); one sector is 8192 blocks per side." />`).join('')}</div>`)}
+            ${row('Sector index', `<div class="dcc-vec3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px;">${[0, 1, 2].map((a) => `<input type="number" step="1" id="gen-map-sector-${a}" value="${escapeHtml(st.sector[a])}" title="Sector (x, y, z); one sector is 8192 blocks per side." />`).join('')}</div>`)}
             ${row('Old worlds', `<label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="gen-map-legacy" ${st.legacy ? 'checked' : ''} /> generator 1</label>`)}
             ${row('', `<button type="button" id="gen-map-build" style="width:100%;">Build</button>`)}
-            ${row(`<span id="gen-map-slice-label">Height slice ${st.slice}</span>`, `<input type="range" id="gen-map-slice" min="0" max="127" step="1" value="${st.slice}" style="width:100%;" />`)}
+            ${row(`<span id="gen-map-slice-label">Height slice ${escapeHtml(st.slice)}</span>`, `<input type="range" id="gen-map-slice" min="0" max="127" step="1" value="${escapeHtml(st.slice)}" style="width:100%;" />`)}
             ${row('Distance rings', `<input type="checkbox" id="gen-map-rings" ${st.rings ? 'checked' : ''} />`)}
           </div>
           <div id="gen-map-count" style="padding:6px 8px;color:var(--dim);font-size:11px;">${plan ? `${plan.asteroids.length} asteroids in sector` : ''}</div>
@@ -569,7 +571,7 @@ export class GenerationPanel {
         <!-- Left: Biomes List -->
         <div class="dcc-pane" style="border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;">
           <div class="dcc-pane-hdr">
-            <span>Biomes (${allBiomes.length})</span>
+            <span>Biomes (${escapeHtml(allBiomes.length)})</span>
             <button type="button" id="gen-biome-new-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;">+ New Biome</button>
           </div>
           <div style="display:flex;flex-direction:column;gap:2px;overflow-y:auto;flex:1;padding:4px;">
@@ -609,7 +611,7 @@ export class GenerationPanel {
               </div>
               <div class="dcc-prop-row" data-help-field="SpawnChance">
                 <label class="dcc-prop-label">Spawn Chance (0-255)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-b-chance" min="0" max="255" value="${b.SpawnChance}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-b-chance" min="0" max="255" value="${escapeHtml(b.SpawnChance)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="DebugColor">
                 <label class="dcc-prop-label">Debug Color</label>
@@ -617,19 +619,19 @@ export class GenerationPanel {
               </div>
               <div class="dcc-prop-row" data-help-field="MinDistanceFromCenter">
                 <label class="dcc-prop-label">Min Distance (m)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-b-mindist" value="${b.MinDistanceFromCenter ?? 0}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-b-mindist" value="${escapeHtml(b.MinDistanceFromCenter ?? 0)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="MaxDistanceFromCenter">
                 <label class="dcc-prop-label">Max Distance (m)</label>
-                <div class="dcc-prop-val"><input type="number" id="gen-b-maxdist" value="${b.MaxDistanceFromCenter ?? 5000}" /></div>
+                <div class="dcc-prop-val"><input type="number" id="gen-b-maxdist" value="${escapeHtml(b.MaxDistanceFromCenter ?? 5000)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="Density">
                 <label class="dcc-prop-label">Asteroid Density</label>
-                <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-density" value="${b.Density ?? 1.0}" /></div>
+                <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-density" value="${escapeHtml(b.Density ?? 1.0)}" /></div>
               </div>
               <div class="dcc-prop-row" data-help-field="OreMultiplier">
                 <label class="dcc-prop-label">Ore Multiplier</label>
-                <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-oremult" value="${b.OreMultiplier ?? 1.0}" /></div>
+                <div class="dcc-prop-val"><input type="number" step="0.1" id="gen-b-oremult" value="${escapeHtml(b.OreMultiplier ?? 1.0)}" /></div>
               </div>
             </div>
           </div>
@@ -652,23 +654,23 @@ export class GenerationPanel {
           <div class="dcc-sec-body">
             <div class="dcc-prop-row" data-help-field="MinAsteroidsInSector">
               <label class="dcc-prop-label">Min Asteroids / Sector</label>
-              <div class="dcc-prop-val"><input type="number" id="gen-set-min" value="${gen.MinAsteroidsInSector}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="gen-set-min" value="${escapeHtml(gen.MinAsteroidsInSector)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="MaxAsteroidsInSector">
               <label class="dcc-prop-label">Max Asteroids / Sector</label>
-              <div class="dcc-prop-val"><input type="number" id="gen-set-max" value="${gen.MaxAsteroidsInSector}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="gen-set-max" value="${escapeHtml(gen.MaxAsteroidsInSector)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="RejectionSamples">
               <label class="dcc-prop-label">Rejection Samples</label>
-              <div class="dcc-prop-val"><input type="number" id="gen-set-rejection" value="${gen.RejectionSamples}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="gen-set-rejection" value="${escapeHtml(gen.RejectionSamples)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="MinDistanceBetweenAsteroids">
               <label class="dcc-prop-label">Min Distance Between</label>
-              <div class="dcc-prop-val"><input type="number" id="gen-set-mindist" value="${gen.MinDistanceBetweenAsteroids}" /></div>
+              <div class="dcc-prop-val"><input type="number" id="gen-set-mindist" value="${escapeHtml(gen.MinDistanceBetweenAsteroids)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="BiomesMapNoiseFrequency">
               <label class="dcc-prop-label">Biomes Noise Freq</label>
-              <div class="dcc-prop-val"><input type="number" step="0.0005" id="gen-set-noisefreq" value="${gen.BiomesMapNoiseFrequency}" /></div>
+              <div class="dcc-prop-val"><input type="number" step="0.0005" id="gen-set-noisefreq" value="${escapeHtml(gen.BiomesMapNoiseFrequency)}" /></div>
             </div>
             <div class="dcc-prop-row" data-help-field="FallbackBiome">
               <label class="dcc-prop-label">Fallback Biome</label>
@@ -1318,9 +1320,9 @@ export class GenerationPanel {
     const dist = (r: { min: number; max: number }) => (r.min === 0 && r.max === 0 ? 'everywhere' : r.max === 0 ? `from ${r.min} blocks` : `${r.min}-${r.max} blocks`);
     if (gen.biomes.length === 0) return '<div style="color:var(--dim);font-size:11px;">No biomes listed in generator.json</div>';
     return gen.biomes.map((b) => `
-      <div style="display:flex;align-items:center;gap:6px;font-size:11px;" title="Appears ${dist(b.distance)} from the world center, spawn chance ${b.spawnChance}, density ${b.density}%.">
+      <div style="display:flex;align-items:center;gap:6px;font-size:11px;" title="Appears ${dist(b.distance)} from the world center, spawn chance ${escapeHtml(b.spawnChance)}, density ${escapeHtml(b.density)}%.">
         <span style="width:14px;height:14px;flex:none;background:rgb(${b.color.join(',')});"></span>
-        <span>${escapeHtml(b.name)}  (${b.asteroids.length} asteroid types, ${dist(b.distance)})</span>
+        <span>${escapeHtml(b.name)}  (${escapeHtml(b.asteroids.length)} asteroid types, ${dist(b.distance)})</span>
       </div>`).join('');
   }
 
@@ -1782,8 +1784,8 @@ export class GenerationPanel {
               const isSel = relPath === this.selectedStructurePath;
               const badge =
                 entry.kind === 'pool'
-                  ? `<span class="badge" style="font-size:9.5px;color:#8cc8ff;border-color:rgba(110,165,224,0.35);">POOL · ${entry.pieces.length}</span>`
-                  : `<span class="badge mono" style="font-size:9.5px;">${entry.size[0]}×${entry.size[1]}×${entry.size[2]}</span>`;
+                  ? `<span class="badge" style="font-size:9.5px;color:#8cc8ff;border-color:rgba(110,165,224,0.35);">POOL · ${escapeHtml(entry.pieces.length)}</span>`
+                  : `<span class="badge mono" style="font-size:9.5px;">${escapeHtml(entry.size[0])}×${escapeHtml(entry.size[1])}×${escapeHtml(entry.size[2])}</span>`;
               return `<div class="dcc-outliner-row gen-str-row ${isSel ? 'sel' : ''}" data-str-path="${escapeHtml(relPath)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;cursor:pointer;">
                 <div style="min-width:0;flex:1;">
                   <div style="font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);">${escapeHtml(entry.id)}</div>
@@ -1799,7 +1801,7 @@ export class GenerationPanel {
         <!-- LEFT PANE: Structure Groups & Outliner -->
         <aside class="dcc-pane" style="border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--panel);">
           <div class="dcc-pane-hdr" style="gap:4px;flex-wrap:wrap;">
-            <span>Structures <small class="mono" style="color:var(--dim);font-weight:400;">(${filteredPaths.length}/${allPaths.length})</small></span>
+            <span>Structures <small class="mono" style="color:var(--dim);font-weight:400;">(${escapeHtml(filteredPaths.length)}/${escapeHtml(allPaths.length)})</small></span>
             <div style="display:flex;gap:3px;">
               <button type="button" id="gen-str-new-piece" class="dcc-icon-btn" title="Create new Structure Piece JSON">${iconSvg('plus', 11)} <span>Piece</span></button>
               <button type="button" id="gen-str-new-pool" class="dcc-icon-btn" title="Create new Structure Pool JSON">${iconSvg('plus', 11)} <span>Pool</span></button>
@@ -1809,7 +1811,7 @@ export class GenerationPanel {
           </div>
           <div style="padding:6px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px;background:var(--panel2);">
             <select id="gen-str-group-filter" style="width:100%;font-size:11px;">
-              <option value="__all__" ${this.structureGroupFilter === '__all__' ? 'selected' : ''}>All Groups (${allPaths.length})</option>
+              <option value="__all__" ${this.structureGroupFilter === '__all__' ? 'selected' : ''}>All Groups (${escapeHtml(allPaths.length)})</option>
               ${groups
                 .map(
                   (g) =>
@@ -1854,7 +1856,7 @@ export class GenerationPanel {
             <strong>Pool: ${escapeHtml(entry.id)}</strong>
             <code style="font-size:10.5px;color:var(--dim);">Structures/${escapeHtml(entry.relPath)}</code>
           </div>
-          <span class="badge">${entry.pieces.length} weighted entries</span>
+          <span class="badge">${escapeHtml(entry.pieces.length)} weighted entries</span>
         </div>
         <div style="padding:14px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
           <div style="padding:10px 12px;background:var(--panel);border:1px solid var(--line2);border-radius:6px;font-size:11.5px;">
@@ -1873,7 +1875,7 @@ export class GenerationPanel {
                   <div style="flex:1;min-width:0;">
                     <div style="display:flex;align-items:center;gap:6px;">
                       <code style="font-weight:600;color:var(--text);">${escapeHtml(p.Structure || '(empty / cap stop)')}</code>
-                      ${p.MaxPerLayout !== undefined ? `<span class="badge">max ${p.MaxPerLayout}</span>` : ''}
+                      ${p.MaxPerLayout !== undefined ? `<span class="badge">max ${escapeHtml(p.MaxPerLayout)}</span>` : ''}
                     </div>
                     <div style="margin-top:5px;height:5px;background:var(--bg);border-radius:2px;overflow:hidden;">
                       <div style="height:100%;width:${pct}%;background:var(--accent);"></div>
@@ -1915,7 +1917,7 @@ export class GenerationPanel {
             <input type="checkbox" id="gen-str-chk-anchor" ${this.structureOpts.showAnchor ? 'checked' : ''} /> Anchor
           </label>
           <label style="display:inline-flex;align-items:center;gap:3px;color:var(--dim);cursor:pointer;">
-            <input type="checkbox" id="gen-str-chk-slots" ${this.structureOpts.showSlots ? 'checked' : ''} /> Slots (${entry.slots.length})
+            <input type="checkbox" id="gen-str-chk-slots" ${this.structureOpts.showSlots ? 'checked' : ''} /> Slots (${escapeHtml(entry.slots.length)})
           </label>
           <label style="display:inline-flex;align-items:center;gap:3px;color:var(--dim);cursor:pointer;">
             <input type="checkbox" id="gen-str-chk-wire" ${this.structureOpts.wireframe ? 'checked' : ''} /> Wire
@@ -1931,7 +1933,7 @@ export class GenerationPanel {
           <code id="gen-str-yslice-val" style="color:var(--text);">${curSlice + 1}/${sy}</code>
         </label>
         <span class="mono" style="font-size:10.5px;color:var(--dim);">
-          Palette: ${entry.palette.length} · Slots: ${entry.slots.length}${entry.underlay ? ` · Underlay: ${escapeHtml(entry.underlay)}` : ''}
+          Palette: ${escapeHtml(entry.palette.length)} · Slots: ${escapeHtml(entry.slots.length)}${entry.underlay ? ` · Underlay: ${escapeHtml(entry.underlay)}` : ''}
         </span>
       </div>
     `;
@@ -1968,7 +1970,7 @@ export class GenerationPanel {
           </div>
         </div>
         <div class="dcc-sec-hdr" style="justify-content:space-between;">
-          <span>Weighted Pieces (${entry.pieces.length})</span>
+          <span>Weighted Pieces (${escapeHtml(entry.pieces.length)})</span>
           <button type="button" id="gen-str-add-pool-piece" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;">+ Add</button>
         </div>
         <div class="dcc-sec-body" data-help-type="StructurePoolPieceJSON" style="padding:6px 8px;display:flex;flex-direction:column;gap:6px;">
@@ -1977,8 +1979,8 @@ export class GenerationPanel {
               (p, idx) => `
             <div style="padding:6px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;display:grid;grid-template-columns:1fr 64px 64px auto;gap:5px;align-items:center;">
               <input type="text" data-str-pool-piece="${idx}" value="${escapeHtml(p.Structure)}" placeholder="(empty stop)" title="Piece ID (blank = empty terminator)" style="font-size:11px;" />
-              <input type="number" min="1" step="1" data-str-pool-weight="${idx}" value="${p.Weight ?? 1}" title="Selection weight" style="font-size:11px;" />
-              <input type="number" min="1" step="1" data-str-pool-max="${idx}" value="${p.MaxPerLayout ?? ''}" placeholder="max" title="Optional MaxPerLayout" style="font-size:11px;" />
+              <input type="number" min="1" step="1" data-str-pool-weight="${idx}" value="${escapeHtml(p.Weight ?? 1)}" title="Selection weight" style="font-size:11px;" />
+              <input type="number" min="1" step="1" data-str-pool-max="${idx}" value="${escapeHtml(p.MaxPerLayout ?? '')}" placeholder="max" title="Optional MaxPerLayout" style="font-size:11px;" />
               <button type="button" class="dcc-icon-btn btn-danger" data-str-pool-del="${idx}" title="Remove entry" style="padding:1px 5px;">&times;</button>
             </div>`,
             )
@@ -2033,7 +2035,7 @@ export class GenerationPanel {
       </div>
 
       <div class="dcc-sec-hdr" style="justify-content:space-between;">
-        <span>Palette (${entry.palette.length})</span>
+        <span>Palette (${escapeHtml(entry.palette.length)})</span>
         <button type="button" id="gen-str-add-pal" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;">+ Block</button>
       </div>
       <div class="dcc-sec-body" data-help-type="StructurePaletteJSON" style="padding:6px 8px;display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto;">
@@ -2049,7 +2051,7 @@ export class GenerationPanel {
                 <button type="button" class="dcc-icon-btn btn-danger" data-str-pal-del="${idx}" title="Remove palette entry" style="padding:0 5px;min-height:18px;">&times;</button>
               </div>
               <div style="display:grid;grid-template-columns:64px 1fr 74px;gap:4px;">
-                <input type="number" min="1" max="100" data-str-pal-chance="${idx}" value="${pe.Chance ?? ''}" placeholder="Chance%" title="Chance (1-100)" style="font-size:10.5px;" />
+                <input type="number" min="1" max="100" data-str-pal-chance="${idx}" value="${escapeHtml(pe.Chance ?? '')}" placeholder="Chance%" title="Chance (1-100)" style="font-size:10.5px;" />
                 <input type="text" data-str-pal-otherwise="${idx}" value="${escapeHtml(String(pe.Otherwise ?? ''))}" placeholder="Otherwise" title="Fallback block when Chance roll misses" style="font-size:10.5px;" />
                 <input type="text" data-str-pal-dir="${idx}" value="${escapeHtml(String(pe.Direction ?? ''))}" placeholder="Dir" title="Direction (Up/Down/Left/Right/Forward/Back)" style="font-size:10.5px;" />
               </div>
@@ -2059,7 +2061,7 @@ export class GenerationPanel {
       </div>
 
       <div class="dcc-sec-hdr" style="justify-content:space-between;">
-        <span>Connector Slots (${entry.slots.length})</span>
+        <span>Connector Slots (${escapeHtml(entry.slots.length)})</span>
         <button type="button" id="gen-str-add-slot" class="dcc-icon-btn" style="padding:1px 6px;font-size:10px;">+ Slot</button>
       </div>
       <div class="dcc-sec-body" data-help-type="StructureSlotJSON" style="padding:6px 8px;display:flex;flex-direction:column;gap:5px;">
@@ -2072,13 +2074,13 @@ export class GenerationPanel {
               <div style="padding:6px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;display:flex;flex-direction:column;gap:4px;">
                 <div style="display:flex;align-items:center;gap:5px;">
                   <input type="text" data-str-slot-pool="${idx}" value="${escapeHtml(sl.Pool)}" placeholder="Target Pool ID" style="flex:1;font-size:11px;" />
-                  <input type="number" min="0" max="3" step="1" data-str-slot-turn="${idx}" value="${sl.Turn ?? 0}" title="90-degree Turn (0..3)" style="width:52px;font-size:11px;" />
+                  <input type="number" min="0" max="3" step="1" data-str-slot-turn="${idx}" value="${escapeHtml(sl.Turn ?? 0)}" title="90-degree Turn (0..3)" style="width:52px;font-size:11px;" />
                   <button type="button" class="dcc-icon-btn btn-danger" data-str-slot-del="${idx}" title="Remove slot" style="padding:0 5px;min-height:18px;">&times;</button>
                 </div>
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">
-                  <input type="number" data-str-slot-px="${idx}" value="${sl.Position[0]}" title="Position X" style="font-size:10.5px;" />
-                  <input type="number" data-str-slot-py="${idx}" value="${sl.Position[1]}" title="Position Y" style="font-size:10.5px;" />
-                  <input type="number" data-str-slot-pz="${idx}" value="${sl.Position[2]}" title="Position Z" style="font-size:10.5px;" />
+                  <input type="number" data-str-slot-px="${idx}" value="${escapeHtml(sl.Position[0])}" title="Position X" style="font-size:10.5px;" />
+                  <input type="number" data-str-slot-py="${idx}" value="${escapeHtml(sl.Position[1])}" title="Position Y" style="font-size:10.5px;" />
+                  <input type="number" data-str-slot-pz="${idx}" value="${escapeHtml(sl.Position[2])}" title="Position Z" style="font-size:10.5px;" />
                 </div>
               </div>`,
                 )

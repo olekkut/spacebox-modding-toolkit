@@ -14,7 +14,7 @@ export const AUTOSAVE_DELAY_MS = 1200;
 export const AUTOSAVE_MIN_INTERVAL_MS = 4000;
 
 /** Workspace fields holding big binary asset maps (not stored in snapshots). */
-export const AUTOSAVE_SKIP_WORKSPACE_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'extraFiles', 'installResources'] as const;
+export const AUTOSAVE_SKIP_WORKSPACE_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'extraFiles', 'installResources', 'sourceFiles'] as const;
 /** Entity maps holding binary assets (not stored in snapshots). */
 export const AUTOSAVE_SKIP_ENTITY_KEYS = ['itemSprites', 'mobAssets', 'soundFiles', 'blockTextures', 'emissionTextures', 'rawFiles', 'installResources'] as const;
 

@@ -563,18 +563,28 @@ export async function autosaveNowOnHost(host: AutosaveHost): Promise<AutosaveMet
   }
 }
 
-export function restoreSnapshotTextOnHost(host: AutosaveHost, text: string): AutosaveMeta {
-  const snap = deserializeAutosaveSnapshot(text);
-  const cur = host.workspace as unknown as Record<string, unknown>;
-  const ws = snap.workspace as unknown as Record<string, unknown>;
+/** Copies the binary asset maps a snapshot leaves out from `from` into `snapWs`, where the snapshot has none. */
+function fillSkippedWorkspaceKeys(snapWs: StudioWorkspace, from: StudioWorkspace): void {
+  const cur = from as unknown as Record<string, unknown>;
+  const ws = snapWs as unknown as Record<string, unknown>;
   for (const k of AUTOSAVE_SKIP_WORKSPACE_KEYS) {
     if (ws[k] === undefined && cur[k] !== undefined) ws[k] = cur[k];
   }
+}
+
+export function restoreSnapshotTextOnHost(host: AutosaveHost, text: string): AutosaveMeta {
+  const snap = deserializeAutosaveSnapshot(text);
+  // Snapshots leave out binary assets and the folder. Those are borrowed from the open workspace only when it is the
+  // same mod: a snapshot of another mod must not be saved into this mod's folder or pick up its files.
+  const sameMod = snap.workspace.modId === host.workspace.modId;
   const keepBinary: Record<string, unknown> = {};
-  for (const k of AUTOSAVE_SKIP_ENTITY_KEYS) {
-    keepBinary[k] = (host.entities as unknown as Record<string, unknown>)[k];
+  if (sameMod) {
+    fillSkippedWorkspaceKeys(snap.workspace, host.workspace);
+    for (const k of AUTOSAVE_SKIP_ENTITY_KEYS) {
+      keepBinary[k] = (host.entities as unknown as Record<string, unknown>)[k];
+    }
   }
-  host.replaceWorkspace(snap.workspace, host.dirHandle);
+  host.replaceWorkspace(snap.workspace, sameMod ? host.dirHandle : null);
   const ent = host.entities as unknown as Record<string, unknown>;
   for (const [k, v] of Object.entries(snap.entities)) {
     if (v !== undefined) ent[k] = v;
@@ -610,11 +620,7 @@ export async function autosaveZipOnHost(
   const text = await host.autosaves.get(id);
   if (!text) return null;
   const snap = deserializeAutosaveSnapshot(text);
-  const cur = host.workspace as unknown as Record<string, unknown>;
-  const ws = snap.workspace as unknown as Record<string, unknown>;
-  for (const k of AUTOSAVE_SKIP_WORKSPACE_KEYS) {
-    if (ws[k] === undefined && cur[k] !== undefined) ws[k] = cur[k];
-  }
+  if (snap.workspace.modId === host.workspace.modId) fillSkippedWorkspaceKeys(snap.workspace, host.workspace);
   const slug = (snap.meta.modName || 'mod').replace(/[^a-z0-9_-]+/gi, '_').toLowerCase();
   return {
     name: `${slug}_recovered_${new Date(snap.meta.at).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`,
