@@ -356,6 +356,9 @@ describe('Milestone 2: Migration Preview Diff Modal & One-Click 0.1.5.1 -> 0.1.6
     const store = new StudioStore();
     store.workspace.projects = [createPresetProject()];
     store.workspace.config = { ModId: 'hull_works', ModName: 'Hull Works', MinBaseVersion: '0.1.5.1' };
+    // An opened 0.1.5.1 mod (new mods default to the newest version when no session is open).
+    store.hasActiveSession = true;
+    store.targetVersion = '0.1.5.1';
 
     const fakeViewer = {
       setActive: vi.fn(),

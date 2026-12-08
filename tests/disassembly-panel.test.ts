@@ -191,10 +191,9 @@ describe('DisassemblyPanel Component Unit Tests', () => {
     durIn?.dispatchEvent({ type: 'change' });
     expect(store.entities.disassemblyConfig!.DefaultDurationSec).toBe(15.5);
 
-    // Test Undo
-    const undoBtn = container.querySelector<MockElement>('#dis-undo-btn');
-    expect(undoBtn).not.toBeNull();
-    undoBtn?.click();
+    // Undo goes through the shared history (title-bar Undo); the panel has no Undo button of its own.
+    expect(container.querySelector<MockElement>('#dis-undo-btn')).toBeNull();
+    store.undo();
     expect(store.entities.disassemblyConfig!.DefaultDurationSec).toBe(10);
 
     panel.destroy();

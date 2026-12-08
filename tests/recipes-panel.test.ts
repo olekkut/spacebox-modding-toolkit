@@ -161,15 +161,12 @@ describe('RecipesPanel Component Unit Tests', () => {
     expect(store.entities.blueprints.size).toBe(initialBpCount + 1);
 
     // Undo
-    const undoBtn = container.querySelector<MockElement>('#rcp-undo-btn');
-    expect(undoBtn).not.toBeNull();
-    undoBtn?.click();
+    expect(container.querySelector<MockElement>('#rcp-undo-btn')).toBeNull();
+    store.undo();
     expect(store.entities.blueprints.size).toBe(initialBpCount);
 
     // Redo
-    const redoBtn = container.querySelector<MockElement>('#rcp-redo-btn');
-    expect(redoBtn).not.toBeNull();
-    redoBtn?.click();
+    store.redo();
     expect(store.entities.blueprints.size).toBe(initialBpCount + 1);
 
     panel.destroy();

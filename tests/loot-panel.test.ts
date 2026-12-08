@@ -179,16 +179,12 @@ describe('LootPanel Component Unit Tests', () => {
     probNum?.dispatchEvent({ type: 'change' });
     expect(currentTable[0]!.Probability).toBe(10);
 
-    // Undo
-    const undoBtn = container.querySelector<MockElement>('#lt-undo-btn');
-    expect(undoBtn).not.toBeNull();
-    undoBtn?.click();
+    // Undo / Redo go through the shared history (title-bar buttons); the panel has none of its own.
+    expect(container.querySelector<MockElement>('#lt-undo-btn')).toBeNull();
+    store.undo();
     expect(store.entities.lootTables.get('alien_chest')![0]!.Probability).toBe(origProb);
 
-    // Redo
-    const redoBtn = container.querySelector<MockElement>('#lt-redo-btn');
-    expect(redoBtn).not.toBeNull();
-    redoBtn?.click();
+    store.redo();
     expect(store.entities.lootTables.get('alien_chest')![0]!.Probability).toBe(10);
 
     panel.destroy();

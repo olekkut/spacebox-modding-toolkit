@@ -77,6 +77,10 @@ export interface VersionProfile {
   defaultConfigTemplate: (opts: ConfigTemplateOptions) => Record<string, unknown>;
 }
 
+/**
+ * Fallback for content that carries no version signal (old mods, legacy session tabs).
+ * New mods default to {@link LATEST_VERSION_ID} instead.
+ */
 export const DEFAULT_VERSION_ID: SpaceboxVersionId = '0.1.5.1';
 
 /** Compares numeric dot-separated version strings (leading `v` ignored). Returns <0, 0, or >0. */
@@ -528,6 +532,9 @@ export const VERSION_PROFILES: Record<SpaceboxVersionId, VersionProfile> = {
 };
 
 export const SUPPORTED_VERSIONS: readonly VersionProfile[] = [PROFILE_0151, PROFILE_016];
+
+/** Newest supported game version: the default target for new mods and blocks. */
+export const LATEST_VERSION_ID: SpaceboxVersionId = PROFILE_016.id;
 
 export function isSupportedVersionId(v: string): v is SpaceboxVersionId {
   return v === '0.1.5.1' || v === '0.1.6';

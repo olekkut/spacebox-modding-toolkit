@@ -169,7 +169,7 @@ describe('dock layout state', () => {
     expect(snapTargetAt(stage, 750, 110, headers)).toEqual({ tab: 'outliner' });
     expect(snapTargetAt(stage, 750, 110, headers, 56, 'outliner')).toBeNull();
     expect(snapTargetAt(stage, 500, 300, headers)).toBeNull();
-    expect(clampFloatRect({ x: -50, y: 900, w: 5000, h: 10 }, 1000, 600)).toEqual({ x: 0, y: 574, w: 1000, h: 120 });
+    expect(clampFloatRect({ x: -50, y: 900, w: 5000, h: 10 }, 1000, 600)).toEqual({ x: 0, y: 480, w: 1000, h: 120 });
     expect(clampFloatRect({ x: 950, y: 10, w: 300, h: 200 }, 1000, 600)).toEqual({ x: 700, y: 10, w: 300, h: 200 });
   });
 });

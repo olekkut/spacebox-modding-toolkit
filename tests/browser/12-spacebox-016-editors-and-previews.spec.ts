@@ -526,6 +526,6 @@ test('Journey 12: Spacebox 0.1.6 Blocks, articulated Security Guard MobPreview H
   await maxSpeedIn.blur();
   await expect(page.locator('#ships-tel-speed')).toHaveText('55 m/s');
 
-  await page.locator('#ships-cfg-undo-btn').click();
+  await page.locator('#hdr-quick-undo').click();
   await expect(page.locator('#ships-tel-speed')).toHaveText('42 m/s');
 });

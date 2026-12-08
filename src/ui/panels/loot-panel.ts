@@ -139,8 +139,6 @@ export class LootPanel {
             <span style="font-size:11px;color:var(--dim);">${escapeHtml(allTableIds.length)} tables loaded</span>
           </div>
           <div style="display:flex;gap:4px;">
-            <button type="button" id="lt-undo-btn" title="Undo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Undo</button>
-            <button type="button" id="lt-redo-btn" title="Redo" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">Redo</button>
             <button type="button" id="lt-raw-json-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:pointer;font-size:11px;">{ } Raw JSON</button>
           </div>
         </div>
@@ -151,7 +149,7 @@ export class LootPanel {
           <div class="lt-col-catalog dcc-pane" style="width:250px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel);">
             <div class="dcc-pane-hdr">
               <span>Loot Tables (${escapeHtml(filteredTableIds.length)})</span>
-              <button type="button" id="lt-new-table-btn" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
+              <button type="button" id="lt-new-table-btn" class="rb-hook" style="padding:1px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-weight:600;font-size:10px;cursor:pointer;">+ New</button>
             </div>
             <div style="padding:4px 6px;border-bottom:1px solid var(--line);display:flex;gap:4px;">
               <input type="text" id="lt-search-in" placeholder="Search tables..." value="${escapeHtml(this.searchQuery)}" style="flex:1;padding:3px 6px;background:var(--bg);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;" />
@@ -394,22 +392,6 @@ export class LootPanel {
 
   private bindEvents(currentTable: LootTable | null): void {
     bindStopClick(this.container);
-    // Undo / Redo
-    this.container.querySelector('#lt-undo-btn')?.addEventListener('click', () => {
-      this.store.undo();
-      if (this.selectedTableId && this.store.entities.lootTables.has(this.selectedTableId)) {
-        this.lastSavedTable.set(this.selectedTableId, JSON.parse(JSON.stringify(this.store.entities.lootTables.get(this.selectedTableId))));
-      }
-      this.render();
-    });
-    this.container.querySelector('#lt-redo-btn')?.addEventListener('click', () => {
-      this.store.redo();
-      if (this.selectedTableId && this.store.entities.lootTables.has(this.selectedTableId)) {
-        this.lastSavedTable.set(this.selectedTableId, JSON.parse(JSON.stringify(this.store.entities.lootTables.get(this.selectedTableId))));
-      }
-      this.render();
-    });
-
     // Raw JSON button
     this.container.querySelector('#lt-raw-json-btn')?.addEventListener('click', () => {
       this.openRawJson();

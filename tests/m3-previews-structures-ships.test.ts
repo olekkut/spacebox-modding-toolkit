@@ -457,7 +457,7 @@ describe('Milestone 3: Structures, ShipPhysicsSettings, Multi-Part MobPreview, 3
     }
     expect(hubRoot.querySelector('#ships-tel-speed')?.textContent).toContain('72 m/s');
 
-    hubRoot.querySelector<HTMLButtonElement>('#ships-cfg-undo-btn')?.click();
+    store.undo();
     expect(hubRoot.querySelector<HTMLInputElement>('#ships-field-MaxSpeed')?.value).toBe('40');
 
     // OverviewPanel surfaces Start Presets & Localization Packs

@@ -230,9 +230,8 @@ describe('TutorialsPanel Component Unit Tests', () => {
     expect(step.Tasks.length).toBe(initialTaskCount + 1);
 
     // Undo
-    const undoBtn = container.querySelector<MockElement>('#tut-undo-btn');
-    expect(undoBtn).not.toBeNull();
-    undoBtn?.click();
+    expect(container.querySelector<MockElement>('#tut-undo-btn')).toBeNull();
+    store.undo();
     expect(store.entities.tutorials.get('flight_school')!.Chapters[0]!.Steps[0]!.Tasks.length).toBe(initialTaskCount + 2);
 
     panel.destroy();

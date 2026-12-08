@@ -34,7 +34,6 @@ export class DynamicParamsEditor {
   private excludeKeys: Set<string>;
   private title: string;
   private onChange?: (updatedTarget: Record<string, unknown>, changedKey?: string) => void;
-  private addingParam = false;
   private rootEl: HTMLElement | null = null;
   private schema?: { registry: FieldSchemaRegistry; type: string };
 
@@ -182,7 +181,7 @@ export class DynamicParamsEditor {
     }
     root.appendChild(list);
 
-    // Compact Inline Quick-Add + Expanded Add Bar
+    // Add row: schema fields in the dropdown, or any key (with suggestions) and a value.
     const addWrap = document.createElement('div');
     addWrap.style.cssText = 'padding:4px 8px;display:flex;flex-direction:column;gap:4px;';
 
@@ -192,8 +191,23 @@ export class DynamicParamsEditor {
     const quickKeyInput = document.createElement('input');
     quickKeyInput.type = 'text';
     quickKeyInput.className = 'dp-add-key-input dcc-input mono';
-    quickKeyInput.placeholder = 'custom key';
+    quickKeyInput.placeholder = 'key';
+    quickKeyInput.title = 'Parameter name: pick a suggestion or type your own';
     quickKeyInput.style.flex = '1';
+    const unassignedKnown = this.knownKeys.filter((k) => !(k.key in this.target) && !this.excludeKeys.has(k.key));
+    if (unassignedKnown.length > 0) {
+      const listId = `dp-known-${Math.random().toString(36).slice(2, 8)}`;
+      const dl = document.createElement('datalist');
+      dl.id = listId;
+      for (const k of unassignedKnown) {
+        const o = document.createElement('option');
+        o.value = k.key;
+        o.label = k.type;
+        dl.appendChild(o);
+      }
+      quickKeyInput.setAttribute?.('list', listId);
+      addWrap.appendChild(dl);
+    }
 
     const quickValInput = document.createElement('input');
     quickValInput.type = 'text';
@@ -208,16 +222,28 @@ export class DynamicParamsEditor {
     quickAddBtn.addEventListener('click', () => {
       const k = quickKeyInput.value.trim();
       if (!k) return;
-      const rawV = quickValInput.value;
+      const rawV = quickValInput.value.trim();
+      const known = this.knownKeys.find((d) => d.key === k);
       let parsedV: unknown = rawV;
-      if (rawV === 'true') parsedV = true;
+      if (rawV === '') {
+        // Empty value: start known keys at a value of their type.
+        parsedV = known?.type === 'number' ? 0 : known?.type === 'boolean' ? false : known?.type === 'json' ? {} : '';
+      } else if (rawV === 'true') parsedV = true;
       else if (rawV === 'false') parsedV = false;
-      else if (rawV !== '' && !Number.isNaN(Number(rawV))) parsedV = Number(rawV);
+      else if (!Number.isNaN(Number(rawV))) parsedV = Number(rawV);
+      else if (/^[[{]/.test(rawV)) {
+        try { parsedV = JSON.parse(rawV); } catch { parsedV = rawV; }
+      }
       this.target[k] = parsedV;
       this.onChange?.(this.target, k);
       this.render();
     });
 
+    for (const input of [quickKeyInput, quickValInput]) {
+      input.addEventListener('keydown', (e) => {
+        if ((e as KeyboardEvent).key === 'Enter') quickAddBtn.click();
+      });
+    }
     quickAddRow.appendChild(quickKeyInput);
     quickAddRow.appendChild(quickValInput);
     quickAddRow.appendChild(quickAddBtn);
@@ -250,119 +276,6 @@ export class DynamicParamsEditor {
       quickAddRow.insertBefore(sel, quickAddRow.firstChild);
     }
     addWrap.appendChild(quickAddRow);
-
-    if (!this.addingParam) {
-      const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.className = 'st-dyn-add-btn dcc-icon-btn';
-      addBtn.textContent = '+ Add parameter';
-      addBtn.style.alignSelf = 'flex-start';
-      addBtn.addEventListener('click', () => {
-        this.addingParam = true;
-        this.render();
-      });
-      addWrap.appendChild(addBtn);
-    } else {
-      const addPanel = document.createElement('div');
-      addPanel.className = 'st-dyn-add-panel';
-      addPanel.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;background:var(--panel2);padding:4px 6px;border:1px solid var(--line2);border-radius:2px;';
-
-      const unassignedKnown = this.knownKeys.filter(
-        (k) => !(k.key in this.target) && !this.excludeKeys.has(k.key),
-      );
-
-      const select = document.createElement('select');
-      select.className = 'st-dyn-key-select dcc-input';
-      select.style.width = 'auto';
-
-      const customOpt = document.createElement('option');
-      customOpt.value = '__custom__';
-      customOpt.textContent = '<Custom Key...>';
-      select.appendChild(customOpt);
-
-      if (unassignedKnown.length > 0) {
-        const group = document.createElement('optgroup');
-        group.label = 'Known Schema Keys';
-        for (const k of unassignedKnown) {
-          const opt = document.createElement('option');
-          opt.value = k.key;
-          opt.textContent = `${k.key} (${k.type})`;
-          group.appendChild(opt);
-        }
-        select.appendChild(group);
-      }
-      addPanel.appendChild(select);
-
-      const customInput = document.createElement('input');
-      customInput.type = 'text';
-      customInput.className = 'st-dyn-custom-key dcc-input mono';
-      customInput.placeholder = 'KeyName';
-      customInput.style.width = '110px';
-      addPanel.appendChild(customInput);
-
-      const typeSelect = document.createElement('select');
-      typeSelect.className = 'dcc-input';
-      typeSelect.style.width = 'auto';
-      typeSelect.innerHTML = `
-        <option value="string">String</option>
-        <option value="number">Number</option>
-        <option value="boolean">Boolean</option>
-        <option value="json">JSON Object</option>
-      `;
-      addPanel.appendChild(typeSelect);
-
-      select.addEventListener('change', () => {
-        if (select.value === '__custom__') {
-          customInput.style.display = 'inline-block';
-          typeSelect.disabled = false;
-        } else {
-          customInput.style.display = 'none';
-          const def = this.knownKeys.find((k) => k.key === select.value);
-          if (def) {
-            typeSelect.value = def.type;
-            typeSelect.disabled = true;
-          }
-        }
-      });
-
-      const confirmBtn = document.createElement('button');
-      confirmBtn.type = 'button';
-      confirmBtn.className = 'st-dyn-confirm-add dcc-icon-btn';
-      confirmBtn.textContent = 'Add';
-      confirmBtn.addEventListener('click', () => {
-        const isCustomKey = select.value === '__custom__';
-        const keyToAdd = isCustomKey ? customInput.value.trim() : select.value;
-        if (!keyToAdd) return;
-
-        let initialVal: unknown = '';
-        const selectedType = isCustomKey
-          ? typeSelect.value
-          : this.knownKeys.find((k) => k.key === keyToAdd)?.type ?? typeSelect.value;
-
-        if (selectedType === 'number') initialVal = 0;
-        else if (selectedType === 'boolean') initialVal = false;
-        else if (selectedType === 'json') initialVal = {};
-        else initialVal = '';
-
-        this.target[keyToAdd] = initialVal;
-        this.addingParam = false;
-        this.onChange?.(this.target, keyToAdd);
-        this.render();
-      });
-      addPanel.appendChild(confirmBtn);
-
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'st-dyn-cancel-add dcc-icon-btn';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.addEventListener('click', () => {
-        this.addingParam = false;
-        this.render();
-      });
-      addPanel.appendChild(cancelBtn);
-
-      addWrap.appendChild(addPanel);
-    }
 
     root.appendChild(addWrap);
     this.container.appendChild(root);

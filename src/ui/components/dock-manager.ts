@@ -20,6 +20,7 @@ import {
   type CardinalDir,
   type HybridWorkspaceLayout,
   type LayoutRect,
+  type SnapSolution,
   type SnapZoneKind,
   type WindowGapConfig,
   type WorkspaceLayoutPreset,
@@ -112,7 +113,7 @@ export function clampFloatRect(r: DockRect, viewW: number, viewH: number): DockR
   const w = Math.round(Math.max(FLOAT_MIN_W, Math.min(r.w, viewW)));
   const h = Math.round(Math.max(FLOAT_MIN_H, Math.min(r.h, viewH)));
   const x = Math.round(Math.max(0, Math.min(r.x, viewW - w)));
-  const y = Math.round(Math.max(0, Math.min(r.y, viewH - DOCK_TITLE_H)));
+  const y = Math.round(Math.max(0, Math.min(r.y, viewH - h)));
   return { x, y, w, h };
 }
 
@@ -1494,6 +1495,25 @@ export class DockManager {
     return Array.from(this.collectPanelRects({ skipId }).values());
   }
 
+  /**
+   * Drop zone for a panel whose own column is empty (and so collapsed to 0 px): a band where that column sits, so the
+   * panel can be dragged back to its original place. Null when the pointer is elsewhere or the column still has panels.
+   */
+  private homeColumnDrop(id: string, x: number, y: number): SnapSolution | null {
+    const p = this.panels.get(id);
+    if (!p) return null;
+    for (const col of Object.values(this.opts.columns ?? {})) {
+      if (!col || !isInside(p.home, col) || !col.classList.contains('dock-zone-empty')) continue;
+      const r = col.getBoundingClientRect?.();
+      if (!r || r.height <= 0) return null;
+      const band = 28;
+      if (x < r.left - 4 || x > r.left + band || y < r.top || y > r.top + r.height) return null;
+      const w = Math.max(FLOAT_MIN_W, Math.min(this.layout[id]?.rect?.w ?? 380, 420));
+      return { kind: 'zone-left', previewRect: { x: r.left, y: r.top, w, h: r.height }, label: 'Dock back in its column' };
+    }
+    return null;
+  }
+
   private startDrag(id: string, e: PointerEvent): void {
     const p = this.panels.get(id);
     if (!p || (typeof e.button === 'number' && e.button !== 0)) return;
@@ -1502,6 +1522,7 @@ export class DockManager {
     let dragging = false;
     let activeDropKind: SnapZoneKind | null = null;
     let activeDropTargetId: string | undefined;
+    let homeDrop = false;
     let grab = { dx: 0, dy: 0 };
 
     const applyMove = (m: PointerEvent) => {
@@ -1527,10 +1548,21 @@ export class DockManager {
       this.moveFloat(id, mag.rect.x, mag.rect.y);
       this.snapOverlay.showGuides(this.isSnapGuidesEnabled() ? mag.guides : []);
 
+      homeDrop = false;
       if (shiftBypass) {
         activeDropKind = null;
         activeDropTargetId = undefined;
         this.snapOverlay.showSnap(null);
+        return;
+      }
+
+      const home = this.homeColumnDrop(id, m.clientX, m.clientY);
+      if (home) {
+        homeDrop = true;
+        activeDropKind = null;
+        activeDropTargetId = undefined;
+        this.snapOverlay.showSnap(home);
+        this.preview.style.zIndex = String(this.z + 10);
         return;
       }
 
@@ -1620,7 +1652,9 @@ export class DockManager {
       this.snapOverlay.clear();
       p.el.classList.remove('dock-dragging');
       if (!dragging) return;
-      if (activeDropKind) {
+      if (homeDrop) {
+        this.dockHome(id);
+      } else if (activeDropKind) {
         this.snapPanel(id, activeDropKind, activeDropTargetId);
       } else {
         this.commit();
@@ -1705,6 +1739,8 @@ export class DockManager {
       ['half-left', 'Snap Left Half'],
       ['half-right', 'Snap Right Half'],
       ['quarter-tl', 'Snap Top-Left Quarter'],
+      ['quarter-tr', 'Snap Top-Right Quarter'],
+      ['quarter-bl', 'Snap Bottom-Left Quarter'],
       ['quarter-br', 'Snap Bottom-Right Quarter'],
       ['monocle', this.isMonocle(id) ? 'Exit Monocle' : 'Toggle Monocle', 'Alt+M'],
       ['split-h', 'Split Side-by-Side', 'Alt+V'],
@@ -1726,7 +1762,15 @@ export class DockManager {
         )
         .join('');
 
-    m.innerHTML = classicHtml + snapHtml;
+    const closedIds = Array.from(this.panels.keys()).filter((pid) => this.panels.get(pid)!.el.classList.contains('dock-closed'));
+    const reopenHtml = closedIds.length
+      ? '<hr /><div class="dock-menu-h">Reopen</div>' +
+        closedIds
+          .map((pid) => `<button type="button" data-dock-reopen="${escapeHtml(pid)}">${escapeHtml(this.titles.get(pid) ?? pid)}</button>`)
+          .join('')
+      : '';
+
+    m.innerHTML = classicHtml + reopenHtml + snapHtml;
     const ar = anchor.getBoundingClientRect?.() ?? { right: 200, bottom: 30 };
     const v = viewSize();
     m.style.left = `${Math.max(0, Math.min(ar.right - 190, v.w - 220))}px`;
@@ -1737,8 +1781,10 @@ export class DockManager {
       if (!b || b.disabled) return;
       const act = b.dataset.dockAct;
       const snap = b.dataset.dockSnap;
-      if (!act && !snap) return;
+      const reopen = b.dataset.dockReopen;
+      if (!act && !snap && !reopen) return;
       this.closeMenu();
+      if (reopen) { this.dockHome(reopen); this.setActivePanel(reopen); return; }
       if (act === 'float') this.toggleFloat(id);
       else if (act === 'dock-left') this.dock(id, 'left');
       else if (act === 'dock-right') this.dock(id, 'right');
@@ -1748,12 +1794,19 @@ export class DockManager {
       else if (snap === 'half-left') this.snapPanel(id, 'half-left');
       else if (snap === 'half-right') this.snapPanel(id, 'half-right');
       else if (snap === 'quarter-tl') this.snapPanel(id, 'quarter-tl');
+      else if (snap === 'quarter-tr') this.snapPanel(id, 'quarter-tr');
+      else if (snap === 'quarter-bl') this.snapPanel(id, 'quarter-bl');
       else if (snap === 'quarter-br') this.snapPanel(id, 'quarter-br');
       else if (snap === 'monocle') this.toggleMonocle(id);
       else if (snap === 'split-h') this.split(id, 'horizontal');
       else if (snap === 'split-v') this.split(id, 'vertical');
     });
     this.stage.appendChild(m);
+    // The menu grows with the Reopen list: keep it on screen and scroll it if the window is short.
+    m.style.maxHeight = `${Math.max(160, v.h - 8)}px`;
+    m.style.overflowY = 'auto';
+    const mh = m.getBoundingClientRect?.().height ?? 0;
+    if (mh > 0) m.style.top = `${Math.max(4, Math.min(ar.bottom + 2, v.h - mh - 4))}px`;
     this.menu = m;
     const off = (ev: Event) => {
       if (this.menu && !isInside(ev.target as HTMLElement | null, this.menu)) {
