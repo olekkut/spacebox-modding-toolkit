@@ -1123,7 +1123,7 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
       vpWrap.dispatchEvent(domEv<DragEvent>('drop', { dataTransfer: { files: [file] } }));
       await new Promise((r) => setTimeout(r, 25));
     }
-    expect(statuses.some((s) => s.includes('Imported PNG'))).toBe(true);
+    expect(statuses.some((s) => s.startsWith('Imported layer.png onto ') && s.includes('Active layer'))).toBe(true);
     expect(statuses.some((s) => s.includes('Imported .obj mesh'))).toBe(true);
     expect(statuses.some((s) => s.includes('Imported Blockbench model'))).toBe(true);
     expect(errors.length).toBeGreaterThan(0);

@@ -19,7 +19,9 @@ import {
   type StudioIngredient,
   type StudioPresetKey,
   type StudioProject,
+  type StudioTextureSlot,
 } from '../../core/model-studio';
+import { decode as decodePngHeader } from 'fast-png';
 import { globalProgress } from '../../core/async-progress';
 import { BLOCK_TYPE_HELP } from '../../core/spacebox-help';
 import { buildWorkspaceZip, splitMeshComponents } from '../../core/studio-workspace';
@@ -273,13 +275,23 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
           if (/\.png$/i.test(f.name)) {
             const bytes = new Uint8Array(await f.arrayBuffer());
             reporter.update(60, 'Decoding PNG texture...');
-            proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, proj.texture.width, proj.texture.height);
+            const { width: W, height: H } = proj.texture;
+            const src = decodePngHeader(bytes);
+            proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, W, H);
+            ctx.activeCrossSession = null;
             blockThumbCache.invalidate(proj.meta.blockId);
             syncGpuTextures(ctx);
             renderCanvas2d(ctx);
             refreshActiveBlockThumb(ctx);
+            emitStoreChange(ctx, 'paint');
             reporter.update(100, 'Imported');
-            ctx.cb.onStatus(`Imported PNG onto "${ctx.store.activeLayer}" layer`);
+            const target = proj.textures?.length ? (proj.texture as StudioTextureSlot).name || 'the texture' : 'the texture';
+            const layerName = { on: 'Active', off: 'Inactive', em: 'Emissions' }[ctx.store.activeLayer];
+            const scaled = src.width !== W || src.height !== H;
+            ctx.cb.onStatus(
+              `Imported ${f.name} onto ${target} (${layerName} layer)` +
+              (scaled ? `, scaled from ${src.width}x${src.height} to ${W}x${H}. Textures > Import PNG keeps its own size.` : ''),
+            );
           } else if (/\.obj$/i.test(f.name)) {
             const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
             reporter.update(55, 'Parsing Wavefront .obj mesh...');
