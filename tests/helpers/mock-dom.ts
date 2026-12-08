@@ -207,6 +207,8 @@ export class MockElement {
       createLinearGradient: () => ({ addColorStop: () => {} }),
       createRadialGradient: () => ({ addColorStop: () => {} }),
       strokeRect: () => {},
+      rect: () => {},
+      clip: () => {},
       drawImage: () => {},
       getImageData: () => ({ data: new Uint8ClampedArray(4) }),
       putImageData: () => {},

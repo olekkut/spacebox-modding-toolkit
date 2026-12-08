@@ -12,6 +12,7 @@ import {
   createBoxElement,
   createCylinderElement,
   createPresetProject,
+  detectCubeMapping,
   parseObjToStudioMesh,
   switchCubeMapping,
   type StudioBox,
@@ -963,6 +964,20 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     renderMini3dCanvas(ctx);
     flushCrossSession(ctx, true);
     ctx.activeCrossSession = null;
+
+    // Box UV on a 6-Face cube is a custom layout: the 6-Face mode must not stay on.
+    const boxUvCube = createPresetProject(STUDIO_PRESETS[0]!.key);
+    boxUvCube.elements = [createBoxElement({ from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] })];
+    expect(switchCubeMapping(boxUvCube, 'six_face')).toBe(true);
+    store.addProject(boxUvCube, true);
+    ctx.syncAll();
+    expect(detectCubeMapping(store.project)).toBe('six_face');
+    store.selectedPartId = store.project.elements[0]!.id;
+    const uvModeSel = root.querySelector<HTMLSelectElement>('#st-uv-mode')!;
+    uvModeSel.value = 'box';
+    uvModeSel.dispatchEvent(domEv('change'));
+    expect((store.project.elements[0] as StudioBox).uvMode).toBe('box');
+    expect(detectCubeMapping(store.project)).toBe('custom');
   });
 
   it('covers block-explorer-and-io: block filter/select/delete, starter modal, file/drop imports, inspector tabs, raw JSON, metadata inputs, and exports', async () => {

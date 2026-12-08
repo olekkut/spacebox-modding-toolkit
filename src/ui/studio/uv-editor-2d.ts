@@ -437,6 +437,8 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     } else {
       setBoxUvMode(box, 'face');
     }
+    // A Box UV net is a custom layout: the 1-Face / 6-Face label must not stay on.
+    redetectCubeMapping(ctx);
     rebuildMeshOnly(ctx);
     renderCanvas2d(ctx);
     syncUvEditBar(ctx);
