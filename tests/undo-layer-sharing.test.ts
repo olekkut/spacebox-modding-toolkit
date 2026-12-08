@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { StudioStore } from '../src/ui/studio-store';
 import { addTextureSlot, createBoxElement, createPresetProject } from '../src/core/model-studio';
-import { trimUndoToBudget, undoTextureBytes } from '../src/ui/store/undo-layer-sharing';
+import { snapshotProject, trimUndoToBudget, undoTextureBytes } from '../src/ui/store/undo-layer-sharing';
+import { cloneProjectSnapshot } from '../src/ui/store/store-types-and-autosave';
 import type { ProjectSnapshot } from '../src/ui/store/store-types-and-autosave';
 import { installMockDom } from './helpers/mock-dom';
 
@@ -60,6 +61,21 @@ describe('undo steps share texture layers that did not change', () => {
     const active = b!.textures![b!.activeTexture ?? 0]!;
     expect(b!.on).toBe(active.on);
     expect(b!.off).toBe(active.off);
+  });
+
+  it('makes the same snapshot as a full copy, copying only layers that changed', () => {
+    const store = blockStore();
+    const p = store.project;
+    addTextureSlot(p, 'second.png', 32, 32);
+    const prev = snapshotProject(p, undefined);
+    expect(prev).toEqual(cloneProjectSnapshot(p));
+    p.textures![1]!.em[8] = 5;
+    const next = snapshotProject(p, prev);
+    expect(next).toEqual(cloneProjectSnapshot(p));
+    expect(next.textures![1]!.em).not.toBe(prev.textures![1]!.em);
+    expect(next.textures![1]!.on).toBe(prev.textures![1]!.on);
+    expect(next.textures![0]!.on).toBe(prev.textures![0]!.on);
+    expect(next.textures![0]!.on).not.toBe(p.textures![0]!.on);
   });
 
   it('holds the history to a byte budget while keeping the newest steps', () => {

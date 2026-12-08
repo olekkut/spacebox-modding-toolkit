@@ -1,3 +1,4 @@
+import type { StudioElement, StudioProject, StudioTextureSlot } from '../../core/model-studio';
 import type { ProjectSnapshot } from './store-types-and-autosave';
 
 /**
@@ -27,25 +28,28 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
-const LAYERS = ['on', 'off', 'em'] as const;
-
-/** Points each layer of `next` that has the same bytes as in `prev` at `prev`'s buffer. */
-export function shareUnchangedLayers(next: ProjectSnapshot, prev: ProjectSnapshot | undefined): void {
-  if (!prev) return;
-  if (next.textures?.length) {
-    const prevById = new Map((prev.textures ?? []).map((t) => [t.id, t]));
-    for (const slot of next.textures) {
-      const old = prevById.get(slot.id);
-      if (!old || old.width !== slot.width || old.height !== slot.height) continue;
-      for (const k of LAYERS) if (sameBytes(slot[k], old[k])) slot[k] = old[k];
-    }
-    // The top-level layers are the active slot's; keep them the same buffers.
-    const active = next.textures[next.activeTexture ?? 0] ?? next.textures[0]!;
-    for (const k of LAYERS) next[k] = active[k];
-    return;
+/**
+ * An undo snapshot of `project` (as cloneProjectSnapshot makes), except that a layer with the same bytes as in `prev`
+ * reuses `prev`'s buffer instead of being copied: no copy and no garbage for layers the step did not change.
+ */
+export function snapshotProject(project: StudioProject, prev: ProjectSnapshot | undefined): ProjectSnapshot {
+  const layer = (live: Uint8Array, old: Uint8Array | undefined): Uint8Array => (old && sameBytes(live, old) ? old : live.slice());
+  const elements = JSON.parse(JSON.stringify(project.elements)) as StudioElement[];
+  const { width, height } = project.texture;
+  if (project.textures?.length) {
+    const prevById = new Map((prev?.textures ?? []).map((t) => [t.id, t]));
+    const textures = project.textures.map((t): StudioTextureSlot => {
+      const o = prevById.get(t.id);
+      const fit = o && o.width === t.width && o.height === t.height ? o : undefined;
+      return { ...t, on: layer(t.on, fit?.on), off: layer(t.off, fit?.off), em: layer(t.em, fit?.em) };
+    });
+    const idx = Math.max(0, project.textures.indexOf(project.texture as StudioTextureSlot));
+    const active = textures[idx]!;
+    return { elements, on: active.on, off: active.off, em: active.em, width, height, textures, activeTexture: idx, cubeMapping: project.meta.cubeMapping };
   }
-  if (prev.textures?.length || prev.width !== next.width || prev.height !== next.height) return;
-  for (const k of LAYERS) if (sameBytes(next[k], prev[k])) next[k] = prev[k];
+  const fit = prev && !prev.textures?.length && prev.width === width && prev.height === height ? prev : undefined;
+  const t = project.texture;
+  return { elements, on: layer(t.on, fit?.on), off: layer(t.off, fit?.off), em: layer(t.em, fit?.em), width, height, cubeMapping: project.meta.cubeMapping };
 }
 
 function snapshotLayers(sn: ProjectSnapshot): Uint8Array[] {

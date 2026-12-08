@@ -9,7 +9,7 @@ import {
   type TextureLayer,
 } from '../../core/model-studio';
 import { createFieldSchemaRegistry } from '../../core/spacebox-help';
-import { shareUnchangedLayers, trimUndoToBudget } from './undo-layer-sharing';
+import { snapshotProject, trimUndoToBudget } from './undo-layer-sharing';
 import type { StudioWorkspace } from '../../core/studio-workspace';
 import type { GameMode, PlayerSpawnParameters } from '../../core/player';
 import type { ItemJSON } from '../../core/items';
@@ -24,7 +24,6 @@ import type { PackConfig } from '../../core/texture-pack';
 import { DEFAULT_VERSION_ID, type SpaceboxVersionId } from '../../schema/versions';
 import { loadCachedFieldHelpForVersion } from '../install-resources-cache';
 import {
-  cloneProjectSnapshot,
   cloneStudioProject,
   type EntityHistoryEntry,
   type GameSetEntities,
@@ -106,8 +105,7 @@ export function pushBlockUndo(host: HistoryStoreHost): void {
   host.pulseActivity('edit');
   host.scheduleAutosave();
   const h = historyForCurrentBlock(host);
-  const snap: ProjectSnapshot = { ...cloneProjectSnapshot(host.project), at: Date.now() };
-  shareUnchangedLayers(snap, h.undo.at(-1));
+  const snap: ProjectSnapshot = { ...snapshotProject(host.project, h.undo.at(-1)), at: Date.now() };
   h.undo.push(snap);
   if (h.undo.length > 30) h.undo.shift();
   trimUndoToBudget(h.undo);
@@ -391,8 +389,7 @@ export function undoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const prev = h.undo.pop();
   if (prev) {
-    const now = cloneProjectSnapshot(host.project);
-    shareUnchangedLayers(now, prev);
+    const now = snapshotProject(host.project, prev);
     h.redo.push(now);
     trimUndoToBudget(h.redo);
     applyBlockSnapshot(host, prev);
@@ -413,8 +410,7 @@ export function redoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const next = h.redo.pop();
   if (next) {
-    const now = cloneProjectSnapshot(host.project);
-    shareUnchangedLayers(now, next);
+    const now = snapshotProject(host.project, next);
     h.undo.push(now);
     trimUndoToBudget(h.undo);
     applyBlockSnapshot(host, next);
