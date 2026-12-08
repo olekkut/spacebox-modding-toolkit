@@ -180,7 +180,7 @@ export class PlayerPanel {
             <button type="button" id="pl-tab-modes" class="${this.currentSubtab === 'game_modes' ? 'active' : ''}" style="padding:2px 10px;border:1px solid ${this.currentSubtab === 'game_modes' ? 'var(--accent)' : 'var(--line2)'};background:${this.currentSubtab === 'game_modes' ? 'var(--sel)' : 'var(--panel3)'};color:${this.currentSubtab === 'game_modes' ? 'var(--accent)' : 'var(--text)'};font-weight:600;font-size:11px;">Game Modes Rules</button>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" id="pl-raw-json-btn">[ ] Raw JSON</button>
+            <button type="button" id="pl-raw-json-btn">{ } Raw JSON</button>
           </div>
         </div>
 

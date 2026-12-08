@@ -293,7 +293,7 @@ export class ItemsPanel {
             <span class="mono" style="font-size:11px;color:var(--dim);">(${this.store.entities.items.size} items)</span>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" id="it-raw-json-btn">[ ] Raw JSON</button>
+            <button type="button" id="it-raw-json-btn">{ } Raw JSON</button>
           </div>
         </div>
 
