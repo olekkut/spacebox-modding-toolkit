@@ -48,6 +48,10 @@ export function deleteSelectedPart(ctx: StudioContext): void {
   const proj = ctx.store.project;
   const sel = selectedElement(ctx);
   if (!sel) return;
+  if (sel.locked) {
+    ctx.cb.onStatus(`"${sel.name}" is locked: unlock it in the outliner to delete it`);
+    return;
+  }
   if (proj.elements.length <= 1) {
     ctx.cb.onStatus('A block needs at least one part: add another part before deleting this one');
     return;

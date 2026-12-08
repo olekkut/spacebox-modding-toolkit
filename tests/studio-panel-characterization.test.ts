@@ -510,6 +510,12 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     expect(root.querySelector('#st-el-props .ol-locked-note')).not.toBeNull();
     expect(root.querySelector<HTMLInputElement>('#st-el-name')!.disabled).toBe(true);
 
+    // A locked part is not deleted
+    const countLocked = store.project.elements.length;
+    root.querySelector<HTMLButtonElement>('#st-del-el')!.click();
+    expect(store.project.elements.length).toBe(countLocked);
+    expect(store.project.elements.some((e) => e.id === addedBox.id)).toBe(true);
+
     // Undo restores unlocked state; Redo re-applies lock
     root.querySelector<HTMLButtonElement>('#st-undo')!.click();
     const boxAfterUndo = store.project.elements.find((e) => e.id === addedBox.id)!;
