@@ -335,6 +335,27 @@ export function facesDifferingFromForward(project: StudioProject): StudioFaceNam
 }
 
 /**
+ * Textures a whole-face tool (the stamps) changes on a 6-Face cube: the selected face's texture, or every visible
+ * face's texture when no face is selected. `faces` lists every visible face that shows one of them, since a texture
+ * can be shared by several faces.
+ */
+export function cubeFaceTargets(
+  project: StudioProject,
+  face: StudioFaceName | null,
+): { slots: StudioTextureSlot[]; faces: StudioFaceName[] } {
+  if (project.elements.length !== 1 || project.elements[0]!.kind !== 'box') return { slots: [], faces: [] };
+  const box = project.elements[0] as StudioBox;
+  const visible = FACE_ORDER.filter((f) => !box.faces[f].hidden);
+  const slots: StudioTextureSlot[] = [];
+  for (const f of face ? [face] : visible) {
+    const slot = findTextureSlot(project, box.faces[f].textureId);
+    if (!slots.includes(slot)) slots.push(slot);
+  }
+  const faces = visible.filter((f) => slots.includes(findTextureSlot(project, box.faces[f].textureId)));
+  return { slots, faces };
+}
+
+/**
  * Switches a single-box project between `1-Face (All)` and `6-Face (Unfolded Cube)` mapping. Art is never resampled:
  * - `six_face`: every face gets its own texture, a 1:1 copy of what it shows now at its native size (a 32x64 face
  *   stays 32x64). Switching back without edits gives back the exact same texture.

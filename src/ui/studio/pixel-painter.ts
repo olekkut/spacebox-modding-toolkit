@@ -3,10 +3,10 @@
 
 import type * as THREE from 'three';
 import {
-  CUBE_CROSS_LAYOUT, activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt, cubeCrossTexelAt,
+  CUBE_CROSS_LAYOUT, activeTextureSlotId, applyCrossBufferToSlots, composeCubeCross, cubeCrossCellAt, cubeFaceTargets, cubeCrossTexelAt,
   detectCubeMapping, dimGlowColor, elementUvRects, facesDifferingFromForward, planCubeCross, readPixel,
   resizeProjectTexture, scaleCubeFaceTextures, stampBevel, stampHazardStripes, stampRivets, switchCubeMapping,
-  type CubeMappingMode, type StudioTexture, type TextureLayer, type UVRectPx,
+  type CubeMappingMode, type StudioFaceName, type StudioTexture, type TextureLayer, type UVRectPx,
 } from '../../core/model-studio';
 import {
   applyShapeTool, bucketFill, shiftTexturePixels, stampBrushDab, strokeBrushLine,
@@ -603,20 +603,22 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     ensureCompareSnap(ctx);
     pushStudioUndo(ctx);
     if (isCrossMode(ctx) && proj.textures?.length) {
-      const seen = new Set<string>();
-      let count = 0;
-      for (const slot of proj.textures) {
-        if (seen.has(slot.id)) continue;
-        seen.add(slot.id);
-        fn(slot, [0, 0, slot.width, slot.height]);
-        count++;
-      }
+      const face = ctx.selectedFace;
+      const { slots, faces } = cubeFaceTargets(proj, face);
+      for (const slot of slots) fn(slot, [0, 0, slot.width, slot.height]);
       syncGpuTextures(ctx);
       renderCanvas2d(ctx);
       renderMini3dCanvas(ctx);
       refreshActiveBlockThumb(ctx);
       emitStoreChange(ctx, 'paint');
-      ctx.cb.onStatus(`Stamped ${label} (${count} faces)`);
+      const sbName = (f: StudioFaceName) => CUBE_CROSS_LAYOUT.find((c) => c.studioFace === f)?.spaceboxFace ?? f;
+      if (face) {
+        const others = faces.filter((f) => f !== face).map(sbName);
+        const file = slots[0]?.name ? ` (${slots[0].name})` : '';
+        ctx.cb.onStatus(`Stamped ${label} on ${sbName(face)}${file}${others.length ? `, shared with ${others.join(', ')}` : ''}`);
+      } else {
+        ctx.cb.onStatus(`Stamped ${label} on all ${faces.length} faces (${slots.length} texture${slots.length === 1 ? '' : 's'}). Select a face to stamp only that one.`);
+      }
       return;
     }
     const sel = selectedElement(ctx);

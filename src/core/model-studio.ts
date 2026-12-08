@@ -124,6 +124,7 @@ export {
   faceNativeSize,
   faceTexelAt,
   facesDifferingFromForward,
+  cubeFaceTargets,
   isUnitCubicBox,
   packFaceRects,
   planBoxNet,

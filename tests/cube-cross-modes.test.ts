@@ -7,6 +7,7 @@ import {
   createPresetProject,
   cubeCrossCellAt,
   cubeCrossTexelAt,
+  cubeFaceTargets,
   detectCubeMapping,
   facesDifferingFromForward,
   findTextureSlot,
@@ -197,5 +198,25 @@ describe('viewport fit', () => {
     const hFov = (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * 0.5) * 180) / Math.PI;
     expect(hFov).toBeCloseTo(45, 5);
     expect(containFov(0.05)).toBe(110);
+  });
+});
+
+describe('Whole-face tools on a 6-Face cube', () => {
+  it('targets only the selected face texture, and names every face that shares it', () => {
+    const p = vendingLike();
+    const side = cubeFaceTargets(p, 'east');
+    expect(side.slots.map((s) => s.id)).toEqual(['side']);
+    expect(side.faces.sort()).toEqual(['east', 'north', 'west']);
+    const front = cubeFaceTargets(p, 'south');
+    expect(front.slots.map((s) => s.id)).toEqual(['front']);
+    expect(front.faces).toEqual(['south']);
+  });
+
+  it('targets every visible face texture once when no face is selected', () => {
+    const p = vendingLike();
+    (p.elements[0] as StudioBox).faces.down.hidden = true;
+    const all = cubeFaceTargets(p, null);
+    expect(all.slots.map((s) => s.id).sort()).toEqual(['front', 'side', 'top']);
+    expect(all.faces).toHaveLength(5);
   });
 });

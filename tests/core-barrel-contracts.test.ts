@@ -156,6 +156,7 @@ const EXPECTED_MODEL_STUDIO_EXPORTS = [
   'faceNativeSize',
   'faceTexelAt',
   'facesDifferingFromForward',
+  'cubeFaceTargets',
   'findTextureSlot',
   'flattenTextureSlots',
   'floodFill',
