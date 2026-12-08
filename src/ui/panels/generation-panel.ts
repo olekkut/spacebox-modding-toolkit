@@ -367,7 +367,7 @@ export class GenerationPanel {
             </select>
             <button type="button" id="gen-ast-new-btn" style="padding:3px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;font-weight:600;cursor:pointer;">+ New</button>
             <button type="button" id="gen-ast-dup-btn" style="padding:3px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">Copy</button>
-            <button type="button" id="gen-ast-del-btn" class="btn-danger" style="padding:3px 6px;font-size:10px;">✕</button>
+            <button type="button" id="gen-ast-del-btn" class="btn-danger" title="Delete asteroid" style="padding:3px 6px;font-size:10px;">✕</button>
           </div>
 
           <!-- 3D Asteroid Viewport -->
@@ -476,7 +476,7 @@ export class GenerationPanel {
                     <span style="font-size:10px;color:var(--dim);">Ratio:</span>
                     <input type="number" step="0.1" min="0.01" class="gen-layer-ratio" data-idx="${idx}" value="${escapeHtml(l.Ratio)}" style="width:50px;padding:3px 6px;background:var(--panel);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;font-family:var(--mono);" />
                   </div>
-                  <button type="button" class="gen-del-layer-btn btn-danger" data-idx="${idx}" style="padding:2px 6px;font-size:10px;">✕</button>
+                  <button type="button" class="gen-del-layer-btn btn-danger" title="Remove layer" data-idx="${idx}" style="padding:2px 6px;font-size:10px;">✕</button>
                 </div>
               `
                 )
@@ -499,7 +499,7 @@ export class GenerationPanel {
               <div style="background:var(--bg);border:1px solid var(--line);border-radius:2px;padding:8px;display:flex;flex-direction:column;gap:6px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;">
                   <span style="font-size:11px;font-weight:700;color:var(--accent);">Vein #${vIdx + 1}</span>
-                  <button type="button" class="gen-del-vein-btn btn-danger" data-vidx="${vIdx}" style="padding:1px 5px;font-size:10px;">✕</button>
+                  <button type="button" class="gen-del-vein-btn btn-danger" title="Remove vein" data-vidx="${vIdx}" style="padding:1px 5px;font-size:10px;">✕</button>
                 </div>
                 <div class="dcc-prop-row" data-help-type="AsteroidVeinJSON" data-help-field="BlockId" style="padding:2px 0;">
                   <label class="dcc-prop-label">Block ID</label>

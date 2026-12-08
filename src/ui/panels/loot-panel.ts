@@ -228,9 +228,9 @@ export class LootPanel {
                                           <button type="button" class="lt-entry-pick-btn" data-index="${idx}" style="padding:2px 6px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:10px;cursor:pointer;">Pick...</button>
                                         </div>
                                         <div style="display:flex;gap:3px;">
-                                          <button type="button" class="lt-entry-up-btn" data-index="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${idx === 0 ? 'not-allowed' : 'pointer'};opacity:${idx === 0 ? 0.3 : 1};font-size:10px;">▲</button>
-                                          <button type="button" class="lt-entry-down-btn" data-index="${idx}" ${idx === currentTable.length - 1 ? 'disabled' : ''} style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${idx === currentTable.length - 1 ? 'not-allowed' : 'pointer'};opacity:${idx === currentTable.length - 1 ? 0.3 : 1};font-size:10px;">▼</button>
-                                          <button type="button" class="lt-entry-remove-btn btn-danger" data-index="${idx}" style="padding:1px 6px;font-size:10px;">✕</button>
+                                          <button type="button" class="lt-entry-up-btn" title="Move entry up" data-index="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${idx === 0 ? 'not-allowed' : 'pointer'};opacity:${idx === 0 ? 0.3 : 1};font-size:10px;">▲</button>
+                                          <button type="button" class="lt-entry-down-btn" title="Move entry down" data-index="${idx}" ${idx === currentTable.length - 1 ? 'disabled' : ''} style="padding:1px 5px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);cursor:${idx === currentTable.length - 1 ? 'not-allowed' : 'pointer'};opacity:${idx === currentTable.length - 1 ? 0.3 : 1};font-size:10px;">▼</button>
+                                          <button type="button" class="lt-entry-remove-btn btn-danger" title="Remove entry" data-index="${idx}" style="padding:1px 6px;font-size:10px;">✕</button>
                                         </div>
                                       </div>
 

@@ -219,13 +219,13 @@ export class PlayerPanel {
       .map((it, idx) => {
         return `
           <tr data-idx="${idx}" style="border-bottom:1px solid #19191d;">
-            <td style="padding:4px 8px;">
-              <div style="display:flex;align-items:center;gap:6px;">
+            <td style="padding:4px 6px;">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;">
                 ${refChipHtml(this.store, 'item_or_block', it.ID)}
                 <button type="button" class="pl-change-item-btn" data-idx="${idx}" style="padding:1px 6px;font-size:10px;">Change...</button>
               </div>
             </td>
-            <td style="padding:4px 8px;">
+            <td style="padding:4px 6px;">
               <select class="pl-putin-sel dcc-input" data-idx="${idx}" style="width:auto;">
                 <option value="auto" ${it.PutIn === 'auto' ? 'selected' : ''}>auto</option>
                 <option value="hand" ${it.PutIn === 'hand' ? 'selected' : ''}>hand</option>
@@ -234,16 +234,16 @@ export class PlayerPanel {
                 <option value="equipment" ${it.PutIn === 'equipment' ? 'selected' : ''}>equipment</option>
               </select>
             </td>
-            <td style="padding:4px 8px;">
-              <input type="number" class="pl-slotid-in dcc-input" data-idx="${idx}" value="${escapeHtml(it.SlotId ?? -1)}" style="width:60px;" />
+            <td style="padding:4px 6px;">
+              <input type="number" class="pl-slotid-in dcc-input" data-idx="${idx}" value="${escapeHtml(it.SlotId ?? -1)}" style="width:52px;" />
             </td>
-            <td style="padding:4px 8px;">
-              <input type="number" class="pl-count-in dcc-input" data-idx="${idx}" min="1" max="255" value="${escapeHtml(it.Count)}" style="width:60px;" />
+            <td style="padding:4px 6px;">
+              <input type="number" class="pl-count-in dcc-input" data-idx="${idx}" min="1" max="255" value="${escapeHtml(it.Count)}" style="width:52px;" />
             </td>
-            <td style="padding:4px 8px;text-align:right;">
-              <button type="button" class="pl-item-up-btn" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding:1px 5px;font-size:10px;">▲</button>
-              <button type="button" class="pl-item-down-btn" data-idx="${idx}" ${idx === items.length - 1 ? 'disabled' : ''} style="padding:1px 5px;font-size:10px;">▼</button>
-              <button type="button" class="pl-item-del-btn btn-danger" data-idx="${idx}" style="padding:1px 5px;font-size:10px;">&times;</button>
+            <td style="padding:4px 6px;text-align:right;white-space:nowrap;">
+              <button type="button" class="pl-item-up-btn" title="Move item up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} style="padding:1px 5px;font-size:10px;">▲</button>
+              <button type="button" class="pl-item-down-btn" title="Move item down" data-idx="${idx}" ${idx === items.length - 1 ? 'disabled' : ''} style="padding:1px 5px;font-size:10px;">▼</button>
+              <button type="button" class="pl-item-del-btn btn-danger" title="Remove item" data-idx="${idx}" style="padding:1px 5px;font-size:10px;">&times;</button>
             </td>
           </tr>
         `;
@@ -256,7 +256,7 @@ export class PlayerPanel {
         (ast, aIdx) => `
         <span style="display:inline-flex;align-items:center;gap:4px;background:var(--panel3);border:1px solid var(--line2);padding:1px 6px;font-size:11px;">
           ${escapeHtml(ast)}
-          <button type="button" class="pl-del-excluded-btn" data-aidx="${aIdx}" style="background:none;border:none;color:var(--dim);cursor:pointer;font-weight:bold;padding:0 2px;">&times;</button>
+          <button type="button" class="pl-del-excluded-btn" title="Remove from excluded asteroids" data-aidx="${aIdx}" style="background:none;border:none;color:var(--dim);cursor:pointer;font-weight:bold;padding:0 2px;">&times;</button>
         </span>
       `
       )
@@ -324,7 +324,7 @@ export class PlayerPanel {
         `;
 
     return `
-      <div style="display:grid;grid-template-columns:1fr 1fr;width:100%;height:100%;overflow:hidden;">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;height:100%;overflow:hidden;">
         <!-- Left: Astronaut Preview + Spawn Settings -->
         <div class="dcc-pane" style="border-right:1px solid var(--line);overflow-y:auto;">
           ${astronautPreviewHtml}
@@ -378,15 +378,15 @@ export class PlayerPanel {
             <span>Starting Inventory (GiveItemsOnStart)</span>
             <button type="button" id="pl-add-item-btn" style="padding:1px 8px;font-size:10px;text-transform:none;letter-spacing:0;">+ Add Starting Item</button>
           </div>
-          <div style="flex:1;overflow-y:auto;">
+          <div style="flex:1;overflow:auto;">
             <table style="width:100%;border-collapse:collapse;font-size:11px;">
               <thead>
                 <tr style="border-bottom:1px solid var(--line);background:var(--panel2);color:var(--dim);text-align:left;">
-                  <th style="padding:5px 8px;">Item ID</th>
-                  <th style="padding:5px 8px;">PutIn</th>
-                  <th style="padding:5px 8px;">SlotId</th>
-                  <th style="padding:5px 8px;">Count</th>
-                  <th style="padding:5px 8px;text-align:right;">Actions</th>
+                  <th style="padding:5px 6px;">Item ID</th>
+                  <th style="padding:5px 6px;">PutIn</th>
+                  <th style="padding:5px 6px;">SlotId</th>
+                  <th style="padding:5px 6px;">Count</th>
+                  <th style="padding:5px 6px;text-align:right;">Actions</th>
                 </tr>
               </thead>
               <tbody>
