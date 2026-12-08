@@ -53,7 +53,10 @@ Done in a follow-up change:
 - **Paint mode per layout (recommendation 4).** The 3D layout still turns Paint mode on, but leaving it restores the mode that was on before.
 - **Fit on small parts.** Fit keeps a minimum framing distance, so very small or thin parts are no longer framed edge to edge.
 
-Still open: face-snap placement (recommendation 3), the texel-density warning (5), the first-use snap hint (6), and a full click-through of the UV editor, pixel painter and palette.
+- **Stick to surface (recommendation 3).** A Stick toggle next to Snap (remembered). With it on in Edit mode, + Cube and + Cyl wait for one click on another part's face and place the new part flush on it, centred on the click with its edges on the grid. Esc leaves the part where it was added.
+- **Texel-density warning (recommendation 5).** The inspector notes box faces that are 1.5x off the model's typical pixels per block, or stretched more than 1.25x. The reference is the model's area-weighted median, since Spacebox textures can be 16 or 32 px per block; faces under 2 texels wide (thin panel edges) and Box-UV parts are skipped. On the stock GameSet this flags 7 of 91 blocks, all real 2x mismatches. New parts now get UVs at the model's density instead of a fixed 16 px per block, so they do not trigger it.
+- **First-use snap hint (recommendation 6).** The first gizmo drag or G/R/S transform shows "Hold Ctrl to move freely" (or "to snap" when snap is off), once per browser profile.
+- **Click-through of the UV editor, pixel painter and palette.** Every draw tool, the face buttons, Rot 90 / Flip / Fill (each undoes cleanly), palette tabs, swatches and Pick were exercised. Two fixes came out of it: the eyedropper no longer turns the colour black on a transparent pixel, and the "This Texture" palette leaves out near-identical shades (the stock crate went from 20 look-alike greys to 8 distinct colours).
 
 ## Recommendations
 
