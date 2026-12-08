@@ -431,7 +431,7 @@ export class ItemsPanel {
           }
         </div>
         <div style="flex:1;overflow:hidden;">
-          <div class="label" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${escapeHtml(id)})</span></div>
+          <div class="label" title="${escapeHtml(displayName)} (${escapeHtml(id)})" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(displayName)} <span class="mono" style="color:var(--dim);font-size:10.5px;">(${escapeHtml(id)})</span></div>
         </div>
         ${safeWikiHref ? `<a class="dcc-wiki-link" href="${escapeHtml(safeWikiHref)}" target="_blank" rel="noopener noreferrer" title="Open ${escapeHtml(displayName)} on Wiki (new tab)" style="font-size:10.5px;color:#6bb3ff;text-decoration:none;padding:1px 4px;border-radius:2px;flex-shrink:0;">&#8599;</a>` : ''}
       </div>

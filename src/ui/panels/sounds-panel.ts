@@ -361,8 +361,8 @@ export class SoundsPanel {
                     : ''
                 }
                 <div style="padding:6px 8px;">
-                  <button type="button" id="snd-copy-key-btn" style="width:100%;padding:4px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
-                    ${iconSvg('copy')} Copy Sound Key
+                  <button type="button" id="snd-copy-key-btn" title="Copy the sound key to the clipboard" style="width:100%;padding:4px 8px;background:var(--panel3);border:1px solid var(--line2);border-radius:2px;color:var(--text);font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px;">
+                    ${iconSvg('copy')} <span class="snd-copy-lbl">Copy Sound Key</span>
                   </button>
                 </div>
               </div>
@@ -484,8 +484,19 @@ export class SoundsPanel {
     copyBtn?.addEventListener('click', () => {
       if (this.selectedSoundPath) {
         const key = normalizeSoundKey(this.selectedSoundPath);
+        const lbl = copyBtn.querySelector<HTMLElement>('.snd-copy-lbl');
+        const flash = (msg: string) => {
+          if (!lbl) return;
+          lbl.textContent = msg;
+          setTimeout(() => { lbl.textContent = 'Copy Sound Key'; }, 1500);
+        };
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
-          void navigator.clipboard.writeText(key);
+          navigator.clipboard.writeText(key).then(
+            () => flash('Copied'),
+            () => flash('Clipboard blocked'),
+          );
+        } else {
+          flash('Clipboard unavailable');
         }
       }
     });
