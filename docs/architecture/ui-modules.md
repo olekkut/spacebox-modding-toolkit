@@ -348,7 +348,9 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   - [x] Projectiles the same way (New, Duplicate, Delete; its selection is `selection.projectileId`).
   - [x] Disassembly (all five, on the selected rule) and Loot (New, Duplicate, Delete, on the selected table). Their
     row buttons and the commands call the same methods.
-  - [ ] Player (game modes), Tutorials, Recipes and Generation still use the label search. Their
+  - [x] Player (New, Duplicate, Delete on the game modes, only while the Game Modes tab is open; the built-in modes
+    cannot be deleted) and Tutorials (New, Duplicate, Delete on the tracks).
+  - [ ] Recipes and Generation still use the label search. Their
     buttons either work on several lists in one section (blueprints and processes, asteroids and biomes, chapters and
     steps) or sit on each row, so "New" or "Delete" needs a choice of list first; that comes with the panel split in
     step 3.

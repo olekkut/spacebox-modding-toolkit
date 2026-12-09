@@ -20,6 +20,7 @@ function stepIdTaken(tut: TutorialJSON): (id: string) => boolean {
 import { bindStopClick } from '../components/stop-click';
 import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
+import type { EntryActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
 import { ItemPickerModal } from '../components/item-picker-modal';
@@ -774,6 +775,94 @@ export class TutorialsPanel {
     }
   }
 
+  /** List actions for the ribbon and the command search: they act on the tutorial tracks, like the buttons above the list. */
+  entryActions(): Required<Pick<EntryActions, 'new' | 'duplicate' | 'delete'>> {
+    const selected = () => (this.selectedTutorialId ? this.store.entities.tutorials.get(this.selectedTutorialId) : undefined);
+    return {
+      new: {
+        enabled: () => true,
+        run: () => {
+          let base = 'new_tutorial';
+          let c = 1;
+          while (this.store.entities.tutorials.has(`${base}_${c}`)) {
+            c++;
+          }
+          const newId = `${base}_${c}`;
+          const newTut: TutorialJSON = {
+            Id: newId,
+            Name: 'New Tutorial Track',
+            Description: 'Custom player progression tutorial',
+            GameModes: ['survival'],
+            Order: this.store.entities.tutorials.size + 1,
+            Chapters: [
+              {
+                Id: 'ch_1',
+                Title: 'Chapter 1: Getting Started',
+                Steps: [
+                  {
+                    Id: 'step_1',
+                    Title: 'First Objective',
+                    Text: 'Press {key:use} to begin your journey.',
+                    Tasks: [{ Type: 'press', Action: 'use' }],
+                  },
+                ],
+              },
+            ],
+          };
+          this.store.entities.tutorials.set(newId, newTut);
+          this.selectedTutorialId = newId;
+          this.selectedChapterIndex = 0;
+          this.selectedStepIndex = 0;
+          this.saveTutorialChanges(newId, 'Create Tutorial Track');
+          this.render();
+        },
+      },
+      duplicate: {
+        enabled: () => Boolean(selected()),
+        run: () => {
+          const tut = selected();
+          if (!tut || !this.selectedTutorialId) return;
+          const cloneId = freeId(`${this.selectedTutorialId}_copy`, (k) => this.store.entities.tutorials.has(k));
+          const cloneTut: TutorialJSON = JSON.parse(JSON.stringify(tut));
+          cloneTut.Id = cloneId;
+          cloneTut.Name = `${cloneTut.Name} (Copy)`;
+          this.store.entities.tutorials.set(cloneId, cloneTut);
+          this.selectedTutorialId = cloneId;
+          this.selectedChapterIndex = 0;
+          this.selectedStepIndex = 0;
+          this.saveTutorialChanges(cloneId, 'Duplicate Tutorial Track');
+          this.render();
+        },
+      },
+      delete: {
+        enabled: () => Boolean(selected()),
+        run: () => {
+          const tut = selected();
+          if (!tut || !this.selectedTutorialId) return;
+          const id = this.selectedTutorialId;
+          this.store.entities.tutorials.delete(id);
+          const remaining = Array.from(this.store.entities.tutorials.keys());
+          this.selectedTutorialId = remaining[0] ?? null;
+          this.selectedChapterIndex = 0;
+          this.selectedStepIndex = 0;
+
+          const filePath = `Tutorials/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'tutorial',
+            entityId: id,
+            filePath,
+            description: `Delete Tutorial Track ${id}`,
+            before: tut,
+            after: null,
+          });
+          this.store.markDirty(filePath, 'tutorial');
+          this.store.notify('tutorial', { entityId: id, filePath, action: 'delete' });
+          this.render();
+        },
+      },
+    };
+  }
+
   private bindEvents(
     tut: TutorialJSON | null,
     chapter: TutorialChapterJSON | null,
@@ -795,42 +884,8 @@ export class TutorialsPanel {
       this.render();
     });
 
-    // New Tutorial
-    this.container.querySelector('#tut-new-tutorial-btn')?.addEventListener('click', () => {
-      let base = 'new_tutorial';
-      let c = 1;
-      while (this.store.entities.tutorials.has(`${base}_${c}`)) {
-        c++;
-      }
-      const newId = `${base}_${c}`;
-      const newTut: TutorialJSON = {
-        Id: newId,
-        Name: 'New Tutorial Track',
-        Description: 'Custom player progression tutorial',
-        GameModes: ['survival'],
-        Order: this.store.entities.tutorials.size + 1,
-        Chapters: [
-          {
-            Id: 'ch_1',
-            Title: 'Chapter 1: Getting Started',
-            Steps: [
-              {
-                Id: 'step_1',
-                Title: 'First Objective',
-                Text: 'Press {key:use} to begin your journey.',
-                Tasks: [{ Type: 'press', Action: 'use' }],
-              },
-            ],
-          },
-        ],
-      };
-      this.store.entities.tutorials.set(newId, newTut);
-      this.selectedTutorialId = newId;
-      this.selectedChapterIndex = 0;
-      this.selectedStepIndex = 0;
-      this.saveTutorialChanges(newId, 'Create Tutorial Track');
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#tut-new-tutorial-btn')?.addEventListener('click', () => entry.new.run());
 
     // Rename Tutorial (the Id field had no handler, so typing a new id did nothing)
     const tutIdIn = this.container.querySelector('#tut-id-in') as HTMLInputElement | null;
@@ -880,44 +935,9 @@ export class TutorialsPanel {
       this.saveTutorialChanges(tut.Id, 'Edit Tutorial Description');
     });
 
-    // Duplicate Tutorial
-    this.container.querySelector('#tut-dup-btn')?.addEventListener('click', () => {
-      if (!tut || !this.selectedTutorialId) return;
-      const cloneId = freeId(`${this.selectedTutorialId}_copy`, (k) => this.store.entities.tutorials.has(k));
-      const cloneTut: TutorialJSON = JSON.parse(JSON.stringify(tut));
-      cloneTut.Id = cloneId;
-      cloneTut.Name = `${cloneTut.Name} (Copy)`;
-      this.store.entities.tutorials.set(cloneId, cloneTut);
-      this.selectedTutorialId = cloneId;
-      this.selectedChapterIndex = 0;
-      this.selectedStepIndex = 0;
-      this.saveTutorialChanges(cloneId, 'Duplicate Tutorial Track');
-      this.render();
-    });
+    this.container.querySelector('#tut-dup-btn')?.addEventListener('click', () => entry.duplicate.run());
 
-    // Delete Tutorial
-    this.container.querySelector('#tut-delete-btn')?.addEventListener('click', () => {
-      if (!tut || !this.selectedTutorialId) return;
-      const id = this.selectedTutorialId;
-      this.store.entities.tutorials.delete(id);
-      const remaining = Array.from(this.store.entities.tutorials.keys());
-      this.selectedTutorialId = remaining[0] ?? null;
-      this.selectedChapterIndex = 0;
-      this.selectedStepIndex = 0;
-
-      const filePath = `Tutorials/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'tutorial',
-        entityId: id,
-        filePath,
-        description: `Delete Tutorial Track ${id}`,
-        before: tut,
-        after: null,
-      });
-      this.store.markDirty(filePath, 'tutorial');
-      this.store.notify('tutorial', { entityId: id, filePath, action: 'delete' });
-      this.render();
-    });
+    this.container.querySelector('#tut-delete-btn')?.addEventListener('click', () => entry.delete.run());
 
     if (!tut) return;
 

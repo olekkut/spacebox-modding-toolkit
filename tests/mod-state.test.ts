@@ -167,4 +167,32 @@ describe('Mod IDE shared state', () => {
     reg.run('mod.entry.new');
     expect(store.entities.lootTables.has('new_loot_table_1')).toBe(true);
   });
+
+  it('Player offers New, Duplicate and Delete for game modes, only on the Game Modes tab', () => {
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('player');
+    const reg = commandsFor(hub);
+    expect(reg.isEnabled('mod.entry.new')).toBe(false); // the spawn tab has no list
+    root.querySelector<MockElement>('#pl-tab-modes')!.click();
+    expect(reg.isEnabled('mod.entry.new')).toBe(true);
+    expect(reg.isEnabled('mod.entry.delete')).toBe(false); // a built-in mode is selected
+    const before = store.entities.gameModes.length;
+    reg.run('mod.entry.duplicate');
+    expect(store.entities.gameModes.length).toBe(before + 1);
+    expect(reg.isEnabled('mod.entry.delete')).toBe(true); // the copy is selected
+    reg.run('mod.entry.delete');
+    expect(store.entities.gameModes.length).toBe(before);
+  });
+
+  it('Tutorials offer New, Duplicate and Delete on the selected track', () => {
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('tutorials');
+    const reg = commandsFor(hub);
+    reg.run('mod.entry.new');
+    expect(store.entities.tutorials.has('new_tutorial_1')).toBe(true);
+    reg.run('mod.entry.duplicate');
+    expect(store.entities.tutorials.has('new_tutorial_1_copy')).toBe(true);
+    reg.run('mod.entry.delete');
+    expect(store.entities.tutorials.has('new_tutorial_1_copy')).toBe(false);
+  });
 });

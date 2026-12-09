@@ -10,6 +10,7 @@ import { escapeHtml } from '../../core/syntax-highlight';
 import { freeId } from '../../core/free-id';
 import { refChipHtml } from '../components/ref-chip';
 import { StudioStore } from '../studio-store';
+import type { EntryActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -916,6 +917,78 @@ export class PlayerPanel {
     });
   }
 
+  /**
+   * List actions for the ribbon and the command search: they act on the game modes, like the buttons above the list,
+   * and only while the Game Modes tab is open (the spawn tab has no such list).
+   */
+  entryActions(): Required<Pick<EntryActions, 'new' | 'duplicate' | 'delete'>> {
+    const onModes = () => this.currentSubtab === 'game_modes';
+    const current = () => (onModes() ? this.store.entities.gameModes[this.selectedModeIndex] : undefined);
+    return {
+      new: {
+        enabled: onModes,
+        run: () => {
+          if (!onModes()) return;
+          const modes = this.store.entities.gameModes;
+          const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
+          let nextId = 3;
+          while (modes.some((m) => m.Id === nextId)) {
+            nextId++;
+          }
+          const newMode: GameMode = {
+            Id: nextId,
+            Key: `custom_${nextId}`,
+            Name: `Custom Mode ${nextId}`,
+            Base: 'survival',
+            Tag: 'N',
+            TagColor: '#FFB830',
+            Rules: createDefaultSurvivalRules(),
+          };
+          modes.push(newMode);
+          this.selectedModeIndex = modes.length - 1;
+          this.saveGameModesListChanges(`Create new game mode ${newMode.Key}`, beforeModes, `GameModes/${newMode.Key}.json`);
+          this.render();
+        },
+      },
+      duplicate: {
+        enabled: () => Boolean(current()),
+        run: () => {
+          const modes = this.store.entities.gameModes;
+          const currentMode = current();
+          if (!currentMode) return;
+          const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
+          let nextId = Math.max(3, currentMode.Id + 1);
+          while (modes.some((m) => m.Id === nextId)) {
+            nextId++;
+          }
+          const cloned: GameMode = JSON.parse(JSON.stringify(currentMode));
+          cloned.Id = nextId;
+          cloned.Key = freeId(`${currentMode.Key}_copy`, (k) => modes.some((m) => m.Key === k));
+          cloned.Name = `${currentMode.Name} (Copy)`;
+          modes.push(cloned);
+          this.selectedModeIndex = modes.length - 1;
+          this.saveGameModesListChanges(`Duplicate game mode ${currentMode.Key}`, beforeModes, `GameModes/${cloned.Key}.json`);
+          this.render();
+        },
+      },
+      delete: {
+        // The built-in modes (Id 0-2) cannot be deleted.
+        enabled: () => Boolean(current() && current()!.Id > 2),
+        run: () => {
+          const modes = this.store.entities.gameModes;
+          const currentMode = current();
+          if (!currentMode || currentMode.Id <= 2) return;
+          const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
+          const oldKey = currentMode.Key;
+          modes.splice(this.selectedModeIndex, 1);
+          this.selectedModeIndex = Math.max(0, this.selectedModeIndex - 1);
+          this.saveGameModesListChanges(`Delete game mode ${oldKey}`, beforeModes, `GameModes/${oldKey}.json`);
+          this.render();
+        },
+      },
+    };
+  }
+
   private bindGameModesEvents(): void {
     const modes = this.store.entities.gameModes;
     const currentMode = modes[this.selectedModeIndex];
@@ -927,59 +1000,10 @@ export class PlayerPanel {
       });
     });
 
-    // New Mode
-    const newBtn = this.container.querySelector('#pl-new-mode-btn') as HTMLElement | null;
-    newBtn?.addEventListener('click', () => {
-      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
-      let nextId = 3;
-      while (modes.some((m) => m.Id === nextId)) {
-        nextId++;
-      }
-      const newMode: GameMode = {
-        Id: nextId,
-        Key: `custom_${nextId}`,
-        Name: `Custom Mode ${nextId}`,
-        Base: 'survival',
-        Tag: 'N',
-        TagColor: '#FFB830',
-        Rules: createDefaultSurvivalRules(),
-      };
-      modes.push(newMode);
-      this.selectedModeIndex = modes.length - 1;
-      this.saveGameModesListChanges(`Create new game mode ${newMode.Key}`, beforeModes, `GameModes/${newMode.Key}.json`);
-      this.render();
-    });
-
-    // Duplicate Mode
-    const dupBtn = this.container.querySelector('#pl-dup-mode-btn') as HTMLElement | null;
-    dupBtn?.addEventListener('click', () => {
-      if (!currentMode) return;
-      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
-      let nextId = Math.max(3, currentMode.Id + 1);
-      while (modes.some((m) => m.Id === nextId)) {
-        nextId++;
-      }
-      const cloned: GameMode = JSON.parse(JSON.stringify(currentMode));
-      cloned.Id = nextId;
-      cloned.Key = freeId(`${currentMode.Key}_copy`, (k) => modes.some((m) => m.Key === k));
-      cloned.Name = `${currentMode.Name} (Copy)`;
-      modes.push(cloned);
-      this.selectedModeIndex = modes.length - 1;
-      this.saveGameModesListChanges(`Duplicate game mode ${currentMode.Key}`, beforeModes, `GameModes/${cloned.Key}.json`);
-      this.render();
-    });
-
-    // Delete Mode
-    const delBtn = this.container.querySelector('#pl-del-mode-btn') as HTMLElement | null;
-    delBtn?.addEventListener('click', () => {
-      if (!currentMode || currentMode.Id <= 2) return;
-      const beforeModes = JSON.parse(JSON.stringify(modes)) as GameMode[];
-      const oldKey = currentMode.Key;
-      modes.splice(this.selectedModeIndex, 1);
-      this.selectedModeIndex = Math.max(0, this.selectedModeIndex - 1);
-      this.saveGameModesListChanges(`Delete game mode ${oldKey}`, beforeModes, `GameModes/${oldKey}.json`);
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#pl-new-mode-btn')?.addEventListener('click', () => entry.new.run());
+    this.container.querySelector('#pl-dup-mode-btn')?.addEventListener('click', () => entry.duplicate.run());
+    this.container.querySelector('#pl-del-mode-btn')?.addEventListener('click', () => entry.delete.run());
 
     if (!currentMode) return;
 
