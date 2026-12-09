@@ -552,6 +552,16 @@
       .st-main.side-folded-left > .st-side-left > .st-side-strip { transform: rotate(180deg); border-left: 1px solid var(--line); }
       .st-main.side-folded-right > .st-side-right > .st-side-strip { border-left: 1px solid var(--line); }
       .st-side-strip:hover, .st-side-strip:focus-visible { color: var(--text); background: var(--panel2); }
+      /* Mode line under the two canvases (src/ui/studio/panels/mode-line.ts): a second grid row. */
+      .st-main { grid-template-rows: minmax(0, 1fr) auto; }
+      .st-main > * { grid-row: 1; min-height: 0; }
+      .st-main > .st-side-left { grid-column: 1; grid-row: 1 / span 2; }
+      .st-main > .st-side-right { grid-column: 4; grid-row: 1 / span 2; }
+      .st-main > .st-mode-line {
+        grid-column: 2 / 4; grid-row: 2; height: 20px; line-height: 20px; padding: 0 10px; overflow: hidden;
+        white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
+        background: var(--panel); border-top: 1px solid var(--line);
+      }
       /* Palette strip (module panel, src/ui/studio/panels/palette-panel.ts) */
       .pal-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 7px; font-size: 11px; }
       .pal-cur { display: flex; align-items: center; gap: 6px; }

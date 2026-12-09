@@ -239,6 +239,16 @@ export function findFaceClipRect3d(ctx: StudioContext, hit: THREE.Intersection):
   return undefined;
 }
 
+/** Dashed accent outline for a face hovered in the other view (pixel coordinates on the canvas). */
+function drawHoverOutline(ctx2d: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx2d.save();
+  ctx2d.setLineDash([4, 3]);
+  ctx2d.lineWidth = 1.5;
+  ctx2d.strokeStyle = '#ffb35c';
+  ctx2d.strokeRect(x + 1.5, y + 1.5, Math.max(1, w - 3), Math.max(1, h - 3));
+  ctx2d.restore();
+}
+
 export function drawUvEditOverlay(ctx: StudioContext, ctx2d: CanvasRenderingContext2D, z: number): void {
   const proj = ctx.store.project;
   const sel = selectedElement(ctx);
@@ -287,6 +297,14 @@ export function drawUvEditOverlay(ctx: StudioContext, ctx2d: CanvasRenderingCont
       const r = getMeshUvBoundsPx(el, proj.texture.width, proj.texture.height);
       drawRectOverlay(r, 'Mesh', isSel, isSel);
     }
+  }
+
+  // Linked highlight: the face under the pointer in the 3D view, dashed.
+  const hov = ctx.hover3dTexel;
+  const hovEl = hov?.elementId ? proj.elements.find((e) => e.id === hov.elementId) : undefined;
+  if (hov && hovEl?.kind === 'box' && hovEl.visible !== false && facesOnActiveSlot(ctx, hovEl).includes(hov.face as StudioFaceName)) {
+    const [x0, y0, x1, y1] = normalizeUv(hovEl.faces[hov.face as StudioFaceName].uv).rect;
+    drawHoverOutline(ctx2d, x0 * z, y0 * z, (x1 - x0) * z, (y1 - y0) * z);
   }
 }
 
@@ -500,6 +518,8 @@ export function renderCanvas2d(ctx: StudioContext): void {
       ctx2d.strokeStyle = selected ? '#d9822b' : 'rgba(255, 255, 255, 0.25)';
       ctx2d.lineWidth = selected ? 2 : 1;
       ctx2d.strokeRect(x0 + 0.5, y0 + 0.5, cw - 1, ch - 1);
+      // Linked highlight: the face under the pointer in the 3D view, dashed.
+      if (ctx.hover3dTexel?.face === cell.studioFace) drawHoverOutline(ctx2d, x0, y0, cw, ch);
       if (cw >= 32 && ch >= 14 && hoverCell?.studioFace !== cell.studioFace) {
         // Face name, the face's own texture size, and a link mark when other faces paint the same pixels.
         const uv = box?.faces[cell.studioFace].uv;

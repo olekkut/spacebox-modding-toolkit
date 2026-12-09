@@ -143,7 +143,8 @@ export interface StudioContext {
   slotGpu: Map<string, SlotGpuEntry>;
   triFaceNames: string[];
   cursor3dMesh: THREE.LineLoop | null;
-  hover3dTexel: { slotId: string; px: number; py: number; face: string } | null;
+  /** Texel under the pointer on the model, with the part and face it belongs to. */
+  hover3dTexel: { slotId: string; px: number; py: number; face: string; elementId?: string } | null;
   hover2dPx: [number, number] | null;
   paintVisited: Set<number> | null;
   activeCrossSession: { layout: CubeCrossLayout; tex: StudioTexture; base: StudioTexture; clipRect?: UVRectPx } | null;
@@ -164,6 +165,8 @@ export interface StudioContext {
   mainMesh: THREE.Mesh | null;
   modelWire: THREE.LineSegments | null;
   selWire: THREE.LineSegments | null;
+  /** Accent fill on the selected face of the selected part (Edit mode), linked to the texture's face outline. */
+  selFaceMesh: THREE.Mesh | null;
   pivotMarker: THREE.Mesh;
   triElementIds: string[];
   triTextureIds: string[];
@@ -266,7 +269,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
     transformProxy: new THREE.Object3D(),
     boundsGroup: new THREE.Group(),
     meshGroup: new THREE.Group(),
-    mainMesh: null, modelWire: null, selWire: null,
+    mainMesh: null, modelWire: null, selWire: null, selFaceMesh: null,
     pivotMarker: null as unknown as THREE.Mesh,
     triElementIds: [], triTextureIds: [],
     raycaster: new THREE.Raycaster(),

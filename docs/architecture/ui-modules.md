@@ -234,4 +234,14 @@ Build order (each step also delivers part of the balanced layout):
 - [x] 4. Layout presets: classic, balanced, compact (as settings on the existing columns, see 3.4; the layout tree
   comes with step 6). Also fixed the app being at least ~1250 px wide however small the window was.
 - [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
+  - [x] Mode line under the two canvases (`src/ui/studio/panels/mode-line.ts`): mode, tool, part, face, texture and
+    size, texel under the pointer (face and texel in the 6-face cross), grid and snap. It reads the new `selection`
+    slice (part and face, bridged from `store.selectedPartId` and `ctx.selectedFace`) and `hover` slice (bridged
+    from `ctx.hover2dPx` and `ctx.hover3dTexel`).
+  - [ ] One-row texture toolbar per mode from command lists, with a More menu.
+  - [x] Linked highlight, model side: in Edit mode the selected face is filled with the accent colour on the model
+    (`syncSelectedFaceOverlay`, driven by the `selection` slice), matching its outline on the texture. The face under
+    the pointer in 3D gets a dashed outline on the texture; the 3D hover is now tracked for every tool, with the brush
+    outline only for Paint 3D.
+  - [ ] Linked highlight, texture side: hovering a UV rectangle outlines that face on the model.
 - [ ] 6. Remaining panels moved into modules; the big template removed.

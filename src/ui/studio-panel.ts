@@ -2,14 +2,14 @@
 // Barrel & lifecycle coordinator over cohesive modules in src/ui/studio/*.
 
 import * as THREE from 'three';
-import { getElementBounds, type TextureLayer } from '../core/model-studio';
+import { cubeCrossTexelAt, getElementBounds, type TextureLayer } from '../core/model-studio';
 import { isEditableTarget, resolveStudioKeyAction } from '../studio/keymap';
 import { blockThumbCache } from './block-thumb-renderer';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { StudioStore } from './studio-store';
 import { bindBlockExplorerAndIo, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
-  captureCompareSnap, ensureCompareSnap, getCurrentPaletteRgba,
+  captureCompareSnap, ensureCompareSnap, getCanvasTexDims, getCurrentPaletteRgba,
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
@@ -29,13 +29,16 @@ import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointer
 import {
   allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
   rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
-  syncGpuTextures, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
+  syncGpuTextures, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from './studio/viewport-3d';
 import { formatTexelPoint } from './studio/texel-readout';
 import { canvasBackgroundColor } from '../core/preferences';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
+import { mountModeLine } from './studio/panels/mode-line';
+import { gridStepLabel } from '../core/studio/grid-snap';
+import type { PanelInstance } from './workspace/panel';
 import { PRESET_COLORS } from './components/color-picker';
 import type { PanelDef } from './workspace/panel';
 import { createPalettePanel } from './studio/panels/palette-panel';
@@ -91,6 +94,10 @@ export class ModelStudioPanel {
   private unregisterCommands: (() => void) | null = null;
   /** Centre split and folded side columns (studio-layout.ts). */
   private layout: StudioLayoutController | null = null;
+  /** Status line under the two canvases (studio/panels/mode-line.ts). */
+  private modeLine: PanelInstance | null = null;
+  /** Shared-state listeners added on mount; removed on destroy. */
+  private stateOffs: Array<() => void> = [];
   private hoverRafQueued = false;
   private pendingHoverEvent: PointerEvent | null = null;
 
@@ -163,6 +170,46 @@ export class ModelStudioPanel {
           resizeViewport(ctx);
           requestStudioRender(ctx);
           if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
+        });
+        // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
+        this.stateOffs.push(
+          ctx.state.selection.on(() => syncSelectedFaceOverlay(ctx)),
+          ctx.state.tool.on((next, prev) => {
+            if (next.editMode !== prev.editMode) syncSelectedFaceOverlay(ctx);
+          }),
+        );
+        this.modeLine = mountModeLine(main, {
+          state: ctx.state,
+          read: () => {
+            const proj = ctx.store.project;
+            const tex = proj.texture as typeof proj.texture & { name?: string };
+            return {
+              partName: selectedElement(ctx)?.name ?? null,
+              texture: tex ? { name: tex.name || `${proj.meta.texName || proj.meta.blockId}.png`, width: tex.width, height: tex.height } : null,
+              grid: gridStepLabel(ctx.gridSteps),
+              snap: ctx.snapGrid,
+            };
+          },
+          texelAt: (px, py) => {
+            // In the 6-face cross the canvas holds six faces: report the face and its own texel.
+            const cross = getCanvasTexDims(ctx).cross;
+            if (!cross) return { px, py };
+            const hit = cubeCrossTexelAt(ctx.store.project, cross, px, py);
+            return hit ? { px: hit.x, py: hit.y, face: hit.spaceboxFace } : null;
+          },
+          changes: [
+            (fn) => ctx.store.subscribe(fn),
+            (fn) => appCommands.onRun(fn),
+            // Snap and grid controls on the viewport bar are not commands yet.
+            (fn) => {
+              ctx.root.addEventListener('change', fn);
+              ctx.root.addEventListener('click', fn);
+              return () => {
+                ctx.root.removeEventListener('change', fn);
+                ctx.root.removeEventListener('click', fn);
+              };
+            },
+          ],
         });
       }
       attachCollapsibleBoxes(ctx.root);
@@ -313,8 +360,8 @@ export class ModelStudioPanel {
         return;
       }
       const hit = raycastMain(ctx, ev);
-      if (ctx.vpTool === 'paint3d') update3dHoverCursor(ctx, hit);
-      else update3dHoverCursor(ctx, null);
+      // The brush outline only for Paint 3D; the other tools still track the face for the linked highlight.
+      update3dHoverCursor(ctx, hit, ctx.vpTool === 'paint3d');
       const ro = q(ctx, '#st-vp-readout');
       if (!hit || hit.faceIndex == null) {
         // Over empty space: show where the cursor meets the floor grid, in texels.
@@ -548,6 +595,9 @@ export class ModelStudioPanel {
     ctx.disposed = true;
     this.unregisterCommands?.();
     this.unregisterCommands = null;
+    this.modeLine?.dispose();
+    this.modeLine = null;
+    for (const off of this.stateOffs.splice(0)) off();
     this.layout?.dispose();
     this.layout = null;
     ctx.active = false;

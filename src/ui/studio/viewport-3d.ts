@@ -457,6 +457,45 @@ export function rebuildMeshOnly(ctx: StudioContext): void {
     sGeo.dispose();
     ctx.meshGroup.add(ctx.selWire);
   }
+  syncSelectedFaceOverlay(ctx);
+  requestStudioRender(ctx);
+}
+
+/**
+ * Linked highlight: fills the selected face of the selected part with the accent colour in Edit mode, the same face
+ * the texture editor outlines. Cheap (a few triangles), so it is rebuilt whenever the selection or mode changes.
+ */
+export function syncSelectedFaceOverlay(ctx: StudioContext): void {
+  if (ctx.selFaceMesh) {
+    ctx.meshGroup.remove(ctx.selFaceMesh);
+    ctx.selFaceMesh.geometry.dispose();
+    (ctx.selFaceMesh.material as THREE.Material).dispose();
+    ctx.selFaceMesh = null;
+    requestStudioRender(ctx);
+  }
+  const sel = selectedElement(ctx);
+  const geo = ctx.mainMesh?.geometry;
+  if (!sel || sel.visible === false || !ctx.selectedFace || ctx.editMode !== 'edit' || !geo) return;
+  const pos = geo.getAttribute('position');
+  if (!pos) return;
+  const out: number[] = [];
+  const tris = ctx.triElementIds.length;
+  for (let t = 0; t < tris; t++) {
+    if (ctx.triElementIds[t] !== sel.id || ctx.triFaceNames[t] !== ctx.selectedFace) continue;
+    for (let k = 0; k < 3; k++) out.push(pos.getX(t * 3 + k), pos.getY(t * 3 + k), pos.getZ(t * 3 + k));
+  }
+  if (!out.length) return;
+  const fGeo = new THREE.BufferGeometry();
+  fGeo.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  ctx.selFaceMesh = new THREE.Mesh(
+    fGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xd9822b, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }),
+  );
+  ctx.selFaceMesh.renderOrder = 5;
+  ctx.meshGroup.add(ctx.selFaceMesh);
   requestStudioRender(ctx);
 }
 
@@ -516,7 +555,11 @@ export function raycastFloor(ctx: StudioContext, e: PointerEvent): THREE.Vector3
   return ctx.raycaster.ray.intersectPlane(FLOOR_PLANE, SCRATCH_FLOOR);
 }
 
-export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection | null): void {
+/**
+ * Tracks the texel, face and part under the pointer on the model (`ctx.hover3dTexel`). With `showCursor` (the Paint 3D
+ * tool) it also places the brush outline there; otherwise the hover only feeds the mode line and the linked highlight.
+ */
+export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection | null, showCursor = true): void {
   const mesh = ctx.cursor3dMesh;
   if (!mesh || !hit || !hit.uv || hit.faceIndex == null || !ctx.mainMesh) {
     if (mesh && mesh.visible) {
@@ -526,6 +569,7 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
     if (ctx.hover3dTexel) {
       ctx.hover3dTexel = null;
       renderMini3dCanvas(ctx);
+      if (ctx.editMode === 'edit') renderCanvas2d(ctx);
     }
     return;
   }
@@ -537,47 +581,57 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
   const px = Math.min(slot.width - 1, Math.max(0, Math.floor(u * slot.width)));
   const py = Math.min(slot.height - 1, Math.max(0, Math.floor((1 - v) * slot.height)));
 
-  if (hit.face?.normal) SCRATCH_NORMAL.copy(hit.face.normal);
-  else SCRATCH_NORMAL.set(0, 1, 0);
-  SCRATCH_NORMAL.applyMatrix3(SCRATCH_NORMAL_MAT.getNormalMatrix(ctx.mainMesh.matrixWorld)).normalize();
-  if (Math.abs(SCRATCH_NORMAL.y) < 0.9) SCRATCH_UP.set(0, 1, 0);
-  else SCRATCH_UP.set(1, 0, 0);
-  SCRATCH_TANGENT.crossVectors(SCRATCH_UP, SCRATCH_NORMAL).normalize();
-  SCRATCH_BITANGENT.crossVectors(SCRATCH_NORMAL, SCRATCH_TANGENT).normalize();
-  SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, SCRATCH_NORMAL);
-  mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
-  mesh.position.copy(hit.point).addScaledVector(SCRATCH_NORMAL, 0.0025);
+  if (!showCursor) {
+    if (mesh.visible) {
+      mesh.visible = false;
+      requestStudioRender(ctx);
+    }
+  } else {
+    if (hit.face?.normal) SCRATCH_NORMAL.copy(hit.face.normal);
+    else SCRATCH_NORMAL.set(0, 1, 0);
+    SCRATCH_NORMAL.applyMatrix3(SCRATCH_NORMAL_MAT.getNormalMatrix(ctx.mainMesh.matrixWorld)).normalize();
+    if (Math.abs(SCRATCH_NORMAL.y) < 0.9) SCRATCH_UP.set(0, 1, 0);
+    else SCRATCH_UP.set(1, 0, 0);
+    SCRATCH_TANGENT.crossVectors(SCRATCH_UP, SCRATCH_NORMAL).normalize();
+    SCRATCH_BITANGENT.crossVectors(SCRATCH_NORMAL, SCRATCH_TANGENT).normalize();
+    SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, SCRATCH_NORMAL);
+    mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
+    mesh.position.copy(hit.point).addScaledVector(SCRATCH_NORMAL, 0.0025);
 
-  let worldPerPx = 1 / Math.max(16, slot.width);
-  const geo = ctx.mainMesh.geometry;
-  const posAttr = geo.getAttribute('position');
-  const uvAttr = geo.getAttribute('uv');
-  const i0 = hit.faceIndex * 3;
-  if (posAttr && uvAttr && i0 + 2 < posAttr.count) {
-    SCRATCH_P0.fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
-    SCRATCH_P1.fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
-    SCRATCH_P2.fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
-    const du0 = (uvAttr.getX(i0 + 1) - uvAttr.getX(i0)) * slot.width;
-    const dv0 = (uvAttr.getY(i0 + 1) - uvAttr.getY(i0)) * slot.height;
-    const du1 = (uvAttr.getX(i0 + 2) - uvAttr.getX(i0)) * slot.width;
-    const dv1 = (uvAttr.getY(i0 + 2) - uvAttr.getY(i0)) * slot.height;
-    const e0 = SCRATCH_P1.distanceTo(SCRATCH_P0);
-    const e1 = SCRATCH_P2.distanceTo(SCRATCH_P0);
-    const pe0 = Math.hypot(du0, dv0);
-    const pe1 = Math.hypot(du1, dv1);
-    const ratio = pe0 >= pe1 && pe0 > 0.2 ? e0 / pe0 : pe1 > 0.2 ? e1 / pe1 : worldPerPx;
-    worldPerPx = Math.max(1 / 1024, Math.min(0.25, ratio));
+    let worldPerPx = 1 / Math.max(16, slot.width);
+    const geo = ctx.mainMesh.geometry;
+    const posAttr = geo.getAttribute('position');
+    const uvAttr = geo.getAttribute('uv');
+    const i0 = hit.faceIndex * 3;
+    if (posAttr && uvAttr && i0 + 2 < posAttr.count) {
+      SCRATCH_P0.fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
+      SCRATCH_P1.fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
+      SCRATCH_P2.fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
+      const du0 = (uvAttr.getX(i0 + 1) - uvAttr.getX(i0)) * slot.width;
+      const dv0 = (uvAttr.getY(i0 + 1) - uvAttr.getY(i0)) * slot.height;
+      const du1 = (uvAttr.getX(i0 + 2) - uvAttr.getX(i0)) * slot.width;
+      const dv1 = (uvAttr.getY(i0 + 2) - uvAttr.getY(i0)) * slot.height;
+      const e0 = SCRATCH_P1.distanceTo(SCRATCH_P0);
+      const e1 = SCRATCH_P2.distanceTo(SCRATCH_P0);
+      const pe0 = Math.hypot(du0, dv0);
+      const pe1 = Math.hypot(du1, dv1);
+      const ratio = pe0 >= pe1 && pe0 > 0.2 ? e0 / pe0 : pe1 > 0.2 ? e1 / pe1 : worldPerPx;
+      worldPerPx = Math.max(1 / 1024, Math.min(0.25, ratio));
+    }
+    const sz = Math.max(0.004, ctx.brushSize * worldPerPx);
+    mesh.scale.set(sz, sz, 1);
+    mesh.visible = true;
+    requestStudioRender(ctx);
   }
-  const sz = Math.max(0.004, ctx.brushSize * worldPerPx);
-  mesh.scale.set(sz, sz, 1);
-  mesh.visible = true;
-  requestStudioRender(ctx);
 
   const face = ctx.triFaceNames[hit.faceIndex] ?? '';
+  const elementId = ctx.triElementIds[hit.faceIndex] ?? '';
   const prev = ctx.hover3dTexel;
-  if (!prev || prev.slotId !== slotId || prev.px !== px || prev.py !== py || prev.face !== face) {
-    ctx.hover3dTexel = { slotId, px, py, face };
+  if (!prev || prev.slotId !== slotId || prev.px !== px || prev.py !== py || prev.face !== face || prev.elementId !== elementId) {
+    ctx.hover3dTexel = { slotId, px, py, face, elementId };
     renderMini3dCanvas(ctx);
+    // Linked highlight: the texture editor outlines the face under the pointer; redraw it only when that face changes.
+    if (ctx.editMode === 'edit' && (prev?.face !== face || prev?.elementId !== elementId)) renderCanvas2d(ctx);
   }
 }
 

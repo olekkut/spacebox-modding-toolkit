@@ -3,7 +3,7 @@
 // Migration: the matching `StudioContext` fields are bridged to these slices, so the existing modules still read and
 // write `ctx.colorHex` etc. while every change now reaches the slice's listeners.
 
-import type { TextureLayer } from '../../core/model-studio';
+import type { StudioFaceName, TextureLayer } from '../../core/model-studio';
 import { bridgeField, createSlice, type Slice } from '../state/slice';
 import type { DrawTool, ViewportTool } from './studio-state-and-shell';
 
@@ -17,8 +17,25 @@ export interface StudioToolState {
   layer: TextureLayer;
 }
 
+export interface StudioSelectionState {
+  /** Selected part (mirrors `store.selectedPartId`). */
+  partId: string | null;
+  /** Face picked in the texture editor (mirrors `ctx.selectedFace`). */
+  face: StudioFaceName | null;
+}
+
+/** What the pointer is over. Changes on every pointer move: listeners coalesce their redraws. */
+export interface StudioHoverState {
+  /** Texel under the pointer on the texture canvas (mirrors `ctx.hover2dPx`). */
+  texel2d: readonly [number, number] | null;
+  /** Texel under the pointer on the model (mirrors `ctx.hover3dTexel`). */
+  texel3d: { readonly slotId: string; readonly px: number; readonly py: number; readonly face: string; readonly elementId?: string } | null;
+}
+
 export interface StudioState {
   tool: Slice<StudioToolState>;
+  selection: Slice<StudioSelectionState>;
+  hover: Slice<StudioHoverState>;
 }
 
 export function createStudioState(layer: TextureLayer = 'on'): StudioState {
@@ -31,12 +48,19 @@ export function createStudioState(layer: TextureLayer = 'on'): StudioState {
       colorHex: '#e8a321',
       layer,
     }),
+    selection: createSlice<StudioSelectionState>({ partId: null, face: null }),
+    hover: createSlice<StudioHoverState>({ texel2d: null, texel3d: null }),
   };
 }
 
 /** Context fields that now live in `state.tool`. */
 const BRIDGED: ReadonlyArray<keyof StudioToolState> = ['editMode', 'vpTool', 'drawTool', 'brushSize', 'colorHex'];
 
-export function bridgeStudioState(ctx: object, state: StudioState): void {
+export function bridgeStudioState(ctx: { store?: object }, state: StudioState): void {
   for (const f of BRIDGED) bridgeField(ctx, f, state.tool, f);
+  bridgeField(ctx, 'selectedFace', state.selection, 'face');
+  bridgeField(ctx, 'hover2dPx', state.hover, 'texel2d');
+  bridgeField(ctx, 'hover3dTexel', state.hover, 'texel3d');
+  // The store outlives the 3D Design window; a later window simply takes the bridge over.
+  if (ctx.store) bridgeField(ctx.store, 'selectedPartId', state.selection, 'partId');
 }
