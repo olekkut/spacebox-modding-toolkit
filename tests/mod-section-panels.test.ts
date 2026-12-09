@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
-import { sectionPanel, type SectionObject } from '../src/ui/mod/section-panels';
+import { modSectionPanels, sectionPanel, type SectionObject } from '../src/ui/mod/section-panels';
+import { createModState } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -52,5 +53,17 @@ describe('Mod IDE sections as module panels', () => {
     hub.destroy();
     expect(disposed).toBe(1);
     expect(hub.sectionPanel('loot')).toBeNull();
+  });
+
+  it('every section in the nav is a module panel', () => {
+    const root = (globalThis as any).document.createElement('div') as MockElement;
+    const store = new StudioStore();
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('overview');
+    const navSections = root.querySelectorAll<MockElement>('#mh-nav [data-sec]').map((b) => b.dataset.sec!);
+    const defs = modSectionPanels(store, cb, createModState()).map((d) => d.section);
+    expect(navSections.length).toBeGreaterThan(10);
+    expect([...defs].sort()).toEqual([...navSections].sort());
+    hub.destroy();
   });
 });

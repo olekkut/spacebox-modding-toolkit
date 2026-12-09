@@ -24,18 +24,12 @@ import { escapeHtml } from '../core/syntax-highlight';
 import { resolveMobAsset } from '../core/mobs';
 import { StudioStore } from './studio-store';
 import { iconSvg, ribbonIconSvg } from './components/icons';
-import { preserveRender } from './components/render-preserve';
 import { MobPreview } from './preview/mob-preview';
 import { releaseHiddenPreviews } from './preview/preview-utils';
 import { installRefDecorations } from './components/autocomplete';
 import { installFieldMenus } from './components/field-menu';
 import { installFieldTooltips } from './components/field-help-tooltip';
 import type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
-import { ItemsPanel } from './panels/items-panel';
-import { MobsPanel } from './panels/mobs-panel';
-import { OverviewPanel } from './panels/overview-panel';
-import { BlocksPanel } from './panels/blocks-panel';
-import { AllFilesPanel } from './panels/all-files-panel';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 
 export type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
@@ -58,15 +52,10 @@ export class ModPackHubPanel {
   private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
 
   // Milestone 2 panels
-  private itemsPanel: ItemsPanel | null = null;
-  private mobsPanel: MobsPanel | null = null;
 
   // Milestone 3 panels
 
   // Milestone 4 panels
-  private overviewPanel: OverviewPanel | null = null;
-  private blocksPanel: BlocksPanel | null = null;
-  private allFilesPanel: AllFilesPanel | null = null;
 
   private cachedEntries: WorkspaceFileEntry[] | null = null;
   private workspaceRev = 0;
@@ -169,12 +158,7 @@ export class ModPackHubPanel {
   /** The open section's list actions, for the Mod IDE commands; null when the section has none (yet). */
   entryActions(): EntryActions | null {
     if (!this.active || !this.mounted) return null;
-    const panel = this.sectionPanels.get(this.section);
-    if (panel) return panel.entryActions();
-    if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
-    if (this.section === 'items') return this.itemsPanel?.entryActions() ?? null;
-    if (this.section === 'mobs') return this.mobsPanel?.entryActions() ?? null;
-    return null;
+    return this.sectionPanels.get(this.section)?.entryActions() ?? null;
   }
 
   private q<T extends HTMLElement>(sel: string): T {
@@ -453,9 +437,8 @@ export class ModPackHubPanel {
   }
 
   private getFastFileCount(): number {
-    if (this.allFilesPanel) {
-      return this.allFilesPanel.getFileCount();
-    }
+    const files = this.sectionPanels.get('files')?.count?.();
+    if (files !== undefined) return files;
     if (this.cachedEntries) {
       return this.cachedEntries.length;
     }
@@ -581,62 +564,10 @@ export class ModPackHubPanel {
         const inst = host ? mountPanel(def, host, this.cb.onError) : null;
         if (inst) this.sectionPanels.set(this.section, inst as SectionPanelInstance);
       }
-    } else if (this.section === 'overview') {
-      if (!this.overviewPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-overview');
-        this.overviewPanel = new OverviewPanel(wrap, this.store, this.cb);
-        preserveRender(this.overviewPanel as never, wrap);
-      }
-      this.overviewPanel.render();
-    } else if (this.section === 'blocks') {
-      if (!this.blocksPanel) {
-        const wrap = this.sectionEls.get('blocks') ?? this.q<HTMLElement>('#mh-sec-blocks');
-        this.blocksPanel = new BlocksPanel(wrap, this.store, this.cb);
-        bridgeField(this.blocksPanel, 'selectedIndex', this.state.selection, 'blockIndex');
-        preserveRender(this.blocksPanel as never, wrap);
-        this.blocksPanel.mount();
-      } else if (fromTabSwitch && this.blocksPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.blocksPanel.render();
-      }
-    } else if (this.section === 'items') {
-      if (!this.itemsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-items');
-        this.itemsPanel = new ItemsPanel(wrap, this.store, this.cb);
-        bridgeField(this.itemsPanel, 'selectedId', this.state.selection, 'itemId');
-        preserveRender(this.itemsPanel as never, wrap);
-        this.itemsPanel.mount();
-      } else if (fromTabSwitch && this.itemsPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.itemsPanel.render();
-      }
-    } else if (this.section === 'mobs') {
-      if (!this.mobsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-mobs');
-        this.mobsPanel = new MobsPanel(wrap, this.store, this.cb);
-        bridgeField(this.mobsPanel, 'selectedId', this.state.selection, 'mobId');
-        preserveRender(this.mobsPanel as never, wrap);
-        this.mobsPanel.mount();
-      } else {
-        this.mobsPanel.render();
-      }
-    } else if (this.section === 'files') {
-      const filesBadge = this.navBadges.get('mh-nav-files');
-      if (!this.allFilesPanel) {
-        const wrap = this.sectionEls.get('files') ?? this.q<HTMLElement>('#mh-sec-files');
-        this.allFilesPanel = new AllFilesPanel(wrap, this.store, this.cb);
-        preserveRender(this.allFilesPanel as never, wrap);
-        this.allFilesPanel.render();
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-      } else if (fromTabSwitch && this.allFilesPanel.activateCached()) {
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-        reusedCachedDom = true;
-      } else {
-        this.allFilesPanel.render();
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-      }
+      // Sections that count something (All Files) keep their nav badge current.
+      const count = this.sectionPanels.get(this.section)?.count?.();
+      const badge = this.navBadges.get(`mh-nav-${this.section}`);
+      if (count !== undefined && badge) badge.textContent = String(count);
     }
 
     if (reusedCachedDom) {
@@ -769,11 +700,6 @@ export class ModPackHubPanel {
     this.lastIconBytes = null;
     this.lastIconSig = 0;
     MobPreview.setDefaultAssetResolver(null);
-    this.itemsPanel?.destroy();
-    this.mobsPanel?.destroy();
-    this.overviewPanel?.destroy();
-    this.blocksPanel?.destroy();
-    this.allFilesPanel?.destroy();
     for (const p of this.sectionPanels.values()) p.dispose();
     this.sectionPanels.clear();
   }

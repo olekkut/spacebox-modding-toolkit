@@ -3,7 +3,12 @@
 // disposes it with the workspace. Sections still built as one class (src/ui/panels/*) are wrapped by `sectionPanel`;
 // as a section is split up, its definition is what changes, not the hub.
 
+import { AllFilesPanel } from '../panels/all-files-panel';
 import { AtlasesPanel } from '../panels/atlases-panel';
+import { BlocksPanel } from '../panels/blocks-panel';
+import { ItemsPanel } from '../panels/items-panel';
+import { MobsPanel } from '../panels/mobs-panel';
+import { OverviewPanel } from '../panels/overview-panel';
 import { DisassemblyPanel } from '../panels/disassembly-panel';
 import { GenerationPanel } from '../panels/generation-panel';
 import { LootPanel } from '../panels/loot-panel';
@@ -37,6 +42,8 @@ export interface SectionPanelInstance extends PanelInstance {
   refresh(fromTabSwitch: boolean): boolean;
   /** The section's list actions (New, Duplicate, ...), when it offers them. */
   entryActions(): EntryActions | null;
+  /** A number for the section's nav badge (All Files: the file count), when it shows one. */
+  count?(): number;
 }
 
 export interface SectionPanelDef extends PanelDef {
@@ -45,10 +52,11 @@ export interface SectionPanelDef extends PanelDef {
 }
 
 /** Wraps a section class as a panel. `firstDraw`: `mount` for sections that wire themselves there, else `render`. */
-export function sectionPanel(
+export function sectionPanel<T extends SectionObject>(
   meta: { section: ModHubSection; title: string },
-  create: (host: HTMLElement) => SectionObject,
+  create: (host: HTMLElement) => T,
   firstDraw: 'mount' | 'render',
+  opts: { count?: (obj: T) => number } = {},
 ): SectionPanelDef {
   return {
     id: `mod.${meta.section}`,
@@ -67,15 +75,32 @@ export function sectionPanel(
           return false;
         },
         entryActions: () => obj.entryActions?.() ?? null,
+        ...(opts.count ? { count: () => opts.count!(obj) } : {}),
         dispose: () => obj.destroy(),
       };
     },
   };
 }
 
-/** Sections mounted as panels. The others (Overview, Blocks, Items, Mobs, All Files) are still created by the hub. */
+/** Every Mod IDE section, as a panel. Blocks, Items, Mobs and Projectiles share their selection (`state.selection`). */
 export function modSectionPanels(store: StudioStore, cb: ModHubCallbacks, state: ModState): SectionPanelDef[] {
   return [
+    sectionPanel({ section: 'overview', title: 'Overview' }, (host) => new OverviewPanel(host, store, cb), 'render'),
+    sectionPanel({ section: 'blocks', title: 'Blocks' }, (host) => {
+      const panel = new BlocksPanel(host, store, cb);
+      bridgeField(panel, 'selectedIndex', state.selection, 'blockIndex');
+      return panel;
+    }, 'mount'),
+    sectionPanel({ section: 'items', title: 'Items' }, (host) => {
+      const panel = new ItemsPanel(host, store, cb);
+      bridgeField(panel, 'selectedId', state.selection, 'itemId');
+      return panel;
+    }, 'mount'),
+    sectionPanel({ section: 'mobs', title: 'Mobs' }, (host) => {
+      const panel = new MobsPanel(host, store, cb);
+      bridgeField(panel, 'selectedId', state.selection, 'mobId');
+      return panel;
+    }, 'mount'),
     sectionPanel({ section: 'player', title: 'Player' }, (host) => new PlayerPanel(host, store, cb), 'mount'),
     sectionPanel({ section: 'projectiles', title: 'Projectiles' }, (host) => {
       const panel = new ProjectilesPanel(host, store, cb);
@@ -92,5 +117,8 @@ export function modSectionPanels(store: StudioStore, cb: ModHubCallbacks, state:
     sectionPanel({ section: 'sounds', title: 'Sounds' }, (host) => new SoundsPanel(host, store, cb), 'render'),
     sectionPanel({ section: 'atlases', title: 'Atlases' }, (host) => new AtlasesPanel(host, store, cb), 'render'),
     sectionPanel({ section: 'pack', title: 'Texture Pack' }, (host) => new TexturePackPanel(host, store, cb), 'render'),
+    sectionPanel({ section: 'files', title: 'All Files' }, (host) => new AllFilesPanel(host, store, cb), 'render', {
+      count: (panel) => panel.getFileCount(),
+    }),
   ];
 }
