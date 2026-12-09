@@ -20,7 +20,7 @@ import {
   texSizeReference,
 } from './canvas-2d-renderer';
 import {
-  ZOOM_STEPS, emitStoreChange, hexToRgba, isCrossMode, pushStudioUndo, q,
+  ZOOM_STEPS, emitStoreChange, hexToRgba, isCrossMode, pushStudioUndo, q, qIn,
   refreshActiveBlockThumb, rgbaToHex, selectedElement, syncLayerButtons,
   type DrawTool, type StudioContext, type ViewLayoutMode,
 } from './studio-state-and-shell';
@@ -219,12 +219,12 @@ export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THR
  * The 3D view's paint controls: the Paint 3D quick bar (size, opacity, swatches) and the mini texture view's way back
  * to the split layout. Part of the viewport, not the texture editor.
  */
-export function bindViewportPaintBar(ctx: StudioContext): void {
-  q(ctx, '#st-3d-back-split').addEventListener('click', () => setViewLayout(ctx, 'split'));
-  ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar .st-swatch').forEach((b) => {
+export function bindViewportPaintBar(ctx: StudioContext, host: ParentNode): void {
+  qIn(host, '#st-3d-back-split').addEventListener('click', () => setViewLayout(ctx, 'split'));
+  host.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar .st-swatch').forEach((b) => {
     b.addEventListener('click', () => setActiveColor(ctx, b.dataset.col!));
   });
-  q(ctx, '#st-3d-quickbar').addEventListener('click', (e) => {
+  qIn(host, '#st-3d-quickbar').addEventListener('click', (e) => {
     const sb = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qsize]');
     if (sb) { setBrushSize(ctx, Number(sb.dataset.qsize) || 1); return; }
     const ob = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qop]');
@@ -233,21 +233,21 @@ export function bindViewportPaintBar(ctx: StudioContext): void {
 }
 
 /** The texture editor's controls and canvas input. Every element it binds lives inside the texture editor. */
-export function bindTextureEditorEvents(ctx: StudioContext): void {
-  q(ctx, '#st-view-layout').addEventListener('click', (e) => {
+export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): void {
+  qIn(host, '#st-view-layout').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-view]');
     if (btn) setViewLayout(ctx, btn.dataset.view as ViewLayoutMode);
   });
 
   ctx.colorPicker = new CompactColorPicker({
-    host: q(ctx, '#st-color-picker-host'),
+    host: qIn(host, '#st-color-picker-host'),
     initialColor: ctx.colorHex,
     initialOpacity: ctx.brushOpacity,
     onChange: (hex, op) => setActiveColor(ctx, hex, op),
     onPickTool: () => setDrawTool(ctx, 'eyedropper'),
   });
 
-  q(ctx, '#st-cubemap-seg').addEventListener('click', (e) => {
+  qIn(host, '#st-cubemap-seg').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cubemap]');
     if (!btn) return;
     const mode = btn.dataset.cubemap as CubeMappingMode;
@@ -286,7 +286,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
     );
   });
 
-  q(ctx, '#st-tex-size').addEventListener('change', (e) => {
+  qIn(host, '#st-tex-size').addEventListener('change', (e) => {
     const sel = e.target as HTMLSelectElement;
     const nextW = Number(sel.value);
     const proj = ctx.store.project;
@@ -318,43 +318,45 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
   });
 
   for (const sel of ['#st-layers', '#st-uv-layer-pills']) {
-    q(ctx, sel).addEventListener('click', (e) => {
+    qIn(host, sel).addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-layer]');
       if (btn) setActiveLayer(ctx, btn.dataset.layer as TextureLayer);
     });
   }
-  q(ctx, '#st-draw-tools').addEventListener('click', (e) => {
+  qIn(host, '#st-draw-tools').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-dtool]');
     if (btn) setDrawTool(ctx, btn.dataset.dtool as DrawTool);
   });
-  q(ctx, '#st-color').addEventListener('input', (e) => setActiveColor(ctx, (e.target as HTMLInputElement).value));
-  q(ctx, '#st-brush').addEventListener('change', (e) => setBrushSize(ctx, Number((e.target as HTMLSelectElement).value) || 1));
-  q(ctx, '#st-brush-px').addEventListener('input', (e) => setBrushSize(ctx, Number((e.target as HTMLInputElement).value) || 1));
-  q(ctx, '#st-opacity').addEventListener('input', (e) => {
+  qIn(host, '#st-color').addEventListener('input', (e) => setActiveColor(ctx, (e.target as HTMLInputElement).value));
+  qIn(host, '#st-brush').addEventListener('change', (e) => setBrushSize(ctx, Number((e.target as HTMLSelectElement).value) || 1));
+  qIn(host, '#st-brush-px').addEventListener('input', (e) => setBrushSize(ctx, Number((e.target as HTMLInputElement).value) || 1));
+  qIn(host, '#st-opacity').addEventListener('input', (e) => {
     const pct = Math.max(5, Math.min(100, Number((e.target as HTMLInputElement).value) || 100));
     ctx.brushOpacity = pct / 100;
-    q(ctx, '#st-opacity-val').textContent = `${pct}%`;
+    qIn(host, '#st-opacity-val').textContent = `${pct}%`;
     ctx.colorPicker?.setOpacity(ctx.brushOpacity, true);
+    // The one lookup outside the texture editor: the viewport's Paint 3D bar shows the same opacity. It goes away
+    // once opacity is part of the shared tool state and the bar listens to it.
     ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
       setPressed(b, Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
     );
   });
-  q(ctx, '#st-strength').addEventListener('input', (e) => {
+  qIn(host, '#st-strength').addEventListener('input', (e) => {
     ctx.toolStrength = Math.max(0.05, Math.min(1, (Number((e.target as HTMLInputElement).value) || 25) / 100));
   });
-  q(ctx, '#st-shade-dir').addEventListener('click', (e) => {
+  qIn(host, '#st-shade-dir').addEventListener('click', (e) => {
     ctx.shadeDir = ctx.shadeDir === 'lighten' ? 'darken' : 'lighten';
     (e.target as HTMLButtonElement).textContent = ctx.shadeDir === 'lighten' ? 'Lighten' : 'Darken';
   });
-  q(ctx, '#st-shape-fill').addEventListener('change', (e) => { ctx.fillShapes = (e.target as HTMLInputElement).checked; });
-  q(ctx, '#st-sym-mode').addEventListener('change', (e) => { ctx.symmetryMode = (e.target as HTMLSelectElement).value as SymmetryMode; renderCanvas2d(ctx); });
-  q(ctx, '#st-lock-alpha').addEventListener('change', (e) => { ctx.lockAlpha = (e.target as HTMLInputElement).checked; });
-  q(ctx, '#st-clip-face').addEventListener('change', (e) => { ctx.clipToFace = (e.target as HTMLInputElement).checked; });
-  q(ctx, '#st-uv-vis').addEventListener('change', (e) => { ctx.showUvOverlay = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
-  q(ctx, '#st-tiles-vis').addEventListener('change', (e) => { ctx.showTileGuides = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
-  q(ctx, '#st-grid2d-toggle').addEventListener('change', (e) => { ctx.showPixelGrid = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+  qIn(host, '#st-shape-fill').addEventListener('change', (e) => { ctx.fillShapes = (e.target as HTMLInputElement).checked; });
+  qIn(host, '#st-sym-mode').addEventListener('change', (e) => { ctx.symmetryMode = (e.target as HTMLSelectElement).value as SymmetryMode; renderCanvas2d(ctx); });
+  qIn(host, '#st-lock-alpha').addEventListener('change', (e) => { ctx.lockAlpha = (e.target as HTMLInputElement).checked; });
+  qIn(host, '#st-clip-face').addEventListener('change', (e) => { ctx.clipToFace = (e.target as HTMLInputElement).checked; });
+  qIn(host, '#st-uv-vis').addEventListener('change', (e) => { ctx.showUvOverlay = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+  qIn(host, '#st-tiles-vis').addEventListener('change', (e) => { ctx.showTileGuides = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
+  qIn(host, '#st-grid2d-toggle').addEventListener('change', (e) => { ctx.showPixelGrid = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
 
-  const compareBtn = q(ctx, '#st-compare-btn');
+  const compareBtn = qIn(host, '#st-compare-btn');
   const endCompare = () => {
     if (!ctx.compareHeld) return;
     ctx.compareHeld = false;
@@ -371,13 +373,13 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
   compareBtn.addEventListener('pointerleave', endCompare);
   compareBtn.addEventListener('pointercancel', endCompare);
 
-  q(ctx, '#st-zoom').addEventListener('change', (e) => {
+  qIn(host, '#st-zoom').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
     ctx.canvasZoom = v === 'fit' ? 'fit' : Number(v) || 3;
     renderCanvas2d(ctx);
   });
 
-  q(ctx, '#st-auto-off').addEventListener('click', () => {
+  qIn(host, '#st-auto-off').addEventListener('click', () => {
     const proj = ctx.store.project;
     ensureCompareSnap(ctx);
     pushStudioUndo(ctx);
@@ -402,7 +404,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
     ctx.cb.onStatus('Generated dimmed Inactive texture from Active layer');
   });
 
-  const c2dWrap = q<HTMLElement>(ctx, '#st-canvas-wrap');
+  const c2dWrap = qIn<HTMLElement>(host, '#st-canvas-wrap');
   c2dWrap.addEventListener('pointerdown', (e) => {
     if (e.button === 1 || (e.button === 0 && ctx.spaceHeld)) {
       e.preventDefault();
@@ -411,14 +413,14 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
     }
   });
 
-  const c2d = q<HTMLCanvasElement>(ctx, '#st-canvas');
+  const c2d = qIn<HTMLCanvasElement>(host, '#st-canvas');
   c2d.addEventListener('wheel', (e) => {
     e.preventDefault();
     const cur = effectiveZoom(ctx);
     const idx = ZOOM_STEPS.findIndex((z) => z >= cur);
     const nextIdx = Math.max(0, Math.min(ZOOM_STEPS.length - 1, (idx < 0 ? 1 : idx) + (e.deltaY < 0 ? 1 : -1)));
     ctx.canvasZoom = ZOOM_STEPS[nextIdx]!;
-    q<HTMLSelectElement>(ctx, '#st-zoom').value = String(ctx.canvasZoom);
+    qIn<HTMLSelectElement>(host, '#st-zoom').value = String(ctx.canvasZoom);
     renderCanvas2d(ctx);
   }, { passive: false });
 
@@ -503,7 +505,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
       const dims = getCanvasTexDims(ctx);
       if (dims.cross) {
         const hit = cubeCrossTexelAt(proj, dims.cross, px, py);
-        q(ctx, '#st-px-readout').textContent = hit
+        qIn(host, '#st-px-readout').textContent = hit
           ? `${hit.spaceboxFace}: px ${hit.x}, ${hit.y} (${layer})${hit.texture ? ` in ${hit.texture}` : ''}`
           : 'Outside the six faces';
       } else {
@@ -519,7 +521,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
             py >= Math.min(r.uv[1], r.uv[3]) && py < Math.max(r.uv[1], r.uv[3]),
         );
         const tag = [tileHit?.label, elHit?.label].filter(Boolean).join(', ');
-        q(ctx, '#st-px-readout').textContent = `Px ${px}, ${py} (${layer})${tag ? `, ${tag}` : ''}`;
+        qIn(host, '#st-px-readout').textContent = `Px ${px}, ${py} (${layer})${tag ? `, ${tag}` : ''}`;
       }
     }
 
@@ -576,7 +578,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
   });
   c2d.addEventListener('pointerleave', () => {
     ctx.hover2dPx = null;
-    q(ctx, '#st-px-readout').textContent = '';
+    qIn(host, '#st-px-readout').textContent = '';
     if (!ctx.painting2d && ctx.editMode === 'paint') renderCanvas2d(ctx);
   });
   c2d.addEventListener('pointerup', (e) => {
@@ -642,7 +644,7 @@ export function bindTextureEditorEvents(ctx: StudioContext): void {
     emitStoreChange(ctx, 'paint');
     ctx.cb.onStatus(`Stamped ${label} (${targets.length} UV region${targets.length === 1 ? '' : 's'})`);
   };
-  q(ctx, '#st-stamp-bevel').addEventListener('click', () => applyStamp((t, r) => stampBevel(t, r, ctx.store.activeLayer), 'Bevel'));
-  q(ctx, '#st-stamp-rivets').addEventListener('click', () => applyStamp((t, r) => stampRivets(t, r, hexToRgba(ctx.colorHex), ctx.store.activeLayer), 'Rivets'));
-  q(ctx, '#st-stamp-hazard').addEventListener('click', () => applyStamp((t, r) => stampHazardStripes(t, r, [242, 186, 28, 255], [32, 34, 40, 255], ctx.store.activeLayer), 'Hazard Stripes'));
+  qIn(host, '#st-stamp-bevel').addEventListener('click', () => applyStamp((t, r) => stampBevel(t, r, ctx.store.activeLayer), 'Bevel'));
+  qIn(host, '#st-stamp-rivets').addEventListener('click', () => applyStamp((t, r) => stampRivets(t, r, hexToRgba(ctx.colorHex), ctx.store.activeLayer), 'Rivets'));
+  qIn(host, '#st-stamp-hazard').addEventListener('click', () => applyStamp((t, r) => stampHazardStripes(t, r, [242, 186, 28, 255], [32, 34, 40, 255], ctx.store.activeLayer), 'Hazard Stripes'));
 }

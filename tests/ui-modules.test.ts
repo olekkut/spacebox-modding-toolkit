@@ -13,8 +13,15 @@ import { CommandRegistry } from '../src/ui/commands/registry';
 import { textureToolbarFor } from '../src/ui/studio/studio-toolbars';
 import { createTextureEditorPanel } from '../src/ui/studio/panels/texture-editor-panel';
 import { createViewportPanel } from '../src/ui/studio/panels/viewport-panel';
+import { StudioStore } from '../src/ui/studio-store';
+import { createStudioContext } from '../src/ui/studio/studio-state-and-shell';
+import { bindTextureEditorEvents, bindViewportPaintBar } from '../src/ui/studio/pixel-painter';
+import { bindUvAndTextureSlotEvents } from '../src/ui/studio/uv-editor-2d';
+import { bindViewportToolbarAndGizmos } from '../src/ui/studio/viewport-gizmos';
+import { textureEditorHtml } from '../src/ui/studio/views/texture-editor-view';
+import { viewportHtml } from '../src/ui/studio/views/viewport-view';
 import { applyPartAction } from '../src/ui/studio/part-actions';
-import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
+import { createBoxElement, createPresetProject, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -541,5 +548,37 @@ describe('texture editor panel', () => {
     inst.dispose();
     expect(wired).toBe(0);
     expect(host.querySelector('#st-vp-bar')).toBeNull();
+  });
+});
+
+describe('editor bindings stay inside their panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('bind the texture editor and the 3D view from their own host, with nothing in the workspace root', () => {
+    const doc = (globalThis as any).document;
+    const root = doc.createElement('div');
+    const store = new StudioStore();
+    store.workspace.projects = [createPresetProject()];
+    const ctx = createStudioContext(root, store, {
+      onOpenModPack: () => {}, onAddToPalette: () => {}, onStatus: () => {}, onError: () => {}, onClose: () => {},
+    });
+    // The gizmo binding also listens to the 3D renderer's controls; stand-ins are enough here.
+    const listenable = () => ({ addEventListener: () => {}, removeEventListener: () => {} });
+    Object.assign(ctx, { transform: listenable(), orbit: listenable() });
+    const texHost = doc.createElement('aside') as MockElement;
+    texHost.innerHTML = textureEditorHtml({ sizeOptionsHtml: '<option value="32">32x32</option>', colorHex: '#e8a321' });
+    const vpHost = doc.createElement('div') as MockElement;
+    vpHost.innerHTML = viewportHtml({ snapOn: true, snapTitle: 'Snap', gridStepOptionsHtml: '', stickOn: false, swatchesHtml: '' });
+    // Every lookup goes to the host: with an empty root a stray workspace-wide lookup would throw on null.
+    expect(() => {
+      bindUvAndTextureSlotEvents(ctx, texHost as unknown as ParentNode);
+      bindTextureEditorEvents(ctx, texHost as unknown as ParentNode);
+      bindViewportToolbarAndGizmos(ctx, vpHost as unknown as ParentNode);
+      bindViewportPaintBar(ctx, vpHost as unknown as ParentNode);
+    }).not.toThrow();
+    expect(root.querySelector('#st-canvas')).toBeNull();
+    ctx.colorPicker?.destroy();
   });
 });

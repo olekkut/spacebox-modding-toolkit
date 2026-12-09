@@ -60,7 +60,7 @@ import {
   cloneElement,
   emitStoreChange,
   pushStudioUndo,
-  q,
+  q, qIn,
   selectedBox,
   selectedElement,
   type StudioContext,
@@ -419,8 +419,8 @@ export function redetectCubeMapping(ctx: StudioContext): void {
   syncCubeMapBar(ctx);
 }
 
-export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
-  q(ctx, '#st-uv-edit-bar').addEventListener('click', (e) => {
+export function bindUvAndTextureSlotEvents(ctx: StudioContext, host: ParentNode): void {
+  qIn(host, '#st-uv-edit-bar').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!b || b.disabled) return;
     if (b.dataset.uvface) {
@@ -462,13 +462,13 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
   });
 
   for (const id of ['#st-uv-x', '#st-uv-y', '#st-uv-w', '#st-uv-h']) {
-    q<HTMLInputElement>(ctx, id).addEventListener('change', () => {
+    qIn<HTMLInputElement>(host, id).addEventListener('change', () => {
       const el = selectedElement(ctx);
       if (!el) return;
-      const x = Number(q<HTMLInputElement>(ctx, '#st-uv-x').value) || 0;
-      const y = Number(q<HTMLInputElement>(ctx, '#st-uv-y').value) || 0;
-      const w = Math.max(1, Number(q<HTMLInputElement>(ctx, '#st-uv-w').value) || 1);
-      const h = Math.max(1, Number(q<HTMLInputElement>(ctx, '#st-uv-h').value) || 1);
+      const x = Number(qIn<HTMLInputElement>(host, '#st-uv-x').value) || 0;
+      const y = Number(qIn<HTMLInputElement>(host, '#st-uv-y').value) || 0;
+      const w = Math.max(1, Number(qIn<HTMLInputElement>(host, '#st-uv-w').value) || 1);
+      const h = Math.max(1, Number(qIn<HTMLInputElement>(host, '#st-uv-h').value) || 1);
       pushStudioUndo(ctx);
       if (el.kind === 'box' && ctx.selectedFace) {
         el.faces[ctx.selectedFace].uv = [x, y, x + w, y + h];
@@ -485,7 +485,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     });
   }
 
-  q<HTMLSelectElement>(ctx, '#st-uv-mode').addEventListener('change', (e) => {
+  qIn<HTMLSelectElement>(host, '#st-uv-mode').addEventListener('change', (e) => {
     const box = selectedBox(ctx);
     if (!box) return;
     const toBox = (e.target as HTMLSelectElement).value === 'box';
@@ -509,7 +509,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     emitStoreChange(ctx, 'paint');
   });
 
-  q<HTMLInputElement>(ctx, '#st-uv-all').addEventListener('change', (e) => {
+  qIn<HTMLInputElement>(host, '#st-uv-all').addEventListener('change', (e) => {
     ctx.showAllUvs = (e.target as HTMLInputElement).checked;
     renderCanvas2d(ctx);
   });

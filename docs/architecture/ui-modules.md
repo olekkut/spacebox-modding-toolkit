@@ -301,4 +301,7 @@ Build order (each step also delivers part of the balanced layout):
       strokes, orbit on empty space, click to pick or place, hover batched to one raycast per frame, the size /
       position readout). The viewport panel binds it and removes every listener on dispose; hiding the workspace drops
       a waiting hover through the panel's new `onHide`.
-    - [ ] Texture editor and viewport bindings take their host instead of looking ids up in the whole workspace.
+    - [x] Texture editor and viewport bindings take their host (`qIn(host, ...)`) instead of looking ids up in the
+      whole workspace; a test binds both from detached hosts with an empty workspace root. One lookup still crosses
+      panels on purpose: the opacity slider lights the Paint 3D bar's opacity buttons, until opacity is shared tool
+      state the bar listens to.

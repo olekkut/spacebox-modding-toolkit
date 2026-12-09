@@ -33,7 +33,7 @@ import {
   cloneElement,
   emitStoreChange,
   pushStudioUndo,
-  q,
+  q, qIn,
   saveSnapPrefs,
   selectedElement,
   snapButtonTitle,
@@ -500,7 +500,7 @@ export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
   }
 }
 
-export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
+export function bindViewportToolbarAndGizmos(ctx: StudioContext, host: ParentNode): void {
   applyOrbitKeymap(ctx, false);
   ctx.unsubKeymap?.();
   ctx.unsubKeymap = onStudioKeymapChange((preset) => {
@@ -551,22 +551,22 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   ctx.transform.addEventListener('dragging-changed', onDragChanged as never);
   ctx.transform.addEventListener('objectChange', onObjectChange);
 
-  q(ctx, '#st-mode').addEventListener('click', (e) => {
+  qIn(host, '#st-mode').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
     if (b) setEditMode(ctx, b.dataset.mode as 'edit' | 'paint');
   });
-  q(ctx, '#st-grid-vis').addEventListener('click', (e) => {
+  qIn(host, '#st-grid-vis').addEventListener('click', (e) => {
     const on = !(e.currentTarget as HTMLElement).classList.contains('on');
     setPressed(e.currentTarget as HTMLElement, on);
     if (ctx.floorGrid) ctx.floorGrid.visible = on;
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-vp-tools').addEventListener('click', (e) => {
+  qIn(host, '#st-vp-tools').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-vptool]');
     if (btn) setViewportTool(ctx, btn.dataset.vptool as ViewportTool);
   });
-  q(ctx, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
-  q(ctx, '#st-stick').addEventListener('click', (e) => {
+  qIn(host, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
+  qIn(host, '#st-stick').addEventListener('click', (e) => {
     const on = !isStickToSurface();
     setStickToSurface(on);
     const b = e.currentTarget as HTMLButtonElement;
@@ -575,12 +575,12 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     if (!on) setPendingPlacement(ctx, null);
     ctx.cb.onStatus(on ? 'Stick to surface on: new parts are placed on the face you click' : 'Stick to surface off');
   });
-  q(ctx, '#st-snap-grid').addEventListener('click', () => {
+  qIn(host, '#st-snap-grid').addEventListener('click', () => {
     ctx.snapGrid = !ctx.snapGrid;
     syncSnapControls(ctx);
     ctx.cb.onStatus(ctx.snapGrid ? `Snap on (${gridStepLabel(ctx.gridSteps)} block)` : 'Snap off');
   });
-  q(ctx, '#st-snap-step').addEventListener('change', (e) => {
+  qIn(host, '#st-snap-step').addEventListener('change', (e) => {
     const n = Number((e.target as HTMLSelectElement).value);
     if (!isGridSteps(n)) return;
     ctx.gridSteps = n;
@@ -588,26 +588,26 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     syncSnapControls(ctx);
     ctx.cb.onStatus(`Snap on, grid step ${gridStepLabel(n)} block`);
   });
-  q(ctx, '#st-prev-state').addEventListener('click', (e) => {
+  qIn(host, '#st-prev-state').addEventListener('click', (e) => {
     ctx.previewInactive = !ctx.previewInactive;
     const b = e.currentTarget as HTMLButtonElement;
     setPressed(b, ctx.previewInactive);
     b.textContent = ctx.previewInactive ? 'State: Inactive (Off)' : 'State: Active';
     syncMaterialPreview(ctx);
   });
-  q(ctx, '#st-wire-vis').addEventListener('click', (e) => {
+  qIn(host, '#st-wire-vis').addEventListener('click', (e) => {
     ctx.showMeshWire = !ctx.showMeshWire;
     setPressed(e.currentTarget as HTMLButtonElement, ctx.showMeshWire);
     rebuildMeshOnly(ctx);
   });
-  q(ctx, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
-  q(ctx, '#st-auto-rot').addEventListener('click', (e) => {
+  qIn(host, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
+  qIn(host, '#st-auto-rot').addEventListener('click', (e) => {
     ctx.autoRotate = !ctx.autoRotate;
     ctx.orbit.autoRotate = ctx.autoRotate;
     setPressed(e.currentTarget as HTMLButtonElement, ctx.autoRotate);
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
+  qIn(host, '#st-cell-vis').addEventListener('click', (e) => {
     ctx.showCellBounds = !ctx.showCellBounds;
     // Only the 1x1x1 cell wireframe: the floor grid and origin axes have their own toggles.
     const cell = ctx.boundsGroup.getObjectByName('cell-bounds');
@@ -615,7 +615,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     setPressed(e.currentTarget as HTMLButtonElement, ctx.showCellBounds);
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-cam-btns').addEventListener('click', (e) => {
+  qIn(host, '#st-cam-btns').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cam]');
     if (!btn) return;
     const c = btn.dataset.cam;

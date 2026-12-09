@@ -317,6 +317,11 @@ export function q<T extends HTMLElement>(ctx: StudioContext, sel: string): T {
   return ctx.root.querySelector(sel) as T;
 }
 
+/** Like `q`, but only inside one window's host: a panel's bindings never reach into another panel. */
+export function qIn<T extends HTMLElement>(host: ParentNode, sel: string): T {
+  return host.querySelector(sel) as T;
+}
+
 export function emitStoreChange(ctx: StudioContext, kind: 'workspace' | 'block' | 'meta' | 'paint'): void {
   ctx.selfNotifying = true;
   try { ctx.store.notify(kind); } finally { ctx.selfNotifying = false; }

@@ -29,8 +29,8 @@ export function createStudioViewportPanel(ctx: StudioContext): PanelDef {
     }),
     wire(host) {
       initThreeViewport(ctx);
-      bindViewportToolbarAndGizmos(ctx);
-      bindViewportPaintBar(ctx);
+      bindViewportToolbarAndGizmos(ctx, host);
+      bindViewportPaintBar(ctx, host);
       input = bindViewportPointer(ctx, host);
       return () => {
         input?.dispose();

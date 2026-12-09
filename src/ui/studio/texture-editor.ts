@@ -22,8 +22,8 @@ export function createStudioTextureEditorPanel(ctx: StudioContext): PanelDef {
       colorHex: ctx.colorHex,
     }),
     wire(host) {
-      bindUvAndTextureSlotEvents(ctx);
-      bindTextureEditorEvents(ctx);
+      bindUvAndTextureSlotEvents(ctx, host);
+      bindTextureEditorEvents(ctx, host);
       const offs: Array<() => void> = [];
       const tbHost = host.querySelector<HTMLElement>('#st-tex-toolbar');
       if (tbHost) {
