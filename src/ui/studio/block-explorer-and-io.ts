@@ -1,4 +1,4 @@
-// Col 1 Project Blocks explorer/search/delete, Spacebox Block Definition form + Raw JSON + validation,
+// Col 1 Project Blocks explorer/search/delete, Spacebox Block window wiring (the form is panels/block-props-panel.ts),
 // starter template modal, .png/.obj/.bbmodel import + drag-drop, and .zip/.obj/.bbmodel exports.
 
 import {
@@ -45,6 +45,8 @@ import {
 } from './studio-state-and-shell';
 import { allocateGpuTextures, syncGpuTextures } from './viewport-3d';
 import { setPressed } from './pressed';
+import type { PanelDef } from '../workspace/panel';
+import { createBlockPropsPanel, type BlockPropsView } from './panels/block-props-panel';
 
 export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
@@ -165,8 +167,8 @@ function isKnownStudioBlockType(val: string): val is StudioBlockType {
   return (STUDIO_BLOCK_TYPES as readonly string[]).includes(val);
 }
 
-export function renderRawJson(ctx: StudioContext): void {
-  const proj = ctx.store.project;
+/** The block's JSON as the game will read it (the Raw JSON preview). */
+export function blockJson(proj: StudioProject): Record<string, unknown> {
   const m = proj.meta;
   const model = m.modelName || m.blockId;
   const tex = m.texName || `${m.blockId}Tex`;
@@ -200,54 +202,86 @@ export function renderRawJson(ctx: StudioContext): void {
         PowerToDrill: m.powerToDrill,
         Textures: hasOff ? { Active: faces(tex), Inactive: faces(offName) } : { Active: faces(tex) },
       };
-  q<HTMLElement>(ctx, '#st-raw-json').innerHTML = highlightJsonHtml(JSON.stringify(obj, null, 2));
+  return obj;
 }
 
-export function renderValidation(ctx: StudioContext): void {
-  const proj = ctx.store.project;
-  const cnt = q(ctx, '#st-name-cnt');
-  const len = proj.meta.name.length;
-  cnt.textContent = `${len}/20`;
-  cnt.style.color = len > 20 || len === 0 ? 'var(--bad)' : 'var(--dim)';
-
-  const check = validateStudioProject(proj);
-  const box = q(ctx, '#st-valid');
-  if (check.valid) {
-    box.style.display = 'none';
-    box.textContent = '';
-  } else {
-    box.style.display = '';
-    box.className = 'st-valid bad';
-    box.innerHTML = check.errors.map((e) => `<div>${escapeHtml(e)}</div>`).join('');
-  }
-  if (ctx.showRawJson) renderRawJson(ctx);
-}
-
+/** Redraws the Spacebox Block window (a module panel, see panels/block-props-panel.ts) when it is mounted. */
 export function renderMeta(ctx: StudioContext): void {
+  syncTexSizeSelect(ctx);
+  ctx.blockPropsPanel?.onShow?.();
+}
+
+/** What the Spacebox Block window shows, read from the open block. */
+export function blockPropsView(ctx: StudioContext): BlockPropsView {
   const proj = ctx.store.project;
   const m = proj.meta;
-  const typeSel = q<HTMLSelectElement>(ctx, '#st-type');
-  const availableTypes = getStudioAvailableBlockTypes(ctx);
-  const effType = effectiveStudioBlockType(m, ctx.store.targetVersion);
-  typeSel.innerHTML = availableTypes
-    .map((t) => `<option value="${escapeHtml(t)}" ${t === effType ? 'selected' : ''}>${escapeHtml(t)}</option>`)
-    .join('');
-  typeSel.value = effType;
-  q<HTMLInputElement>(ctx, '#st-blockid').value = m.blockId;
-  q<HTMLInputElement>(ctx, '#st-name').value = m.name;
-  q<HTMLInputElement>(ctx, '#st-desc').value = m.description;
+  const type = effectiveStudioBlockType(m, ctx.store.targetVersion);
   const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
-  q(ctx, '#st-type-help').textContent = helpMap[effType] ?? helpMap[m.type] ?? '';
-  q<HTMLInputElement>(ctx, '#st-mass').value = String(m.mass);
-  q<HTMLInputElement>(ctx, '#st-dur').value = String(m.durability);
-  q<HTMLInputElement>(ctx, '#st-drill').value = String(m.powerToDrill);
-  q<HTMLInputElement>(ctx, '#st-eff').value = String(m.efficiency ?? 1);
-  q<HTMLInputElement>(ctx, '#st-transp').checked = m.isTransparent;
-  q<HTMLInputElement>(ctx, '#st-ispatch').checked = Boolean(m.isPatch);
-  q<HTMLInputElement>(ctx, '#st-recipe').value = m.ingredients.map((r) => `${r.item}:${r.qty}`).join(', ');
-  syncTexSizeSelect(ctx);
-  renderValidation(ctx);
-  if (ctx.showRawJson) renderRawJson(ctx);
+  const check = validateStudioProject(proj);
+  return {
+    blockId: m.blockId,
+    name: m.name,
+    description: m.description,
+    types: getStudioAvailableBlockTypes(ctx),
+    type,
+    typeHelp: helpMap[type] ?? helpMap[m.type] ?? '',
+    mass: m.mass,
+    durability: m.durability,
+    powerToDrill: m.powerToDrill,
+    efficiency: m.efficiency ?? 1,
+    isTransparent: m.isTransparent,
+    isPatch: Boolean(m.isPatch),
+    recipe: m.ingredients.map((r) => `${r.item}:${r.qty}`).join(', '),
+    errors: check.valid ? [] : check.errors,
+  };
+}
+
+function parseRecipe(v: string): StudioIngredient[] {
+  const items: StudioIngredient[] = [];
+  for (const tok of v.split(',')) {
+    const [item, qty] = tok.split(':').map((s) => s.trim());
+    if (item) items.push({ item, qty: Math.max(1, Math.min(255, Math.round(Number(qty) || 1))) });
+  }
+  return items.length ? items : [{ item: 'iron_panels', qty: 2 }];
+}
+
+/** The Spacebox Block window bound to this studio. */
+export function createStudioBlockPropsPanel(ctx: StudioContext): PanelDef {
+  /** A field that shows in the block list (id, name, ...) changed. */
+  const metaEdited = () => {
+    blockThumbCache.invalidate();
+    renderBlockList(ctx);
+    emitStoreChange(ctx, 'meta');
+  };
+  return createBlockPropsPanel({
+    view: () => blockPropsView(ctx),
+    json: () => blockJson(ctx.store.project),
+    renameId: (id) => {
+      const ok = ctx.store.renameProjectBlockId(ctx.store.project, id);
+      metaEdited();
+      return ok ? null : blockIdProblem(id, ctx.store.blockIdTaken(id, ctx.store.project));
+    },
+    setText: (field, v) => {
+      const m = ctx.store.project.meta;
+      if (field === 'name') m.name = v;
+      else if (field === 'description') m.description = v;
+      else if (field === 'efficiency') m.efficiency = Number(v) || 1;
+      else if (field === 'recipe') m.ingredients = parseRecipe(v);
+      else m[field] = Math.round(Number(v) || 0);
+      metaEdited();
+    },
+    setFlag: (field, on) => {
+      ctx.store.project.meta[field] = on;
+      emitStoreChange(ctx, 'meta');
+    },
+    setType: (nextType) => {
+      const m = ctx.store.project.meta;
+      m.rawType = nextType === 'cube' ? 'block' : nextType;
+      m.type = isKnownStudioBlockType(nextType) ? nextType : 'cube';
+      if (m.rawBlockJson && typeof m.rawBlockJson === 'object') m.rawBlockJson.Type = m.rawType;
+      emitStoreChange(ctx, 'meta');
+    },
+  });
 }
 
 export function bindBlockExplorerAndIo(ctx: StudioContext): void {
@@ -415,74 +449,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
         }),
       );
     }
-    if (ctx.inspectorTab === 'block') renderRawJson(ctx);
   });
-  q(ctx, '#st-raw-toggle').addEventListener('change', (e) => {
-    ctx.showRawJson = (e.target as HTMLInputElement).checked;
-    q(ctx, '#st-form-fields').style.display = ctx.showRawJson ? 'none' : 'block';
-    q(ctx, '#st-raw-json').style.display = ctx.showRawJson ? 'block' : 'none';
-    if (ctx.showRawJson) renderRawJson(ctx);
-  });
-
-  // Spacebox Block metadata bindings
-  const bindMeta = (sel: string, fn: (val: string) => void) => {
-    q(ctx, sel).addEventListener('input', (e) => {
-      fn((e.target as HTMLInputElement).value);
-      blockThumbCache.invalidate();
-      renderValidation(ctx);
-      renderBlockList(ctx);
-      emitStoreChange(ctx, 'meta');
-    });
-  };
-  bindMeta('#st-blockid', (v) => {
-    const input = q<HTMLInputElement>(ctx, '#st-blockid');
-    const id = v.trim();
-    const ok = ctx.store.renameProjectBlockId(ctx.store.project, id);
-    markIdField(input, ok ? null : blockIdProblem(id, ctx.store.blockIdTaken(id, ctx.store.project)));
-  });
-  resetIdField(q<HTMLInputElement>(ctx, '#st-blockid'), () => ctx.store.project.meta.blockId);
-  bindMeta('#st-name', (v) => { ctx.store.project.meta.name = v; });
-  bindMeta('#st-desc', (v) => { ctx.store.project.meta.description = v; });
-  q(ctx, '#st-type').addEventListener('change', (e) => {
-    const nextType = (e.target as HTMLSelectElement).value;
-    const m = ctx.store.project.meta;
-    m.rawType = nextType === 'cube' ? 'block' : nextType;
-    if (isKnownStudioBlockType(nextType)) {
-      m.type = nextType;
-    } else {
-      m.type = 'cube';
-    }
-    if (m.rawBlockJson && typeof m.rawBlockJson === 'object') {
-      m.rawBlockJson.Type = m.rawType;
-    }
-    const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
-    q(ctx, '#st-type-help').textContent = helpMap[nextType] ?? helpMap[m.type] ?? '';
-    renderValidation(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  bindMeta('#st-mass', (v) => { ctx.store.project.meta.mass = Math.round(Number(v) || 0); });
-  bindMeta('#st-dur', (v) => { ctx.store.project.meta.durability = Math.round(Number(v) || 0); });
-  bindMeta('#st-drill', (v) => { ctx.store.project.meta.powerToDrill = Math.round(Number(v) || 0); });
-  bindMeta('#st-eff', (v) => { ctx.store.project.meta.efficiency = Number(v) || 1; });
-  q(ctx, '#st-transp').addEventListener('change', (e) => {
-    ctx.store.project.meta.isTransparent = (e.target as HTMLInputElement).checked;
-    renderRawJson(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  q(ctx, '#st-ispatch').addEventListener('change', (e) => {
-    ctx.store.project.meta.isPatch = (e.target as HTMLInputElement).checked;
-    renderRawJson(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  bindMeta('#st-recipe', (v) => {
-    const items: StudioIngredient[] = [];
-    for (const tok of v.split(',')) {
-      const [item, qty] = tok.split(':').map((s) => s.trim());
-      if (item) items.push({ item, qty: Math.max(1, Math.min(255, Math.round(Number(qty) || 1))) });
-    }
-    ctx.store.project.meta.ingredients = items.length ? items : [{ item: 'iron_panels', qty: 2 }];
-  });
-
   // Exports
   q(ctx, '#st-btn-packzip').addEventListener('click', () => {
     void ctx.store

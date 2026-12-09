@@ -4,6 +4,7 @@ import { bridgeStudioState, createStudioState } from '../src/ui/studio/studio-st
 import { createPalettePanel, normalizeHex } from '../src/ui/studio/panels/palette-panel';
 import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/history-panel';
 import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src/ui/studio/panels/outliner-panel';
+import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/panels/block-props-panel';
 import { mountPanel } from '../src/ui/workspace/panel';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -232,5 +233,58 @@ describe('parts outliner panel', () => {
     inst.dispose();
     q('#st-add-box').click();
     expect(calls.filter((c) => c === 'box')).toHaveLength(1);
+  });
+});
+
+describe('spacebox block panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('fills the form, sends edits, checks the name and shows the JSON on request', () => {
+    const v: BlockPropsView = {
+      blockId: 'crate', name: 'Crate', description: 'Holds things', types: ['cube', 'storage'], type: 'storage',
+      typeHelp: 'Stores items', mass: 4, durability: 10, powerToDrill: 1, efficiency: 1, isTransparent: false,
+      isPatch: false, recipe: 'iron_panels:2', errors: [],
+    };
+    const calls: string[] = [];
+    const def = createBlockPropsPanel({
+      view: () => v,
+      json: () => ({ ID: v.blockId, Type: v.type }),
+      renameId: (id) => { calls.push(`id ${id}`); if (id === 'taken') return 'Another block already uses the id "taken"'; v.blockId = id; return null; },
+      setText: (f, val) => { calls.push(`${f} ${val}`); if (f === 'name') v.name = val; },
+      setFlag: (f, on) => calls.push(`${f} ${on}`),
+      setType: (t) => { calls.push(`type ${t}`); v.type = t; },
+    });
+    expect(def.id).toBe('st-blockdef');
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+    expect(q('#st-blockid').value).toBe('crate');
+    expect(q('#st-type').value).toBe('storage');
+    expect(q('#st-name-cnt').textContent).toBe('5/20');
+    q('#st-name').value = 'A very long crate name!';
+    q('#st-name').dispatchEvent({ type: 'input' });
+    expect(q('#st-name-cnt').textContent).toBe('23/20');
+    q('#st-blockid').value = 'taken';
+    q('#st-blockid').dispatchEvent({ type: 'input' });
+    expect(q('#st-blockid').getAttribute('aria-invalid')).toBe('true');
+    q('#st-transp').checked = true;
+    q('#st-transp').dispatchEvent({ type: 'change' });
+    q('#st-type').value = 'cube';
+    q('#st-type').dispatchEvent({ type: 'change' });
+    expect(calls).toEqual(['name A very long crate name!', 'id taken', 'isTransparent true', 'type cube']);
+    expect(q('#st-raw-json').textContent).toBe(''); // the preview is drawn only when shown
+    q('#st-raw-toggle').checked = true;
+    q('#st-raw-toggle').dispatchEvent({ type: 'change' });
+    expect(q('#st-form-fields').style.display).toBe('none');
+    expect(q('#st-raw-json').textContent).toContain('cube');
+    v.errors = ['Name is too long'];
+    inst.onShow!();
+    expect(q('#st-valid').textContent).toContain('Name is too long');
+    inst.dispose();
+    q('#st-mass').value = '9';
+    q('#st-mass').dispatchEvent({ type: 'input' });
+    expect(calls).toHaveLength(4);
   });
 });

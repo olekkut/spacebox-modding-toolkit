@@ -259,4 +259,7 @@ Build order (each step also delivers part of the balanced layout):
     without the shell still see it. `renderOutliner(ctx)` now only asks the panel to redraw. Add Cube, Add Cylinder
     and Auto-UV are plain functions the commands call, no longer button presses. The parts pane no longer shrinks
     below its windows, which had let Spacebox Block cover the Outliner; the column scrolls instead.
-  - [ ] Block properties, Textures, Transform, the texture canvas and the viewport (the template's parts).
+  - [x] Spacebox Block (`src/ui/studio/panels/block-props-panel.ts`), the same way: a slot in the right column
+    (`#st-blockdef-box`), the form built by the panel, edits through `createStudioBlockPropsPanel`. The panel keeps the
+    Raw JSON switch itself; `blockJson(project)` builds the preview and `renderMeta(ctx)` only asks the panel to redraw.
+  - [ ] Textures, Transform, the texture canvas and the viewport (the template's parts).

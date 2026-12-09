@@ -103,7 +103,8 @@ export interface StudioContext {
   cb: StudioCallbacks;
   syncAll: () => void;
   inspectorTab: InspectorTab;
-  showRawJson: boolean;
+  /** Spacebox Block window, mounted into its slot in the right column. */
+  blockPropsPanel: PanelInstance | null;
   blockFilter: string;
   unitMode: 'px' | 'block';
   vpTool: ViewportTool;
@@ -253,7 +254,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', showRawJson: false, blockFilter: '', unitMode: 'px',
+    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', unitMode: 'px',
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -627,30 +628,8 @@ export function renderStudioShell(ctx: StudioContext): void {
           </div>
         </div>
         <div id="st-pane-block">
-          <div class="box">
-            <div class="st-rowhead">
-              <h2>Block Definition</h2>
-              <label style="font-size:11px;display:inline-flex;gap:4px;align-items:center"><input id="st-raw-toggle" type="checkbox" /> Raw JSON</label>
-            </div>
-            <div id="st-form-fields">
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.ID)}">Block ID <input id="st-blockid" type="text" /></label>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Name)}">Name <span class="st-namewrap"><input id="st-name" type="text" maxlength="24" /><small id="st-name-cnt"></small></span></label>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Description)}">Description <input id="st-desc" type="text" /></label>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Type)}">Type <select id="st-type">${typeOpts}</select></label>
-              <div id="st-type-help" class="mh-typehelp" style="margin:2px 0 6px"></div>
-              <div class="st-triple" style="grid-template-columns:1fr 1fr">
-                <label title="${escapeHtml(BLOCK_FIELD_HELP.Mass)}">Mass <input id="st-mass" type="number" min="1" max="255" /></label>
-                <label title="${escapeHtml(BLOCK_FIELD_HELP.Durability)}">Durability <input id="st-dur" type="number" min="1" max="255" /></label>
-                <label title="${escapeHtml(BLOCK_FIELD_HELP.PowerToDrill)}">Drill Tier <input id="st-drill" type="number" min="0" max="255" /></label>
-                <label title="${escapeHtml(BLOCK_FIELD_HELP.Efficiency)}">Efficiency <input id="st-eff" type="number" min="0.1" max="20" step="0.1" /></label>
-              </div>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.IsTransparent)}"><span>IsTransparent</span><input id="st-transp" type="checkbox" /></label>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.IsPatch)}"><span>Patch Block</span><input id="st-ispatch" type="checkbox" title="Patch existing Default block vs add Custom block" /></label>
-              <label class="f" title="${escapeHtml(BLOCK_FIELD_HELP.Recipe)}"><span>Recipe</span><input id="st-recipe" type="text" placeholder="iron_panels:4, plastic:1" /></label>
-            </div>
-            <pre id="st-raw-json" class="st-rawjson mono" style="display:none;margin:0;padding:8px;overflow:auto;background:#0a0d13;color:#d6deeb;white-space:pre;"></pre>
-            <div id="st-valid" class="st-valid" style="display:none"></div>
-          </div>
+          <!-- Spacebox Block: a module panel (panels/block-props-panel.ts) builds itself in this slot. -->
+          <div class="box module-panel" data-module-panel="st-blockdef" id="st-blockdef-box"></div>
         </div>
       </aside>
     </div>

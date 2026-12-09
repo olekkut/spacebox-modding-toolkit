@@ -7,7 +7,7 @@ import { isEditableTarget, resolveStudioKeyAction } from '../studio/keymap';
 import { blockThumbCache } from './block-thumb-renderer';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { StudioStore } from './studio-store';
-import { bindBlockExplorerAndIo, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
+import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
   captureCompareSnap, ensureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
@@ -440,6 +440,8 @@ export class ModelStudioPanel {
     const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
     if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
     bindTransformUnits(ctx);
+    const bpSlot = ctx.root.querySelector<HTMLElement>('#st-blockdef-box');
+    if (bpSlot) ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), bpSlot, (msg) => ctx.cb.onStatus(msg));
     bindBlockExplorerAndIo(ctx);
     bindViewportToolbarAndGizmos(ctx);
     bindPixelPainterAndCanvasEvents(ctx);
@@ -618,6 +620,8 @@ export class ModelStudioPanel {
     this.unregisterCommands = null;
     this.ctx.outlinerPanel?.dispose();
     this.ctx.outlinerPanel = null;
+    this.ctx.blockPropsPanel?.dispose();
+    this.ctx.blockPropsPanel = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

@@ -60,7 +60,6 @@ import {
 import {
   renderBlockList,
   renderMeta,
-  renderRawJson,
   selectWorkspaceBlock,
 } from '../src/ui/studio/block-explorer-and-io';
 
@@ -1073,11 +1072,13 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
       rawChk.checked = true;
       rawChk.dispatchEvent(domEv('change'));
     }
-    expect(ctx.showRawJson).toBe(true);
+    expect(root.querySelector<HTMLElement>('#st-raw-json')!.style.display).toBe('block');
     store.project.meta.isPatch = true;
-    renderRawJson(ctx);
+    renderMeta(ctx);
+    expect(root.querySelector('#st-raw-json')!.textContent).not.toContain('Durability');
     store.project.meta.isPatch = false;
-    renderRawJson(ctx);
+    renderMeta(ctx);
+    expect(root.querySelector('#st-raw-json')!.textContent).toContain('Durability');
 
     // Block metadata fields
     selectWorkspaceBlock(ctx, 1);

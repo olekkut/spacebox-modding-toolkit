@@ -39,7 +39,8 @@ import {
   getStudioAvailableBlockTypes,
   renderStudioShell,
 } from '../src/ui/studio/studio-state-and-shell';
-import { bindBlockExplorerAndIo, renderMeta, renderRawJson } from '../src/ui/studio/block-explorer-and-io';
+import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, renderMeta } from '../src/ui/studio/block-explorer-and-io';
+import { mountPanel } from '../src/ui/workspace/panel';
 
 const UNIT_CUBE_OBJ = [
   'v -0.3 -0.3 -0.3',
@@ -506,8 +507,11 @@ describe('Milestone 3: Structures, ShipPhysicsSettings, Multi-Part MobPreview, 3
     });
     renderStudioShell(ctx);
     bindBlockExplorerAndIo(ctx);
+    ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), studioRoot.querySelector<HTMLElement>('#st-blockdef-box')!);
     renderMeta(ctx);
-    renderRawJson(ctx);
+    const rawToggle = studioRoot.querySelector<HTMLInputElement>('#st-raw-toggle')!;
+    rawToggle.checked = true;
+    rawToggle.dispatchEvent({ type: 'change' } as unknown as Event);
 
     const available = getStudioAvailableBlockTypes(ctx);
     for (const expected016 of [
@@ -542,7 +546,6 @@ describe('Milestone 3: Structures, ShipPhysicsSettings, Multi-Part MobPreview, 3
       typeSel.value = 'gyroscope';
       typeSel.dispatchEvent({ type: 'change' } as unknown as Event);
     }
-    renderRawJson(ctx);
     expect(store.project.meta.rawType).toBe('gyroscope');
     expect(studioRoot.querySelector('#st-raw-json')?.textContent).toContain('gyroscope');
     expect(studioRoot.querySelector('#st-raw-json')?.textContent).toContain('CycleDuration');
