@@ -346,7 +346,9 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     code). Move Up / Down and Duplicate / Delete are greyed out when they cannot run (first or last entry, nothing
     selected).
   - [x] Projectiles the same way (New, Duplicate, Delete; its selection is `selection.projectileId`).
-  - [ ] Player (game modes), Tutorials, Recipes, Generation, Loot and Disassembly still use the label search. Their
+  - [x] Disassembly (all five, on the selected rule) and Loot (New, Duplicate, Delete, on the selected table). Their
+    row buttons and the commands call the same methods.
+  - [ ] Player (game modes), Tutorials, Recipes and Generation still use the label search. Their
     buttons either work on several lists in one section (blueprints and processes, asteroids and biomes, chapters and
     steps) or sit on each row, so "New" or "Delete" needs a choice of list first; that comes with the panel split in
     step 3.

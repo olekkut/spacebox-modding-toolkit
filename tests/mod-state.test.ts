@@ -127,4 +127,44 @@ describe('Mod IDE shared state', () => {
     expect(copy).toMatch(/^bolt_copy/);
     expect(store.entities.projectiles.has(copy)).toBe(true);
   });
+
+  it('Disassembly offers all five list actions on the selected rule', () => {
+    store.entities.disassemblyConfig = {
+      DefaultReturnPercent: 50,
+      DefaultDurationSec: 10,
+      Items: [
+        { Item: 'a', ReturnPercent: 50, DurationSec: 10, InputQuantity: 1 },
+        { Item: 'b', ReturnPercent: 50, DurationSec: 10, InputQuantity: 1 },
+      ],
+    } as any;
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('disassembly');
+    const reg = commandsFor(hub);
+    const ids = () => store.entities.disassemblyConfig!.Items!.map((it) => it.Item);
+    expect(reg.isEnabled('mod.entry.moveUp')).toBe(false); // first rule selected
+    reg.run('mod.entry.moveDown');
+    expect(ids()).toEqual(['b', 'a']);
+    expect(reg.isEnabled('mod.entry.moveDown')).toBe(false); // 'a' is now last
+    reg.run('mod.entry.duplicate');
+    expect(ids()).toEqual(['b', 'a', 'a_copy']);
+    reg.run('mod.entry.delete');
+    expect(ids()).toEqual(['b', 'a']);
+    reg.run('mod.entry.new');
+    expect(ids()).toEqual(['b', 'a', 'new_item_1']);
+  });
+
+  it('Loot offers New, Duplicate and Delete on the selected table', () => {
+    store.entities.lootTables.set('crate', [{ ID: 'scrap_metal', Probability: 50, MinCount: 1, MaxCount: 1 }] as any);
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('loot');
+    const reg = commandsFor(hub);
+    expect(reg.isEnabled('mod.entry.moveUp')).toBe(false);
+    reg.run('mod.entry.duplicate');
+    expect(store.entities.lootTables.has('crate_copy')).toBe(true);
+    reg.run('mod.entry.delete'); // the copy is selected
+    expect(store.entities.lootTables.has('crate_copy')).toBe(false);
+    expect(store.entities.lootTables.has('crate')).toBe(true);
+    reg.run('mod.entry.new');
+    expect(store.entities.lootTables.has('new_loot_table_1')).toBe(true);
+  });
 });
