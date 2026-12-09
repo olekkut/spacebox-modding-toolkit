@@ -10,22 +10,22 @@ import {
   type CubeCrossLayout, type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
 } from '../../core/model-studio';
-import { BLOCK_FIELD_HELP } from '../../core/spacebox-help';
 import { getVersionProfile, type SpaceboxVersionId } from '../../schema/versions';
 import {
-  SPACEBOX_FACE_LABEL, SPACEBOX_FACE_SHORT, UV_FACES, type CylinderSurface, type UvHandle,
+  type CylinderSurface, type UvHandle,
 } from '../../core/uv-edit';
 import type { SymmetryMode } from '../../core/pixel-paint';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { BlenderModalTransform, loadStudioKeymap, type StudioKeymapPreset } from '../../studio/keymap';
 import type { CompactColorPicker } from '../components/color-picker';
-import { iconSvg, ribbonIconSvg } from '../components/icons';
 import type { ModHubSection } from '../mod-hub-panel';
 import type { StudioStore } from '../studio-store';
 import type { PanelInstance } from '../workspace/panel';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
+import { textureEditorHtml } from './views/texture-editor-view';
+import { viewportHtml } from './views/viewport-view';
 import { bridgeStudioState, createStudioState, type StudioState } from './studio-state';
 
 export interface StudioCallbacks {
@@ -434,170 +434,9 @@ export function renderStudioShell(ctx: StudioContext): void {
         <div class="box module-panel" data-module-panel="st-textures" id="st-tex-box"></div>
       </aside>
       <aside class="st-col" id="st-col-uv">
-        <div id="st-pane-uv" style="display:flex;flex-direction:column;flex:1;min-height:0">
-          <div class="box" style="padding:4px 6px;">
-            <div class="st-rowhead" style="margin-bottom:3px;">
-              <h2>Texture &amp; UV</h2>
-              <div class="seg" id="st-view-layout" title="Switch layout focus: 2D Canvas | Split 2D+3D | 3D Paint">
-                <button type="button" data-view="2d">${iconSvg('view2d', 11)} 2D</button>
-                <button type="button" data-view="split" class="on">${iconSvg('splitView', 11)} Split</button>
-                <button type="button" data-view="3d">${iconSvg('view3d', 11)} 3D</button>
-              </div>
-              <select id="st-tex-size" title="Texture resolution">${sizeOpts}</select>
-            </div>
-            <div class="seg st-layers rb-hook" id="st-layers">
-              <button type="button" data-layer="on" class="on" title="Daylight Active texture">Active</button>
-              <button type="button" data-layer="off" title="Unpowered Inactive texture">Inactive</button>
-              <button type="button" data-layer="em" title="Self-illuminated Glow mask">Emissions</button>
-            </div>
-            <div class="seg st-layers" id="st-uv-layer-pills">
-              <button type="button" data-layer="on" class="on" title="Daylight Active layer">Active</button>
-              <button type="button" data-layer="off" title="Unpowered Inactive layer">Inactive</button>
-              <button type="button" data-layer="em" title="Self-illuminated Glow mask">Emissions</button>
-            </div>
-          </div>
-          <div class="tp-cubebar" id="st-cube-map-bar">
-            <span style="font-size:10px;color:var(--dim);font-weight:600;">CUBE MAP</span>
-            <div class="seg" id="st-cubemap-seg">
-              <button type="button" data-cubemap="single" title="One texture on all six faces. Switching here keeps the Forward face's art (asks first if other faces differ).">1-Face (All)</button>
-              <button type="button" data-cubemap="six_face" title="Each face has its own texture, shown on an unfolded cross in the block's real proportions. Switching here copies every face 1:1, nothing is resized.">6-Face Cross</button>
-              <button type="button" data-cubemap="custom" title="Free UV rectangles: place each face anywhere on the texture (Box Net, atlases). Switching here keeps the current UVs.">Custom UV</button>
-            </div>
-          </div>
-          <div class="box" id="st-uv-edit-bar" style="padding:5px 6px;">
-            <div class="chips" id="st-uv-surfaces" style="margin-bottom:4px;">
-              ${UV_FACES.map((f) => `<button type="button" data-uvface="${f}" title="${SPACEBOX_FACE_LABEL[f]} (${f})">${SPACEBOX_FACE_SHORT[f]}</button>`).join('')}
-            </div>
-            <div class="chips" style="margin-bottom:4px;">
-              <button type="button" data-uvact="rot" title="Rotate the face UV by 90 degrees">Rot 90</button>
-              <button type="button" data-uvact="flipu" title="Mirror the face UV horizontally">Flip U</button>
-              <button type="button" data-uvact="flipv" title="Mirror the face UV vertically">Flip V</button>
-              <button type="button" data-uvact="full" title="Map the whole texture onto this surface">Fill</button>
-              <select id="st-uv-mode" title="Per-face UV: every face has its own rectangle. Box UV: one unfolded net, dragging moves all faces.">
-                <option value="face">Per-face UV</option><option value="box">Box UV</option>
-              </select>
-            </div>
-            <div class="tp-uv-numrow" id="st-uv-numrow">
-              <label title="Left pixel X"><span>X</span><input id="st-uv-x" type="number" step="1" /></label>
-              <label title="Top pixel Y"><span>Y</span><input id="st-uv-y" type="number" step="1" /></label>
-              <label title="Rect width in px"><span>W</span><input id="st-uv-w" type="number" step="1" min="1" /></label>
-              <label title="Rect height in px"><span>H</span><input id="st-uv-h" type="number" step="1" min="1" /></label>
-            </div>
-            <div class="st-uvbar">
-              <label><input id="st-uv-all" type="checkbox" /> Show All UVs</label>
-              <span id="st-uv-face-info" class="muted mono" style="font-size:10px;"></span>
-            </div>
-          </div>
-          <!-- One-row toolbar for the mode, built from command lists (studio-toolbars.ts). -->
-          <div id="st-tex-toolbar"></div>
-          <div class="tp-opts" id="st-paint-opts">
-            <label class="tp-paint-only">Px
-              <select id="st-brush" style="display:none"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="8">8</option></select>
-              <input id="st-brush-px" type="number" min="1" max="16" value="1" style="width:36px;" title="Brush size (1..16 px)" />
-            </label>
-            <label class="tp-paint-only">Op <input id="st-opacity" type="range" min="5" max="100" step="5" value="100" /><span id="st-opacity-val" class="mono">100%</span></label>
-            <label id="st-strength-wrap" class="tp-paint-only" style="display:none">Str <input id="st-strength" type="range" min="5" max="100" step="5" value="25" /></label>
-            <button type="button" id="st-shade-dir" class="tp-paint-only" style="display:none" title="Toggle Lighten / Darken">Lighten</button>
-            <label id="st-shape-fill-wrap" class="tp-paint-only" style="display:none"><input id="st-shape-fill" type="checkbox" /> Fill</label>
-            <label class="tp-paint-only">Sym <select id="st-sym-mode" title="Mirror symmetry axis"><option value="off">Off</option><option value="h">H</option><option value="v">V</option><option value="quad">Quad</option></select></label>
-            <label class="tp-paint-only" title="Preserve transparent pixels"><input id="st-lock-alpha" type="checkbox" /> Lock α</label>
-            <label id="st-clip-face-wrap" class="tp-paint-only" title="Restrict brush strokes inside clicked face/UV rect"><input id="st-clip-face" type="checkbox" /> Clip Face</label>
-            <label title="Show the parts' UV outlines on the texture"><input id="st-uv-vis" type="checkbox" checked /> UV</label>
-            <label title="Show atlas tile guides on the texture"><input id="st-tiles-vis" type="checkbox" checked /> Tiles</label>
-            <label><input id="st-grid2d-toggle" type="checkbox" checked /> Grid</label>
-            <button type="button" id="st-compare-btn" title="Hold to compare against pre-edit texture">${iconSvg('compare', 11)} Compare</button>
-            <label style="margin-left:auto;">Zoom <select id="st-zoom"><option value="fit" selected>Fit</option><option value="1">1x</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="6">6x</option><option value="8">8x</option><option value="12">12x</option><option value="16">16x</option><option value="24">24x</option><option value="32">32x</option></select></label>
-          </div>
-          <div class="tp-split">
-            <div class="tp-rail" id="st-draw-tools">
-              <button type="button" data-dtool="pencil" class="on" title="Brush [B]">${iconSvg('brush', 13)}</button>
-              <button type="button" data-dtool="glow" title="Glow Pen: Active + Emissions + dimmed Inactive [G]">${iconSvg('glow', 13)}</button>
-              <button type="button" data-dtool="eraser" title="Eraser [E]">${iconSvg('eraser', 13)}</button>
-              <button type="button" data-dtool="fill" title="Bucket Fill [F]">${iconSvg('fill', 13)}</button>
-              <button type="button" data-dtool="line" title="Line [L]">${iconSvg('lineTool', 13)}</button>
-              <button type="button" data-dtool="rect" title="Rectangle [R]">${iconSvg('rectTool', 13)}</button>
-              <button type="button" data-dtool="circle" title="Circle / Ellipse [O]">${iconSvg('circleTool', 13)}</button>
-              <button type="button" data-dtool="shade" title="Lighten / Darken Shading Brush [S]">${iconSvg('shade', 13)}</button>
-              <button type="button" data-dtool="noise" title="Noise / Texturize Brush [N]">${iconSvg('noise', 13)}</button>
-              <button type="button" data-dtool="eyedropper" title="Eyedropper [I]">${iconSvg('eyedropper', 13)}</button>
-              <button type="button" data-dtool="shift" title="Drag to shift/wrap texture pixels">${iconSvg('shift', 13)}</button>
-            </div>
-            <div class="tp-stage-col">
-              <div class="st-canvas-wrap" id="st-canvas-wrap">
-                <canvas id="st-canvas"></canvas>
-                <div id="st-px-readout" class="muted mono" style="font-size:11px;margin-top:5px;text-align:center;min-height:15px"></div>
-              </div>
-            </div>
-          </div>
-          <input id="st-color" type="color" value="${ctx.colorHex}" style="display:none" />
-          <div id="st-color-picker-host"></div>
-          <div class="box rb-hook" id="st-quickfill-box">
-            <div class="st-rowhead">
-              <h2>Quick Fill</h2>
-              <button id="st-auto-off" type="button" style="padding:2px 6px;font-size:10px" title="Generate dimmed Inactive map from Active layer">Gen Inactive</button>
-            </div>
-            <div class="chips">
-              <button id="st-stamp-bevel" type="button">Bevel</button>
-              <button id="st-stamp-rivets" type="button">Rivets</button>
-              <button id="st-stamp-hazard" type="button">Hazard</button>
-            </div>
-          </div>
-        </div>
+        ${textureEditorHtml({ sizeOptionsHtml: sizeOpts, colorHex: ctx.colorHex })}
       </aside>
-      <div class="st-center" id="st-vp-wrap">
-        <div id="st-vp-bar" class="st-vp-bar rb-hook">
-          <div class="seg" id="st-mode" title="Edit: parts, faces and UV rectangles. Paint: brushes on the texture and the model.">
-            <button type="button" data-mode="edit" class="on">Edit</button>
-            <button type="button" data-mode="paint">Paint</button>
-          </div>
-          <div class="seg" id="st-vp-tools">
-            <button type="button" data-vptool="translate" class="on" title="Move selected part [1]">Move</button>
-            <button type="button" data-vptool="scale" title="Resize / scale selected part [2]">Resize</button>
-            <button type="button" data-vptool="rotate" title="Rotate around Pivot Point [3]">Rotate</button>
-            <button type="button" data-vptool="pivot" title="Move Pivot Point without shifting mesh [4]">Pivot</button>
-            <button type="button" data-vptool="paint3d" title="Paint directly on 3D surface [5], RMB orbits">Paint 3D</button>
-          </div>
-        </div>
-        <div class="st-vp-cams" id="st-cam-btns">
-          <span class="st-snap-ctl" role="group" aria-label="Grid snap">
-            <button type="button" id="st-snap-grid" class="${ctx.snapGrid ? 'on' : ''}" aria-pressed="${ctx.snapGrid}" title="${escapeHtml(snapButtonTitle(ctx.snapGrid, ctx.gridSteps))}">Snap</button>
-            <select id="st-snap-step" title="Grid step in blocks (1/16 = one texel)" aria-label="Grid step">${GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join('')}</select>
-          </span>
-          <button type="button" id="st-stick" class="${isStickToSurface() ? 'on' : ''}" aria-pressed="${isStickToSurface()}" title="Stick to surface: + Cube and + Cyl wait for a click on a face and place the new part flush on it">Stick</button>
-          <button type="button" id="st-gizmo-space" aria-pressed="false" title="Gizmo axes: World. Click or press X for Local">World</button>
-          <span class="st-vp-sep"></span>
-          <button type="button" data-cam="fit" title="Frame the selected part (Fit)" aria-label="Fit">${ribbonIconSvg('fit', 14)}</button>
-          <button type="button" data-cam="front">Front</button>
-          <button type="button" data-cam="top">Top</button>
-          <button type="button" data-cam="side">Side</button>
-          <button type="button" data-cam="iso">Iso</button>
-        </div>
-        <div class="st-3d-mini" id="st-3d-mini">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--dim);">
-            <span>Texture</span>
-            <button type="button" id="st-3d-back-split" style="padding:0 5px;min-height:16px;font-size:9.5px;">Split</button>
-          </div>
-          <canvas id="st-mini-canvas" width="96" height="96"></canvas>
-        </div>
-        <div class="st-3d-quickbar" id="st-3d-quickbar">
-          <span>Size</span>
-          <button type="button" data-qsize="1" class="on">1</button><button type="button" data-qsize="2">2</button><button type="button" data-qsize="3">3</button><button type="button" data-qsize="5">5</button>
-          <span class="st-sep"></span>
-          <span>Opacity</span>
-          <button type="button" data-qop="1" class="on">100%</button><button type="button" data-qop="0.75">75%</button><button type="button" data-qop="0.5">50%</button>
-          <span class="st-sep"></span>
-          <div class="st-swatches" style="margin:0;">${swatches}</div>
-        </div>
-        <div class="st-vp-dock rb-hook" id="st-vp-dock" role="toolbar" aria-label="Viewport display">
-          <button type="button" id="st-wire-vis" title="Toggle 3D wireframe overlay">${ribbonIconSvg('wireframe', 14)}Wireframe</button>
-          <button type="button" id="st-grid-vis" class="on" title="Floor grid">${ribbonIconSvg('grid', 14)}Grid</button>
-          <button type="button" id="st-cell-vis" class="on" title="1x1x1 Spacebox boundary box">${ribbonIconSvg('cellBounds', 14)}Cell Bounds</button>
-          <button type="button" id="st-auto-rot" title="Turntable spin">${ribbonIconSvg('turntable', 14)}Turntable</button>
-          <button type="button" id="st-prev-state" title="Toggle powered Active vs Inactive texture [T]">State: Active</button>
-          <button type="button" id="st-door-test" title="Slide the door open and closed along its MoveDirection" style="display:none">${ribbonIconSvg('door', 14)}Test Open / Close</button>
-        </div>
-        <div id="st-vp-readout" class="st-vp-readout" style="display:none"></div>
-      </div>
+      ${viewportHtml({ snapOn: ctx.snapGrid, snapTitle: snapButtonTitle(ctx.snapGrid, ctx.gridSteps), gridStepOptionsHtml: GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join(''), stickOn: isStickToSurface(), swatchesHtml: swatches })}
       <aside class="st-col">
         <div class="st-rtabs rb-hook" id="st-rtabs">
           <button type="button" data-rtab="parts" class="on">Parts &amp; Transform</button>

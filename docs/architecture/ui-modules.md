@@ -273,4 +273,10 @@ Build order (each step also delivers part of the balanced layout):
     by `createStudioTexturesPanel`.
   - [x] Project Blocks (`src/ui/studio/panels/blocks-panel.ts`): header, search, file buttons and list in one window
     (the search text is the panel's own); select and remove are `selectWorkspaceBlock` / `removeWorkspaceBlock`.
-  - [ ] The texture canvas and the viewport (the template's parts).
+  - [x] The big template is gone: every window but two builds its own DOM, and the texture editor and 3D viewport
+    markup moved to `src/ui/studio/views/texture-editor-view.ts` and `viewport-view.ts`. `renderStudioShell` is now the
+    toolbar, the four column slots and the New Block dialog (66 lines, was about 230).
+  - [ ] Texture editor and 3D viewport as full module panels. Their markup has its own files, but their behaviour is
+    still wired by `uv-editor-2d.ts`, `pixel-painter.ts`, `canvas-2d-renderer.ts`, `viewport-gizmos.ts` and
+    `viewport-3d.ts` through the shared context. They need the 2D and 3D renderers as services the panels call
+    (render, hit test, overlays) before they can mount and unmount like the other windows.
