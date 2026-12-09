@@ -152,6 +152,19 @@ type LayoutNode =
 - Presets are switched from the View menu. The current workspace becomes `classic`. `balanced` is the 50/50 split
   with the palette strip, and `compact` collapses the side areas on small windows.
 
+**Done so far (step 4).** The full `LayoutNode` tree waits for step 6, when the dock manager mounts module panels
+instead of adopting the template's columns. Until then `src/ui/studio/studio-layout.ts` gives the three presets'
+behaviour on the existing columns, as settings saved in `sbx.studio.layout.v1`:
+
+- *Balanced* (default) keeps the texture editor's share of the centre (half, until the divider is dragged; a
+  double-click on the divider resets it) as the window or the side columns change size. Switching it off gives
+  *Classic*, where the texture editor keeps its width in pixels.
+- *Compact*: each side column is open, folded or automatic. Automatic folds the left column below 1100 px and the
+  right one (parts list, palette) below 900 px. A folded column is a 28 px strip with a vertical label; clicking it
+  opens the column.
+- The View ribbon tab has Balanced Split, Left Panels and Right Panels, all commands (`studio.layout.balanced`,
+  `studio.side.left`, `studio.side.right`).
+
 ### 3.5 Toolbars
 
 A toolbar is a list of command ids, per mode:
@@ -218,6 +231,7 @@ Build order (each step also delivers part of the balanced layout):
   becomes a module. The Blender-style modal keys (G/R/S with axes) stay in the panel for now.
 - [x] 3. Shared state slices and the panel contract; the palette strip as the first panel (a Palette window in the
   right column: current colour and hex field, the texture's own colours, presets).
-- [ ] 4. Layout presets: classic, balanced, compact.
+- [x] 4. Layout presets: classic, balanced, compact (as settings on the existing columns, see 3.4; the layout tree
+  comes with step 6). Also fixed the app being at least ~1250 px wide however small the window was.
 - [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
 - [ ] 6. Remaining panels moved into modules; the big template removed.

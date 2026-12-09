@@ -35,6 +35,7 @@ import { formatTexelPoint } from './studio/texel-readout';
 import { canvasBackgroundColor } from '../core/preferences';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
+import { StudioLayoutController } from './studio/studio-layout';
 import { PRESET_COLORS } from './components/color-picker';
 import type { PanelDef } from './workspace/panel';
 import { createPalettePanel } from './studio/panels/palette-panel';
@@ -88,6 +89,8 @@ export class ModelStudioPanel {
   private shownBg = '';
   /** Removes this workspace's commands from `appCommands`. */
   private unregisterCommands: (() => void) | null = null;
+  /** Centre split and folded side columns (studio-layout.ts). */
+  private layout: StudioLayoutController | null = null;
   private hoverRafQueued = false;
   private pendingHoverEvent: PointerEvent | null = null;
 
@@ -154,6 +157,14 @@ export class ModelStudioPanel {
       initThreeViewport(ctx);
       this.bindAllEvents();
       attachSplitters(ctx);
+      const main = ctx.root.querySelector<HTMLElement>('.st-main');
+      if (main) {
+        this.layout = new StudioLayoutController(main, () => {
+          resizeViewport(ctx);
+          requestStudioRender(ctx);
+          if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
+        });
+      }
       attachCollapsibleBoxes(ctx.root);
       attachNumericScrubbing(ctx.root);
       ctx.unsubStore = ctx.store.subscribe((kind) => {
@@ -168,7 +179,7 @@ export class ModelStudioPanel {
       });
       ctx.mounted = true;
       this.unregisterCommands = appCommands.register(
-        createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo() }),
+        createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo(), layout: () => this.layout }),
       );
       captureCompareSnap(ctx);
     }
@@ -537,6 +548,8 @@ export class ModelStudioPanel {
     ctx.disposed = true;
     this.unregisterCommands?.();
     this.unregisterCommands = null;
+    this.layout?.dispose();
+    this.layout = null;
     ctx.active = false;
     if (ctx.raf) {
       cancelAnimationFrame(ctx.raf);

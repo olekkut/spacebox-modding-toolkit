@@ -10,10 +10,13 @@ import { deleteSelectedPart, duplicateSelected } from './outliner-and-inspector'
 import { setActiveLayer, setBrushSize, setDrawTool } from './pixel-painter';
 import { selectedElement, type DrawTool, type StudioContext, type ViewportTool } from './studio-state-and-shell';
 import { setEditMode, setViewportTool, toggleGizmoSpace } from './viewport-gizmos';
+import type { StudioLayoutController } from './studio-layout';
 
 export interface StudioCommandHooks {
   undo(): void;
   redo(): void;
+  /** Centre split and side columns; null before the workspace is laid out. */
+  layout?(): StudioLayoutController | null;
 }
 
 type El = HTMLElement & { disabled?: boolean; checked?: boolean; value?: string };
@@ -151,6 +154,26 @@ export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHoo
       label,
       checked: () => ctx.store.activeLayer === layer,
       run: () => setActiveLayer(ctx, layer),
+    })),
+
+    // Layout
+    {
+      id: 'studio.layout.balanced',
+      label: 'Balanced Split',
+      title: 'Keep the texture editor and the 3D view sharing the centre as the window changes size',
+      enabled: () => Boolean(hooks.layout?.()),
+      checked: () => hooks.layout?.()?.prefs.center === 'balanced',
+      run: () => {
+        const l = hooks.layout?.();
+        l?.setCenter(l.prefs.center === 'balanced' ? 'classic' : 'balanced');
+      },
+    },
+    ...(['left', 'right'] as const).map((side): Command => ({
+      id: `studio.side.${side}`,
+      label: side === 'left' ? 'Left Panels' : 'Right Panels',
+      enabled: () => Boolean(hooks.layout?.()),
+      checked: () => hooks.layout?.()?.isFolded(side) === false,
+      run: () => hooks.layout?.()?.toggleSide(side),
     })),
 
     // Camera

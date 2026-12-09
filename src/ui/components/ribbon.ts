@@ -150,6 +150,9 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
     ] },
     { name: 'View', buttons: [
       b('rb-uvpane', 'UV Pane', 'uvPane', 'Show or hide the 2D UV / pixel pane', { action: 'studio:toggle-uv-pane' }, `${S}.st-main.uv-hidden`, true),
+      b('rb-balanced', 'Balanced Split', 'balancedSplit', 'Keep the texture editor and the 3D view sharing the centre as the window changes size (double-click the divider for half and half)', { command: 'studio.layout.balanced' }, undefined, undefined, 'Layout'),
+      b('rb-side-left', 'Left Panels', 'panelLeft', 'Show or fold the left panels (they fold by themselves on narrow windows)', { command: 'studio.side.left' }, undefined, undefined, 'Layout'),
+      b('rb-side-right', 'Right Panels', 'panelRight', 'Show or fold the right panels (they fold by themselves on narrow windows)', { command: 'studio.side.right' }, undefined, undefined, 'Layout'),
     ] },
     { name: 'Camera', buttons: [
       b('rb-cam-home', 'Home', 'home', 'Isometric home view', { command: 'studio.camera.home' }),

@@ -39,7 +39,7 @@
       ::-webkit-scrollbar-thumb:hover { background: #50505c; }
       html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.38 "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
       code, .mono { font-family: "Cascadia Mono", Consolas, monospace; }
-      #app { display: grid; grid-template-rows: 30px 64px 1fr 22px; height: calc(100vh / var(--ui-scale, 1)); width: calc(100vw / var(--ui-scale, 1)); }
+      #app { display: grid; grid-template-rows: 30px 64px 1fr 22px; grid-template-columns: minmax(0, 1fr); height: calc(100vh / var(--ui-scale, 1)); width: calc(100vw / var(--ui-scale, 1)); }
       header, footer { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
       footer { border-bottom: 0; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; justify-content: space-between; gap: 10px; }
       footer a { color: var(--text); text-decoration: none; }
@@ -537,6 +537,21 @@
       .st-colorrow input[type=color] { width: 30px; height: 22px; padding: 1px; cursor: pointer; }
       .st-swatches { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
       .st-swatch { width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 2px; border: 1px solid #0009; }
+      /* Folded side columns (src/ui/studio/studio-layout.ts): a 28 px strip with a vertical label. */
+      .st-main.side-folded-left { --st-c1: 28px; }
+      .st-main.side-folded-right { --st-c4: 28px; }
+      .st-main.side-folded-left > .st-side-left > :not(.st-side-strip),
+      .st-main.side-folded-right > .st-side-right > :not(.st-side-strip) { display: none !important; }
+      .st-side-strip { display: none; }
+      .st-main.side-folded-left > .st-side-left > .st-side-strip,
+      .st-main.side-folded-right > .st-side-right > .st-side-strip {
+        display: flex; align-items: center; justify-content: flex-start; width: 28px; min-width: 28px; height: 100%;
+        padding: 10px 0; margin: 0; border: 0; border-radius: 0; background: var(--panel); color: var(--dim);
+        writing-mode: vertical-rl; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+      }
+      .st-main.side-folded-left > .st-side-left > .st-side-strip { transform: rotate(180deg); border-left: 1px solid var(--line); }
+      .st-main.side-folded-right > .st-side-right > .st-side-strip { border-left: 1px solid var(--line); }
+      .st-side-strip:hover, .st-side-strip:focus-visible { color: var(--text); background: var(--panel2); }
       /* Palette strip (module panel, src/ui/studio/panels/palette-panel.ts) */
       .pal-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 7px; font-size: 11px; }
       .pal-cur { display: flex; align-items: center; gap: 6px; }
