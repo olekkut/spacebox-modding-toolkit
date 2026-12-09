@@ -13,7 +13,7 @@ import {
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
-  attachSplitters, bindOutlinerToolbar, deleteSelectedPart,
+  attachSplitters, bindTransformUnits, createStudioOutlinerPanel, deleteSelectedPart,
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
@@ -40,7 +40,7 @@ import { mountModeLine } from './studio/panels/mode-line';
 import { gridStepLabel } from '../core/studio/grid-snap';
 import type { PanelInstance } from './workspace/panel';
 import { PRESET_COLORS } from './components/color-picker';
-import type { PanelDef } from './workspace/panel';
+import { mountPanel, type PanelDef } from './workspace/panel';
 import { createPalettePanel } from './studio/panels/palette-panel';
 import { createHistoryPanel } from './studio/panels/history-panel';
 import { setActiveColor } from './studio/pixel-painter';
@@ -436,7 +436,10 @@ export class ModelStudioPanel {
   private bindAllEvents(): void {
     const ctx = this.ctx;
     bindUvAndTextureSlotEvents(ctx);
-    bindOutlinerToolbar(ctx);
+    // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
+    const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
+    if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
+    bindTransformUnits(ctx);
     bindBlockExplorerAndIo(ctx);
     bindViewportToolbarAndGizmos(ctx);
     bindPixelPainterAndCanvasEvents(ctx);
@@ -613,6 +616,8 @@ export class ModelStudioPanel {
     ctx.disposed = true;
     this.unregisterCommands?.();
     this.unregisterCommands = null;
+    this.ctx.outlinerPanel?.dispose();
+    this.ctx.outlinerPanel = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

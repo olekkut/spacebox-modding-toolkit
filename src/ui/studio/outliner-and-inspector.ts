@@ -1,4 +1,4 @@
-// Col 4 Parts Outliner tree (inline rename, hide, lock, origin toggle, part add/duplicate/delete/unwrap),
+// Parts Outliner wiring (the window itself is panels/outliner-panel.ts) and part add/duplicate/delete/Auto-UV,
 // 3D Element Transform Inspector, and 3-column Splitter setup for ModelStudioPanel.
 
 import {
@@ -27,8 +27,9 @@ import {
   type V3,
 } from '../../core/model-studio';
 import { escapeHtml } from '../../core/syntax-highlight';
+import type { PanelDef } from '../workspace/panel';
+import { createOutlinerPanel, type OutlinerView } from './panels/outliner-panel';
 import { loadGraphicsPrefs } from '../components/graphics-prefs';
-import { iconSvg, treeIconSvg } from '../components/icons';
 import { Splitter, attachNumericScrubbing } from '../components/splitter';
 import { renderCanvas2d, slotThumbUrl } from './canvas-2d-renderer';
 import {
@@ -77,189 +78,78 @@ export function duplicateSelected(ctx: StudioContext): void {
   ctx.cb.onStatus(`Duplicated "${sel.name}"`);
 }
 
+/** Redraws the Parts Outliner window (a module panel, see panels/outliner-panel.ts) when it is mounted. */
 export function renderOutliner(ctx: StudioContext): void {
-  const list = q(ctx, '#st-outliner');
+  ctx.outlinerPanel?.onShow?.();
+}
+
+/** What the Parts Outliner shows, read from the open block. */
+export function outlinerView(ctx: StudioContext): OutlinerView {
   const p = ctx.store.project;
-  const open = (k: string) => !ctx.olClosed.has(k);
-  const tri = (k: string) =>
-    `<button type="button" class="ol-tri" data-ol-toggle="${k}" title="Expand / collapse">${open(k) ? '&#9662;' : '&#9656;'}</button>`;
-  const pad = (depth: number) => `style="padding-left:${4 + depth * 14}px"`;
-  const originOn = ctx.originHelpers[0]?.visible !== false;
   const slots: StudioTextureSlot[] = p.textures?.length
     ? p.textures
     : [{ ...(p.texture as StudioTextureSlot), id: '', name: `${p.meta.texName || p.meta.blockId}.png` }];
-  const activeSlot = activeTextureSlotId(p);
-  const rows: string[] = [];
-  rows.push(
-    `<div class="ol-row ol-root" ${pad(0)}>${tri('root')}${treeIconSvg('assembly')}<span class="ol-name"><b>${escapeHtml(p.meta.name || p.meta.blockId)}</b> <small>(${escapeHtml(p.meta.blockId)})</small></span></div>`,
-  );
-  if (open('root')) {
-    rows.push(
-      `<div class="ol-row" data-ol="meta" tabindex="0" ${pad(1)} title="Spacebox block properties"><span class="ol-tri"></span>${treeIconSvg('settings')}<span class="ol-name">Block Definition</span></div>`,
-    );
-    rows.push(
-      `<div class="ol-row" data-ol="origin" ${pad(1)} title="Origin and FrontDirection arrow"><span class="ol-tri"></span>${treeIconSvg('origin')}<span class="ol-name">Origin / FrontDirection</span><span class="ol-acts"><button type="button" class="ol-eye${originOn ? '' : ' off'}" data-ol-origin="1" title="Show / hide the origin axes">${iconSvg('eye', 12)}</button></span></div>`,
-    );
-    rows.push(
-      `<div class="ol-row" ${pad(1)}>${tri('tex')}${treeIconSvg('textures')}<span class="ol-name">Textures <small>${slots.length}</small></span></div>`,
-    );
-    if (open('tex')) {
-      for (const sl of slots) {
-        rows.push(
-          `<div class="ol-row ol-tex${sl.id === activeSlot ? ' sel' : ''}" data-ol-slot="${escapeHtml(sl.id)}" tabindex="0" ${pad(2)} title="Edit ${escapeHtml(sl.name)}"><span class="ol-tri"></span><img src="${slotThumbUrl(ctx, sl)}" alt="" width="14" height="14" class="ol-thumb" /><span class="ol-name">${escapeHtml(sl.name)}</span><small class="ol-dim">${sl.width}x${sl.height}</small></div>`,
-        );
-      }
-    }
-    rows.push(
-      `<div class="ol-row" ${pad(1)}>${tri('geo')}${treeIconSvg('group')}<span class="ol-name">Parts <small>${p.elements.length}</small></span></div>`,
-    );
-    if (open('geo')) {
-      for (const el of p.elements) {
-        const sel = el.id === ctx.store.selectedPartId ? ' sel' : '';
-        const vis = el.visible !== false;
-        const icon =
-          el.kind === 'box' ? treeIconSvg('box') : el.kind === 'cylinder' ? treeIconSvg('cylinder') : treeIconSvg('mesh');
-        rows.push(`<div class="st-el ol-row ol-part${sel}${vis ? '' : ' hidden-part'}${el.locked ? ' locked' : ''}" data-id="${el.id}" tabindex="0" ${pad(2)} title="${el.kind} part (double-click the name or press F2 to rename)">
-          <span class="ol-tri"></span>${icon}
-          <span class="st-elname ol-name" data-ol-rename="${el.id}">${escapeHtml(el.name)}</span>
-          <span class="ol-acts">
-            <button type="button" class="st-eye ol-eye${vis ? '' : ' off'}" data-eye="${el.id}" title="Show / hide part">${iconSvg('eye', 12)}</button>
-            <button type="button" class="ol-lock${el.locked ? ' on' : ''}" data-lock="${el.id}" title="Lock / unlock part">${iconSvg('lock', 12)}</button>
-          </span>
-        </div>`);
-      }
-    }
-  }
-  list.innerHTML = rows.join('');
-  list.classList.add('ol-tree');
+  return {
+    blockName: p.meta.name || p.meta.blockId,
+    blockId: p.meta.blockId,
+    slots: slots.map((sl) => ({ id: sl.id, name: sl.name, width: sl.width, height: sl.height, thumb: slotThumbUrl(ctx, sl) })),
+    activeSlot: activeTextureSlotId(p),
+    parts: p.elements.map((el) => ({ id: el.id, name: el.name, kind: el.kind, visible: el.visible !== false, locked: Boolean(el.locked) })),
+    selectedPartId: ctx.store.selectedPartId,
+    originOn: ctx.originHelpers[0]?.visible !== false,
+  };
 }
 
-export function bindOutliner(ctx: StudioContext): void {
-  const list = q(ctx, '#st-outliner');
-  list.addEventListener('click', (ev) => {
-    const t = ev.target as HTMLElement;
-    const btn = t.closest<HTMLButtonElement>('button');
-    if (btn?.dataset.olToggle) {
-      const k = btn.dataset.olToggle;
-      if (ctx.olClosed.has(k)) ctx.olClosed.delete(k);
-      else ctx.olClosed.add(k);
-      renderOutliner(ctx);
-      return;
-    }
-    if (btn?.dataset.olOrigin) {
-      const on = !(ctx.originHelpers[0]?.visible !== false);
-      for (const h of ctx.originHelpers) h.visible = on;
-      renderOutliner(ctx);
-      return;
-    }
-    if (btn?.dataset.eye) {
-      const el = ctx.store.project.elements.find((x) => x.id === btn.dataset.eye);
-      if (el) {
-        pushStudioUndo(ctx);
-        el.visible = el.visible === false;
-        ctx.syncAll();
-      }
-      return;
-    }
-    if (btn?.dataset.lock) {
-      const el = ctx.store.project.elements.find((x) => x.id === btn.dataset.lock);
-      if (el) {
-        pushStudioUndo(ctx);
-        el.locked = !el.locked;
-        renderOutliner(ctx);
-        renderElementProps(ctx);
-        syncTransformGizmo(ctx);
-        ctx.cb.onStatus(`${el.name} ${el.locked ? 'locked' : 'unlocked'}`);
-      }
-      return;
-    }
-    const row = t.closest<HTMLElement>('.ol-row');
-    if (!row) return;
-    if (row.dataset.ol === 'meta') {
-      ctx.root.querySelector<HTMLButtonElement>('#st-rtabs button[data-rtab="block"]')?.click();
-      return;
-    }
-    if (row.dataset.olSlot !== undefined) {
-      selectTextureSlot(ctx, row.dataset.olSlot);
-      renderOutliner(ctx);
-      return;
-    }
-    if (row.dataset.id) {
-      ctx.store.selectedPartId = row.dataset.id;
-      renderOutliner(ctx);
+function partById(ctx: StudioContext, id: string): StudioElement | undefined {
+  return ctx.store.project.elements.find((x) => x.id === id);
+}
+
+/** The Parts Outliner window bound to this studio. */
+export function createStudioOutlinerPanel(ctx: StudioContext): PanelDef {
+  return createOutlinerPanel({
+    view: () => outlinerView(ctx),
+    selectPart: (id) => {
+      ctx.store.selectedPartId = id;
       renderElementProps(ctx);
       rebuildMeshOnly(ctx);
       syncTransformGizmo(ctx);
       renderCanvas2d(ctx);
-    }
+    },
+    selectSlot: (id) => selectTextureSlot(ctx, id),
+    openBlockProps: () => ctx.root.querySelector<HTMLButtonElement>('#st-rtabs button[data-rtab="block"]')?.click(),
+    toggleOrigin: () => {
+      const on = !(ctx.originHelpers[0]?.visible !== false);
+      for (const h of ctx.originHelpers) h.visible = on;
+    },
+    togglePartVisible: (id) => {
+      const el = partById(ctx, id);
+      if (!el) return;
+      pushStudioUndo(ctx);
+      el.visible = el.visible === false;
+      ctx.syncAll();
+    },
+    togglePartLock: (id) => {
+      const el = partById(ctx, id);
+      if (!el) return;
+      pushStudioUndo(ctx);
+      el.locked = !el.locked;
+      renderElementProps(ctx);
+      syncTransformGizmo(ctx);
+      ctx.cb.onStatus(`${el.name} ${el.locked ? 'locked' : 'unlocked'}`);
+    },
+    renamePart: (id, name) => {
+      const el = partById(ctx, id);
+      if (!el) return;
+      pushStudioUndo(ctx);
+      el.name = name;
+      ctx.syncAll();
+    },
+    addBox: () => addBoxPart(ctx),
+    addCylinder: () => addCylinderPart(ctx),
+    duplicate: () => duplicateSelected(ctx),
+    remove: () => deleteSelectedPart(ctx),
+    autoUv: () => autoUvParts(ctx),
   });
-  // Keyboard: Enter / Space picks the focused row, Up / Down move between rows.
-  list.addEventListener('keydown', (ev) => {
-    const row = ev.target as HTMLElement;
-    if (!row.classList?.contains('ol-row')) return;
-    if (ev.key === 'Enter' || ev.key === ' ') {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const key = row.dataset.id ?? row.dataset.olSlot ?? row.dataset.ol;
-      row.click();
-      if (key !== undefined) {
-        const again = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')].find(
-          (r) => (r.dataset.id ?? r.dataset.olSlot ?? r.dataset.ol) === key,
-        );
-        again?.focus();
-      }
-    } else if (ev.key === 'F2' && row.dataset.id) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const span = row.querySelector<HTMLElement>('[data-ol-rename]');
-      if (span) startPartRename(span);
-    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-      const rows = [...list.querySelectorAll<HTMLElement>('.ol-row[tabindex]')];
-      const next = rows[rows.indexOf(row) + (ev.key === 'ArrowDown' ? 1 : -1)];
-      if (next) {
-        ev.preventDefault();
-        next.focus();
-      }
-    }
-  });
-  list.addEventListener('dblclick', (ev) => {
-    const span = (ev.target as HTMLElement).closest<HTMLElement>('[data-ol-rename]');
-    if (span) startPartRename(span);
-  });
-  /** Swaps a part's name in the outliner for a text field (double-click or F2). */
-  function startPartRename(span: HTMLElement): void {
-    const id = span.dataset.olRename;
-    const el = id ? ctx.store.project.elements.find((x) => x.id === id) : undefined;
-    if (!el) return;
-    const inp = document.createElement('input');
-    inp.type = 'text';
-    inp.value = el.name;
-    inp.className = 'ol-rename';
-    span.replaceWith(inp);
-    inp.focus();
-    inp.select();
-    let done = false;
-    const finish = (commit: boolean) => {
-      if (done) return;
-      done = true;
-      const v = inp.value.trim();
-      if (commit && v && v !== el.name) {
-        pushStudioUndo(ctx);
-        el.name = v;
-        ctx.syncAll();
-      } else {
-        renderOutliner(ctx);
-      }
-    };
-    // Enter and Esc hand focus back to the part's row, so the outliner can be used on from the keyboard.
-    const refocus = () => [...list.querySelectorAll<HTMLElement>('.ol-part')].find((r) => r.dataset.id === id)?.focus();
-    inp.addEventListener('keydown', (k) => {
-      if (k.key === 'Enter') { finish(true); refocus(); }
-      else if (k.key === 'Escape') { finish(false); refocus(); }
-      k.stopPropagation();
-    });
-    inp.addEventListener('blur', () => finish(true));
-  }
 }
 
 /** Remembered across parts and sessions; centre keeps the old behaviour. */
@@ -546,44 +436,46 @@ function armSurfacePlacement(ctx: StudioContext, el: StudioElement): void {
   ctx.cb.onStatus(`Click a face to place "${el.name}" on it (Esc keeps it here)`);
 }
 
-export function bindOutlinerToolbar(ctx: StudioContext): void {
-  bindOutliner(ctx);
-  q(ctx, '#st-add-box').addEventListener('click', () => {
-    const proj = ctx.store.project;
-    pushStudioUndo(ctx);
-    const b = createBoxElement({ name: `Cube ${proj.elements.length + 1}` });
-    proj.elements.push(b);
-    ctx.store.selectedPartId = b.id;
-    allocateElementUv(proj, b);
-    allocateGpuTextures(ctx);
-    ctx.syncAll();
-    armSurfacePlacement(ctx, b);
+export function addBoxPart(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  pushStudioUndo(ctx);
+  const b = createBoxElement({ name: `Cube ${proj.elements.length + 1}` });
+  proj.elements.push(b);
+  ctx.store.selectedPartId = b.id;
+  allocateElementUv(proj, b);
+  allocateGpuTextures(ctx);
+  ctx.syncAll();
+  armSurfacePlacement(ctx, b);
+}
+
+export function addCylinderPart(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  pushStudioUndo(ctx);
+  const c = createCylinderElement({
+    name: `Cylinder ${proj.elements.length + 1}`,
+    segments: loadGraphicsPrefs().cylinderSegments,
   });
-  q(ctx, '#st-add-cyl').addEventListener('click', () => {
-    const proj = ctx.store.project;
-    pushStudioUndo(ctx);
-    const c = createCylinderElement({
-      name: `Cylinder ${proj.elements.length + 1}`,
-      segments: loadGraphicsPrefs().cylinderSegments,
-    });
-    proj.elements.push(c);
-    ctx.store.selectedPartId = c.id;
-    allocateElementUv(proj, c);
-    allocateGpuTextures(ctx);
-    ctx.syncAll();
-    armSurfacePlacement(ctx, c);
-  });
-  q(ctx, '#st-dup-el').addEventListener('click', () => duplicateSelected(ctx));
-  q(ctx, '#st-del-el').addEventListener('click', () => deleteSelectedPart(ctx));
-  q(ctx, '#st-unwrap').addEventListener('click', () => {
-    pushStudioUndo(ctx);
-    autoUnwrapProject(ctx.store.project, { preservePixels: true });
-    redetectCubeMapping(ctx);
-    allocateGpuTextures(ctx);
-    ctx.syncAll();
-    emitStoreChange(ctx, 'paint');
-    ctx.cb.onStatus('Auto-unwrapped: each part has its own UV island, pixels preserved');
-  });
+  proj.elements.push(c);
+  ctx.store.selectedPartId = c.id;
+  allocateElementUv(proj, c);
+  allocateGpuTextures(ctx);
+  ctx.syncAll();
+  armSurfacePlacement(ctx, c);
+}
+
+/** Gives every part its own UV island and keeps its current look. */
+export function autoUvParts(ctx: StudioContext): void {
+  pushStudioUndo(ctx);
+  autoUnwrapProject(ctx.store.project, { preservePixels: true });
+  redetectCubeMapping(ctx);
+  allocateGpuTextures(ctx);
+  ctx.syncAll();
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus('Auto-unwrapped: each part has its own UV island, pixels preserved');
+}
+
+/** Pixels / block units switch on the Transform window. */
+export function bindTransformUnits(ctx: StudioContext): void {
   q(ctx, '#st-units').addEventListener('change', (e) => {
     ctx.unitMode = (e.target as HTMLSelectElement).value as 'px' | 'block';
     renderElementProps(ctx);

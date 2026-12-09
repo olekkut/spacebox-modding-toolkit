@@ -6,7 +6,7 @@
 
 import type { TextureLayer } from '../../core/model-studio';
 import type { Command } from '../commands/registry';
-import { deleteSelectedPart, duplicateSelected } from './outliner-and-inspector';
+import { addBoxPart, addCylinderPart, autoUvParts, deleteSelectedPart, duplicateSelected } from './outliner-and-inspector';
 import { setActiveLayer, setBrushSize, setDrawTool } from './pixel-painter';
 import { selectedElement, type DrawTool, type StudioContext, type ViewportTool } from './studio-state-and-shell';
 import { setEditMode, setViewportTool, toggleGizmoSpace } from './viewport-gizmos';
@@ -106,8 +106,8 @@ export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHoo
 
     // Create
     legacy(ctx, 'studio.block.new', 'New Block', `${S}new-block`),
-    legacy(ctx, 'studio.part.addBox', '+ Cube', `${S}add-box`),
-    legacy(ctx, 'studio.part.addCylinder', '+ Cylinder', `${S}add-cyl`),
+    { id: 'studio.part.addBox', label: '+ Cube', run: () => addBoxPart(ctx) },
+    { id: 'studio.part.addCylinder', label: '+ Cylinder', run: () => addCylinderPart(ctx) },
     { id: 'studio.part.duplicate', label: 'Duplicate', shortcut: 'Ctrl+D', enabled: hasPart, run: () => duplicateSelected(ctx) },
     {
       id: 'studio.part.delete',
@@ -139,7 +139,7 @@ export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHoo
     legacy(ctx, 'studio.part.bakeRotation', 'Bake', 'button[data-qact="rot-bake"]'),
 
     // UV
-    legacy(ctx, 'studio.uv.auto', 'Auto-UV', `${S}unwrap`),
+    { id: 'studio.uv.auto', label: 'Auto-UV', run: () => autoUvParts(ctx) },
     selectValue(ctx, 'studio.uv.boxNet', 'Box Net', `${S}uv-mode`, 'box'),
 
     // Stamp

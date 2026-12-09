@@ -927,7 +927,8 @@
       #ws-studio .st-main.layout-2d > #st-vp-wrap { margin: 0 !important; border: 0 !important; }
       #ws-studio .st-col:last-child:not(.dock-zone-empty):not(.is-collapsed) { margin-left: var(--dock-inner-gap, 6px); }
       #st-pane-parts, #st-pane-block { display: flex; flex-direction: column; gap: var(--dock-inner-gap, 6px); min-height: 0; }
-      #st-pane-parts { flex: 1 1 auto; }
+      /* Never shrinks below its windows (they would spill over the ones below); the column scrolls instead. */
+      #st-pane-parts { flex: 1 0 auto; }
       #st-pane-parts:not(:has(.dock-panel:not(.dock-closed))),
       #st-pane-block:not(:has(.dock-panel:not(.dock-closed))) { display: none; }
       #ws-studio .st-center { border-radius: var(--dock-radius, 8px); border: 1px solid #2e2e36; overflow: hidden; }

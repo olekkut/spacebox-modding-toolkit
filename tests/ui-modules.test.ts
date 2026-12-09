@@ -3,6 +3,7 @@ import { bridgeField, createSlice } from '../src/ui/state/slice';
 import { bridgeStudioState, createStudioState } from '../src/ui/studio/studio-state';
 import { createPalettePanel, normalizeHex } from '../src/ui/studio/panels/palette-panel';
 import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/history-panel';
+import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src/ui/studio/panels/outliner-panel';
 import { mountPanel } from '../src/ui/workspace/panel';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -156,5 +157,80 @@ describe('history panel', () => {
     expect(host.querySelector('#st-history-count')!.textContent).toBe('1 steps');
     inst.dispose();
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('parts outliner panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  function view(over: Partial<OutlinerView> = {}): OutlinerView {
+    return {
+      blockName: 'Crate <1>',
+      blockId: 'crate',
+      slots: [{ id: '', name: 'crate.png', width: 16, height: 16, thumb: 'data:,' }],
+      activeSlot: '',
+      parts: [
+        { id: 'a', name: 'Body', kind: 'box', visible: true, locked: false },
+        { id: 'b', name: 'Lid', kind: 'cylinder', visible: false, locked: true },
+      ],
+      selectedPartId: 'a',
+      originOn: true,
+      ...over,
+    };
+  }
+
+  it('draws the tree and folds nodes', () => {
+    const html = outlinerRowsHtml(view(), new Set());
+    expect(html).toContain('Crate &lt;1&gt;');
+    expect(html).toContain('data-ol-slot=""');
+    expect(html).toMatch(/ol-part sel[^"]*" data-id="a"/);
+    expect(html).toMatch(/ol-part hidden-part locked" data-id="b"/);
+    const folded = outlinerRowsHtml(view(), new Set(['geo']));
+    expect(folded).not.toContain('data-id="a"');
+    expect(folded).toContain('data-ol-slot=""');
+    expect(outlinerRowsHtml(view(), new Set(['root']))).not.toContain('data-ol="meta"');
+  });
+
+  it('runs its actions from rows and buttons, renames, and lets go when disposed', () => {
+    let v = view();
+    const calls: string[] = [];
+    const def = createOutlinerPanel({
+      view: () => v,
+      selectPart: (id) => { calls.push(`select ${id}`); v = { ...v, selectedPartId: id }; },
+      selectSlot: (id) => calls.push(`slot ${id}`),
+      openBlockProps: () => calls.push('props'),
+      toggleOrigin: () => calls.push('origin'),
+      togglePartVisible: (id) => calls.push(`eye ${id}`),
+      togglePartLock: (id) => calls.push(`lock ${id}`),
+      renamePart: (id, name) => calls.push(`rename ${id} ${name}`),
+      addBox: () => calls.push('box'),
+      addCylinder: () => calls.push('cyl'),
+      duplicate: () => calls.push('dup'),
+      remove: () => calls.push('del'),
+      autoUv: () => calls.push('uv'),
+    });
+    expect(def.id).toBe('st-outliner');
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+    for (const id of ['#st-add-box', '#st-add-cyl', '#st-dup-el', '#st-del-el', '#st-unwrap']) q(id).click();
+    q('#st-outliner .ol-part[data-id="b"]').click();
+    expect(q('#st-outliner .ol-part[data-id="b"]').className).toContain('sel'); // redrawn after the pick
+    q('#st-outliner button[data-lock="a"]').click();
+    q('#st-outliner [data-ol="meta"]').click();
+    // Rename: double-click the name, type, Enter.
+    q('#st-outliner [data-ol-rename="a"]').dispatchEvent({ type: 'dblclick', target: q('#st-outliner [data-ol-rename="a"]') });
+    const inp = q('#st-outliner input.ol-rename');
+    inp.value = 'Base';
+    inp.dispatchEvent({ type: 'keydown', key: 'Enter', stopPropagation() {} });
+    expect(calls).toEqual(['box', 'cyl', 'dup', 'del', 'uv', 'select b', 'lock a', 'props', 'rename a Base']);
+    // Folding is the panel's own state.
+    q('#st-outliner button[data-ol-toggle="geo"]').click();
+    expect(host.querySelector('#st-outliner .ol-part')).toBeNull();
+    inst.dispose();
+    q('#st-add-box').click();
+    expect(calls.filter((c) => c === 'box')).toHaveLength(1);
   });
 });

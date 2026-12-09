@@ -252,4 +252,11 @@ Build order (each step also delivers part of the balanced layout):
 - [ ] 6. Remaining panels moved into modules; the big template removed.
   - [x] History (`src/ui/studio/panels/history-panel.ts`), out of the workspace shell. A module window that shares
     tabs with another (`defaultTabWith`) now starts right after it in the column.
-  - [ ] Outliner, Block properties, Textures, Transform, the texture canvas and the viewport (the template's parts).
+  - [x] Parts Outliner (`src/ui/studio/panels/outliner-panel.ts`). The panel builds its header, buttons and tree,
+    keeps its own folded nodes, and changes the block only through the actions it is given
+    (`createStudioOutlinerPanel` in `outliner-and-inspector.ts`). The workspace mounts it into an empty slot in the
+    right column (`#st-outliner-box`), so the dock finds it where it always was and tests that build the workspace
+    without the shell still see it. `renderOutliner(ctx)` now only asks the panel to redraw. Add Cube, Add Cylinder
+    and Auto-UV are plain functions the commands call, no longer button presses. The parts pane no longer shrinks
+    below its windows, which had let Spacebox Block cover the Outliner; the column scrolls instead.
+  - [ ] Block properties, Textures, Transform, the texture canvas and the viewport (the template's parts).

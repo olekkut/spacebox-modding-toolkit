@@ -22,6 +22,7 @@ import type { CompactColorPicker } from '../components/color-picker';
 import { iconSvg, ribbonIconSvg } from '../components/icons';
 import type { ModHubSection } from '../mod-hub-panel';
 import type { StudioStore } from '../studio-store';
+import type { PanelInstance } from '../workspace/panel';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
@@ -153,7 +154,8 @@ export interface StudioContext {
   tempOrbitLmb: boolean;
   floorGrid: THREE.Object3D | null;
   originHelpers: THREE.Object3D[];
-  olClosed: Set<string>;
+  /** Parts Outliner window, mounted into its slot in the right column. */
+  outlinerPanel: PanelInstance | null;
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -263,7 +265,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
     editMode: 'edit', selectedFace: null, selectedCylSurface: 'side', showAllUvs: false, uvDrag: null,
     slotGpu: new Map(), triFaceNames: [], cursor3dMesh: null, hover3dTexel: null, hover2dPx: null,
     paintVisited: null, activeCrossSession: null, panning2d: null, spaceHeld: false, tempOrbitLmb: false,
-    floorGrid: null, originHelpers: [], olClosed: new Set(),
+    floorGrid: null, originHelpers: [], outlinerPanel: null,
     renderer: null as unknown as THREE.WebGLRenderer,
     scene: new THREE.Scene(),
     camera: new THREE.PerspectiveCamera(45, 1, 0.05, 50),
@@ -617,14 +619,8 @@ export function renderStudioShell(ctx: StudioContext): void {
           <button type="button" data-rtab="block">Spacebox Block</button>
         </div>
         <div id="st-pane-parts">
-          <div class="box">
-            <div class="st-rowhead"><h2>Parts Outliner</h2><button id="st-unwrap" type="button" class="rb-hook" style="padding:2px 7px;font-size:11px" title="Give every part its own UV island and keep its current look">Auto-UV</button></div>
-            <div class="chips rb-hook">
-              <button id="st-add-box" type="button">+ Cube</button><button id="st-add-cyl" type="button">+ Cyl</button>
-              <button id="st-dup-el" type="button" title="Duplicate part [Ctrl+D]">Dup</button><button id="st-del-el" type="button" title="Delete part">Del</button>
-            </div>
-            <div id="st-outliner" class="st-outliner"></div>
-          </div>
+          <!-- Parts Outliner: a module panel (panels/outliner-panel.ts) builds itself in this slot. -->
+          <div class="box module-panel" data-module-panel="st-outliner" id="st-outliner-box"></div>
           <div class="box">
             <div class="st-rowhead"><h2>Transform</h2><select id="st-units"><option value="px">Pixels (16/blk)</option><option value="block">Block Units</option></select></div>
             <div id="st-el-props"></div>
