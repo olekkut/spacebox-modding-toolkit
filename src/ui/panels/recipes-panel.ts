@@ -7,6 +7,7 @@ import { linkPropLabels } from '../components/prop-labels';
 import { refChipHtml } from '../components/ref-chip';
 import type { BlueprintJSON, MachineRecipeCatalog, ProcessingRecipe, CraftingCategories, CraftingCategory, RecipeItem } from '../../core/recipes';
 import { StudioStore } from '../studio-store';
+import type { EntryActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -858,6 +859,148 @@ export class RecipesPanel {
     }
   }
 
+  /**
+   * List actions for the ribbon and the command search. They act on the list of the open tab, like the buttons above
+   * it: blueprints (New, Delete), processing recipes (New, Duplicate, Delete) and categories (New, Delete). Deleting
+   * still asks first.
+   */
+  entryActions(): EntryActions {
+    switch (this.currentSubtab) {
+      case 'crafting': {
+        const selected = () => Boolean(this.selectedBlueprintId && this.store.entities.blueprints.has(this.selectedBlueprintId));
+        return {
+          new: { enabled: () => true, run: () => this.newBlueprint() },
+          delete: { enabled: selected, run: () => this.deleteBlueprint() },
+        };
+      }
+      case 'processing': {
+        const selected = () =>
+          Boolean(this.store.entities.machineRecipes.get(this.selectedMachineType)?.Recipes[this.selectedMachineRecipeIndex]);
+        return {
+          new: { enabled: () => this.store.entities.machineRecipes.size > 0, run: () => this.newMachineRecipe() },
+          duplicate: { enabled: selected, run: () => this.duplicateMachineRecipe() },
+          delete: { enabled: selected, run: () => this.deleteMachineRecipe() },
+        };
+      }
+      case 'categories': {
+        const selected = () =>
+          Boolean(this.store.entities.categories?.Categories.some((c) => c.Id === this.selectedCategoryId));
+        return {
+          new: { enabled: () => Boolean(this.store.entities.categories?.Categories), run: () => this.newCategory() },
+          delete: { enabled: selected, run: () => this.deleteCategory() },
+        };
+      }
+      default:
+        return {};
+    }
+  }
+
+  private newBlueprint(): void {
+    let baseId = 'new_recipe';
+    let n = 1;
+    while (this.store.entities.blueprints.has(n === 1 ? baseId : `${baseId}_${n}`)) {
+      n++;
+    }
+    const newId = n === 1 ? baseId : `${baseId}_${n}`;
+    const newBp: BlueprintJSON = {
+      Product: { Item: newId, Quantity: 1 },
+      Ingredients: [{ Item: 'iron_plate', Quantity: 2 }],
+      Category: 'Blocks',
+    };
+    // New entries go to the very top of the list: rebuild the map with the new blueprint first.
+    this.store.entities.blueprints = new Map([[newId, newBp], ...this.store.entities.blueprints]);
+    this.selectedBlueprintId = newId;
+    this.saveBlueprintChanges(newId, 'Create New Blueprint', newBp, null);
+    this.render();
+  }
+
+  private deleteBlueprint(): void {
+    if (!this.selectedBlueprintId || !this.store.entities.blueprints.has(this.selectedBlueprintId)) return;
+    if (confirm(`Delete blueprint "${this.selectedBlueprintId}"?`)) {
+      const delId = this.selectedBlueprintId!;
+      const oldBp = this.store.entities.blueprints.get(delId);
+      this.store.entities.blueprints.delete(delId);
+      this.selectedBlueprintId = Array.from(this.store.entities.blueprints.keys())[0] ?? null;
+      this.saveBlueprintChanges(delId, 'Delete Blueprint', null, oldBp ? JSON.parse(JSON.stringify(oldBp)) : null);
+      this.render();
+    }
+  }
+
+  private newMachineRecipe(): void {
+    // In "All" the list starts with the first machine type, so a new recipe added there is the very first row.
+    if (this.procFilterType !== 'all') this.selectedMachineType = this.procFilterType;
+    else this.selectedMachineType = Array.from(this.store.entities.machineRecipes.keys()).sort()[0] ?? this.selectedMachineType;
+    const catalog = this.store.entities.machineRecipes.get(this.selectedMachineType);
+    if (catalog) {
+      catalog.Recipes.unshift({
+        DurationSec: 5.0,
+        Ingredient: { Item: 'iron_ore', Quantity: 1 },
+        Product: { Item: 'iron_ingot', Quantity: 1 },
+      });
+      this.selectedMachineRecipeIndex = 0;
+      this.saveMachineChanges(this.selectedMachineType, `Add Recipe to ${this.selectedMachineType}`);
+      this.render();
+    }
+  }
+
+  private duplicateMachineRecipe(): void {
+    const cat = this.store.entities.machineRecipes.get(this.selectedMachineType);
+    const r = cat?.Recipes[this.selectedMachineRecipeIndex];
+    if (!cat || !r) return;
+    cat.Recipes.unshift(JSON.parse(JSON.stringify(r)));
+    this.selectedMachineRecipeIndex = 0;
+    this.saveMachineChanges(this.selectedMachineType, 'Duplicate Recipe');
+    this.render();
+  }
+
+  private deleteMachineRecipe(): void {
+    const catalog = this.store.entities.machineRecipes.get(this.selectedMachineType);
+    if (!catalog?.Recipes[this.selectedMachineRecipeIndex]) return;
+    if (confirm('Delete this processing recipe?')) {
+      catalog.Recipes.splice(this.selectedMachineRecipeIndex, 1);
+      this.selectedMachineRecipeIndex = Math.max(0, catalog.Recipes.length - 1);
+      this.saveMachineChanges(this.selectedMachineType, `Delete Recipe from ${this.selectedMachineType}`);
+      this.render();
+    }
+  }
+
+  private newCategory(): void {
+    const cats = this.store.entities.categories?.Categories;
+    if (cats) {
+      let baseId = 'new_category';
+      let n = 1;
+      while (cats.some((c) => c.Id === (n === 1 ? baseId : `${baseId}_${n}`))) {
+        n++;
+      }
+      const newId = n === 1 ? baseId : `${baseId}_${n}`;
+      cats.unshift({
+        Id: newId,
+        Name: 'New Category',
+        Icon: 'icon_default',
+        Group: 'Blocks',
+        Row: 1,
+      });
+      this.selectedCategoryId = newId;
+      this.saveCategoryChanges('Add Category');
+      this.render();
+    }
+  }
+
+  private deleteCategory(): void {
+    const cats = this.store.entities.categories?.Categories ?? [];
+    const cat = cats.find((c) => c.Id === this.selectedCategoryId);
+    if (!cat) return;
+    if (confirm(`Delete category "${cat.Id}"?`)) {
+      const idx = cats.indexOf(cat);
+      if (idx >= 0) {
+        cats.splice(idx, 1);
+        this.selectedCategoryId = cats[0]?.Id ?? null;
+        this.saveCategoryChanges('Delete Category');
+        this.render();
+      }
+    }
+  }
+
   private bindCraftingEvents(): void {
     // Search input
     const searchIn = this.container.querySelector('#rcp-bp-search') as HTMLInputElement | null;
@@ -866,25 +1009,8 @@ export class RecipesPanel {
       this.render();
     });
 
-    // New Blueprint
-    this.container.querySelector('#rcp-new-bp-btn')?.addEventListener('click', () => {
-      let baseId = 'new_recipe';
-      let n = 1;
-      while (this.store.entities.blueprints.has(n === 1 ? baseId : `${baseId}_${n}`)) {
-        n++;
-      }
-      const newId = n === 1 ? baseId : `${baseId}_${n}`;
-      const newBp: BlueprintJSON = {
-        Product: { Item: newId, Quantity: 1 },
-        Ingredients: [{ Item: 'iron_plate', Quantity: 2 }],
-        Category: 'Blocks',
-      };
-      // New entries go to the very top of the list: rebuild the map with the new blueprint first.
-      this.store.entities.blueprints = new Map([[newId, newBp], ...this.store.entities.blueprints]);
-      this.selectedBlueprintId = newId;
-      this.saveBlueprintChanges(newId, 'Create New Blueprint', newBp, null);
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#rcp-new-bp-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Delegated Blueprint Card Selection
     const bpListEl = this.container.querySelector('.rcp-bp-list') as HTMLElement | null;
@@ -899,17 +1025,7 @@ export class RecipesPanel {
     const bp = this.store.entities.blueprints.get(this.selectedBlueprintId);
     if (!bp) return;
 
-    // Delete Blueprint
-    this.container.querySelector('#rcp-del-bp-btn')?.addEventListener('click', () => {
-      if (confirm(`Delete blueprint "${this.selectedBlueprintId}"?`)) {
-        const delId = this.selectedBlueprintId!;
-        const oldBp = this.store.entities.blueprints.get(delId);
-        this.store.entities.blueprints.delete(delId);
-        this.selectedBlueprintId = Array.from(this.store.entities.blueprints.keys())[0] ?? null;
-        this.saveBlueprintChanges(delId, 'Delete Blueprint', null, oldBp ? JSON.parse(JSON.stringify(oldBp)) : null);
-        this.render();
-      }
-    });
+    this.container.querySelector('#rcp-del-bp-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Product Item input
     const prodItemIn = this.container.querySelector('#rcp-prod-item') as HTMLInputElement | null;
@@ -1053,15 +1169,8 @@ export class RecipesPanel {
       this.procFilterText = procSearch.value;
       this.render();
     });
-    this.container.querySelector('#rcp-dup-proc-btn')?.addEventListener('click', () => {
-      const cat = this.store.entities.machineRecipes.get(this.selectedMachineType);
-      const r = cat?.Recipes[this.selectedMachineRecipeIndex];
-      if (!cat || !r) return;
-      cat.Recipes.unshift(JSON.parse(JSON.stringify(r)));
-      this.selectedMachineRecipeIndex = 0;
-      this.saveMachineChanges(this.selectedMachineType, 'Duplicate Recipe');
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#rcp-dup-proc-btn')?.addEventListener('click', () => entry.duplicate?.run());
 
     // New Machine Type button
     this.container.querySelector('#rcp-new-machine-btn')?.addEventListener('click', () => {
@@ -1086,23 +1195,7 @@ export class RecipesPanel {
       }
     });
 
-    // Add Recipe button
-    this.container.querySelector('#rcp-new-proc-btn')?.addEventListener('click', () => {
-      // In "All" the list starts with the first machine type, so a new recipe added there is the very first row.
-      if (this.procFilterType !== 'all') this.selectedMachineType = this.procFilterType;
-      else this.selectedMachineType = Array.from(this.store.entities.machineRecipes.keys()).sort()[0] ?? this.selectedMachineType;
-      const catalog = this.store.entities.machineRecipes.get(this.selectedMachineType);
-      if (catalog) {
-        catalog.Recipes.unshift({
-          DurationSec: 5.0,
-          Ingredient: { Item: 'iron_ore', Quantity: 1 },
-          Product: { Item: 'iron_ingot', Quantity: 1 },
-        });
-        this.selectedMachineRecipeIndex = 0;
-        this.saveMachineChanges(this.selectedMachineType, `Add Recipe to ${this.selectedMachineType}`);
-        this.render();
-      }
-    });
+    this.container.querySelector('#rcp-new-proc-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Delegated Recipe Card click
     const procListEl = this.container.querySelector('.rcp-proc-list') as HTMLElement | null;
@@ -1118,15 +1211,7 @@ export class RecipesPanel {
     const recipe = catalog?.Recipes[this.selectedMachineRecipeIndex];
     if (!recipe) return;
 
-    // Delete Recipe
-    this.container.querySelector('#rcp-del-proc-btn')?.addEventListener('click', () => {
-      if (confirm('Delete this processing recipe?')) {
-        catalog.Recipes.splice(this.selectedMachineRecipeIndex, 1);
-        this.selectedMachineRecipeIndex = Math.max(0, catalog.Recipes.length - 1);
-        this.saveMachineChanges(this.selectedMachineType, `Delete Recipe from ${this.selectedMachineType}`);
-        this.render();
-      }
-    });
+    this.container.querySelector('#rcp-del-proc-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // DurationSec
     const durIn = this.container.querySelector('#rcp-proc-duration') as HTMLInputElement | null;
@@ -1224,28 +1309,8 @@ export class RecipesPanel {
       });
     });
 
-    // New Category button
-    this.container.querySelector('#rcp-new-cat-btn')?.addEventListener('click', () => {
-      const cats = this.store.entities.categories?.Categories;
-      if (cats) {
-        let baseId = 'new_category';
-        let n = 1;
-        while (cats.some((c) => c.Id === (n === 1 ? baseId : `${baseId}_${n}`))) {
-          n++;
-        }
-        const newId = n === 1 ? baseId : `${baseId}_${n}`;
-        cats.unshift({
-          Id: newId,
-          Name: 'New Category',
-          Icon: 'icon_default',
-          Group: 'Blocks',
-          Row: 1,
-        });
-        this.selectedCategoryId = newId;
-        this.saveCategoryChanges('Add Category');
-        this.render();
-      }
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#rcp-new-cat-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Category Card click
     this.container.querySelectorAll('.rcp-cat-card').forEach((card) => {
@@ -1259,18 +1324,7 @@ export class RecipesPanel {
     const cat = cats.find((c) => c.Id === this.selectedCategoryId);
     if (!cat) return;
 
-    // Delete Category button
-    this.container.querySelector('#rcp-del-cat-btn')?.addEventListener('click', () => {
-      if (confirm(`Delete category "${cat.Id}"?`)) {
-        const idx = cats.indexOf(cat);
-        if (idx >= 0) {
-          cats.splice(idx, 1);
-          this.selectedCategoryId = cats[0]?.Id ?? null;
-          this.saveCategoryChanges('Delete Category');
-          this.render();
-        }
-      }
-    });
+    this.container.querySelector('#rcp-del-cat-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Id change
     const idIn = this.container.querySelector('#rcp-cat-id') as HTMLInputElement | null;

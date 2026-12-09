@@ -3,6 +3,7 @@ import { createPresetProject } from '../src/core/model-studio';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
 import { GenerationPanel } from '../src/ui/panels/generation-panel';
+import { RecipesPanel } from '../src/ui/panels/recipes-panel';
 import { NO_ENTRY_ACTION, createModCommands } from '../src/ui/mod/mod-commands';
 import type { EntryActionKind } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
@@ -228,5 +229,33 @@ describe('Mod IDE shared state', () => {
     gen.setSubTab('structures');
     expect(Object.keys(gen.entryActions()).sort()).toEqual(['delete', 'new']);
     gen.destroy();
+  });
+
+  it('Recipes list actions follow the open tab, and deleting still asks first', () => {
+    const host = (globalThis as any).document.createElement('div');
+    const rcp = new RecipesPanel(host, store, cb);
+    rcp.render();
+    const g = globalThis as any;
+    const prevConfirm = g.confirm;
+    let answer = false;
+    g.confirm = () => answer;
+    try {
+      rcp.setSubtab('crafting');
+      expect(Object.keys(rcp.entryActions()).sort()).toEqual(['delete', 'new']);
+      rcp.entryActions().new!.run();
+      expect(store.entities.blueprints.has('new_recipe')).toBe(true);
+      rcp.entryActions().delete!.run(); // declined
+      expect(store.entities.blueprints.has('new_recipe')).toBe(true);
+      answer = true;
+      rcp.entryActions().delete!.run();
+      expect(store.entities.blueprints.has('new_recipe')).toBe(false);
+      rcp.setSubtab('processing');
+      expect(Object.keys(rcp.entryActions()).sort()).toEqual(['delete', 'duplicate', 'new']);
+      rcp.setSubtab('categories');
+      expect(Object.keys(rcp.entryActions()).sort()).toEqual(['delete', 'new']);
+    } finally {
+      g.confirm = prevConfirm;
+      rcp.destroy();
+    }
   });
 });
