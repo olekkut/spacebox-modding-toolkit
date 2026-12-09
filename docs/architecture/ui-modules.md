@@ -238,7 +238,10 @@ Build order (each step also delivers part of the balanced layout):
     size, texel under the pointer (face and texel in the 6-face cross), grid and snap. It reads the new `selection`
     slice (part and face, bridged from `store.selectedPartId` and `ctx.selectedFace`) and `hover` slice (bridged
     from `ctx.hover2dPx` and `ctx.hover3dTexel`).
-  - [ ] One-row texture toolbar per mode from command lists, with a More menu.
+  - [ ] One-row texture toolbar per mode from command lists, with a More menu. Done so far: the brush settings
+    (size, opacity, symmetry, lock alpha, clip face) are hidden in Edit mode (`.tp-paint-only`, keyed on the
+    `data-studio-mode` attribute that follows the `tool` slice), so Edit mode's options take one row instead of three.
+    The command-list toolbar comes with the texture panel's move to a module in step 6.
   - [x] Linked highlight, model side: in Edit mode the selected face is filled with the accent colour on the model
     (`syncSelectedFaceOverlay`, driven by the `selection` slice), matching its outline on the texture. The face under
     the pointer in 3D gets a dashed outline on the texture; the 3D hover is now tracked for every tool, with the brush

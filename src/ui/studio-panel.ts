@@ -171,11 +171,15 @@ export class ModelStudioPanel {
           requestStudioRender(ctx);
           if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
         });
+        // Mode-scoped controls: brush settings are hidden in Edit mode (index.html, .tp-paint-only).
+        ctx.root.dataset.studioMode = ctx.editMode;
         // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
         this.stateOffs.push(
           ctx.state.selection.on(() => syncSelectedFaceOverlay(ctx)),
           ctx.state.tool.on((next, prev) => {
-            if (next.editMode !== prev.editMode) syncSelectedFaceOverlay(ctx);
+            if (next.editMode === prev.editMode) return;
+            syncSelectedFaceOverlay(ctx);
+            ctx.root.dataset.studioMode = next.editMode;
           }),
           // ... and the face under the pointer on the texture gets a dashed outline on the model.
           ctx.state.hover.on((next, prev) => {

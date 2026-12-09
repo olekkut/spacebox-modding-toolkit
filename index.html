@@ -552,6 +552,8 @@
       .st-main.side-folded-left > .st-side-left > .st-side-strip { transform: rotate(180deg); border-left: 1px solid var(--line); }
       .st-main.side-folded-right > .st-side-right > .st-side-strip { border-left: 1px solid var(--line); }
       .st-side-strip:hover, .st-side-strip:focus-visible { color: var(--text); background: var(--panel2); }
+      /* Brush settings only in Paint mode, so Edit mode's texture toolbar keeps to the view options. */
+      [data-studio-mode="edit"] .tp-paint-only { display: none !important; }
       /* Mode line under the two canvases (src/ui/studio/panels/mode-line.ts): a second grid row. */
       .st-main { grid-template-rows: minmax(0, 1fr) auto; }
       .st-main > * { grid-row: 1; min-height: 0; }
