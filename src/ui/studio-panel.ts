@@ -1,15 +1,14 @@
 // Intuitive Clean-Room Blockbench + Spacebox 3D Model & Texture Studio UI.
 // Barrel & lifecycle coordinator over cohesive modules in src/ui/studio/*.
 
-import * as THREE from 'three';
-import { cubeCrossTexelAt, getElementBounds, type TextureLayer } from '../core/model-studio';
+import { cubeCrossTexelAt, type TextureLayer } from '../core/model-studio';
 import { isEditableTarget, resolveStudioKeyAction } from '../studio/keymap';
 import { blockThumbCache } from './block-thumb-renderer';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { StudioStore } from './studio-store';
 import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, createStudioBlocksPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
-  captureCompareSnap, ensureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
+  captureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
@@ -17,7 +16,7 @@ import {
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
-  paintAt3dEvent, setActiveLayer,
+  setActiveLayer,
   setViewLayout,
 } from './studio/pixel-painter';
 import {
@@ -27,11 +26,8 @@ import {
 } from './studio/studio-state-and-shell';
 import { createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
-  allocateGpuTextures, raycastFloor, raycastMain,
-  rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport,
-  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor,
-} from './studio/viewport-3d';
-import { formatTexelPoint } from './studio/texel-readout';
+  allocateGpuTextures, rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport,
+  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, } from './studio/viewport-3d';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
@@ -50,8 +46,7 @@ import { setActiveColor } from './studio/pixel-painter';
 
 import {
   applyModalDeltaToSelected, applyOrbitKeymap,
-  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, pickAt3dEvent, placePendingAt3dEvent,
-  setBlenderCameraView, setEditMode, setSnapInvert, startModalTransform,
+  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, setBlenderCameraView, setEditMode, setSnapInvert, startModalTransform,
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
@@ -85,7 +80,6 @@ function syncStudioAll(ctx: StudioContext): void {
 
 export class ModelStudioPanel {
   private readonly ctx: StudioContext;
-  private hoverRafId = 0;
   /** Canvas background colour the 3D scene was last drawn with. */
   /** Removes this workspace's commands from `appCommands`. */
   private unregisterCommands: (() => void) | null = null;
@@ -95,8 +89,6 @@ export class ModelStudioPanel {
   private modeLine: PanelInstance | null = null;
   /** Shared-state listeners added on mount; removed on destroy. */
   private stateOffs: Array<() => void> = [];
-  private hoverRafQueued = false;
-  private pendingHoverEvent: PointerEvent | null = null;
 
   constructor(root: HTMLElement, store: StudioStore, cb: StudioCallbacks) {
     this.ctx = createStudioContext(root, store, cb);
@@ -105,22 +97,13 @@ export class ModelStudioPanel {
     this.ctx.viewportSvc = createViewportService(this.ctx);
   }
 
-  private cancelHoverRaf(): void {
-    if (this.hoverRafId) {
-      cancelAnimationFrame(this.hoverRafId);
-      this.hoverRafId = 0;
-    }
-    this.hoverRafQueued = false;
-    this.pendingHoverEvent = null;
-  }
-
   setActive(visible: boolean): void {
     const ctx = this.ctx;
     if (ctx.disposed) return;
     ctx.active = visible;
     if (!visible) {
       ctx.viewportSvc?.stop();
-      this.cancelHoverRaf();
+      ctx.viewportPanel?.onHide?.();
       if (ctx.modalTransform.active) cancelModalTransform(ctx);
       return;
     }
@@ -279,138 +262,13 @@ export class ModelStudioPanel {
     emitStoreChange(ctx, 'workspace');
   }
 
-  private bindViewportCanvasPointer(): void {
-    const ctx = this.ctx;
-    const glCanvas = ctx.renderer.domElement;
-    glCanvas.addEventListener('contextmenu', (e) => {
-      if (ctx.suppressNextContextMenu || ctx.modalTransform.active) {
-        e.preventDefault();
-        ctx.suppressNextContextMenu = false;
-      }
-    });
-    glCanvas.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (ctx.modalTransform.active) {
-          if (e.button === 0) {
-            e.preventDefault();
-            e.stopPropagation();
-            confirmModalTransform(ctx);
-          } else if (e.button === 2) {
-            e.preventDefault();
-            e.stopPropagation();
-            ctx.suppressNextContextMenu = true;
-            cancelModalTransform(ctx);
-          }
-          return;
-        }
-        if (ctx.keymapPreset === 'blender' && e.button === 1) {
-          e.preventDefault();
-          applyOrbitKeymap(ctx, e.shiftKey);
-          return;
-        }
-        if (e.button !== 0) return;
-        // A press on a gizmo handle belongs to the gizmo: without this, Ctrl/Shift+drag (snap invert) would also
-        // start an orbit pan that follows the cursor, so the handle never moves.
-        if (ctx.transform?.axis && ctx.vpTool !== 'paint3d') ctx.orbit.enabled = false;
-        if (ctx.vpTool === 'paint3d') {
-          const hit = raycastMain(ctx, e);
-          if (!hit) {
-            if (ctx.keymapPreset === 'default') {
-              ctx.tempOrbitLmb = true;
-              ctx.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-            }
-            return;
-          }
-          ctx.tempOrbitLmb = false;
-          applyOrbitKeymap(ctx, e.shiftKey);
-          if (ctx.drawTool !== 'eyedropper') {
-            ensureCompareSnap(ctx);
-            pushStudioUndo(ctx);
-            ctx.pendingPaintUndo = true;
-          }
-          ctx.painting3d = true;
-          ctx.paintVisited = new Set();
-          ctx.last3dPx = null;
-          paintAt3dEvent(ctx, e, hit);
-          return;
-        }
-        ctx.vpDownAt = [e.clientX, e.clientY];
-      },
-      { capture: true },
-    );
-
-    const flushHoverRaycast = () => {
-      this.hoverRafId = 0;
-      this.hoverRafQueued = false;
-      const ev = this.pendingHoverEvent;
-      this.pendingHoverEvent = null;
-      if (!ev || !ctx.active || ctx.disposed || ctx.modalTransform.active || ctx.tempOrbitLmb || ctx.transform.dragging) {
-        return;
-      }
-      const hit = raycastMain(ctx, ev);
-      // The brush outline only for Paint 3D; the other tools still track the face for the linked highlight.
-      update3dHoverCursor(ctx, hit, ctx.vpTool === 'paint3d');
-      const ro = q(ctx, '#st-vp-readout');
-      if (!hit || hit.faceIndex == null) {
-        // Over empty space: show where the cursor meets the floor grid, in texels.
-        const floor = raycastFloor(ctx, ev);
-        if (floor && Math.abs(floor.x) <= 8 && Math.abs(floor.z) <= 8) {
-          ro.textContent = `Floor at ${formatTexelPoint(floor.x, null, floor.z)} px`;
-          ro.style.display = '';
-        } else {
-          ro.style.display = 'none';
-        }
-        return;
-      }
-      const elId = ctx.triElementIds[hit.faceIndex];
-      const el = ctx.store.project.elements.find((x) => x.id === elId);
-      if (el) {
-        const b = getElementBounds(el);
-        const p = hit.point;
-        ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px · at ${formatTexelPoint(p.x, p.y, p.z)}`;
-        ro.style.display = '';
-      } else {
-        ro.style.display = 'none';
-      }
-    };
-
-    glCanvas.addEventListener('pointermove', (e) => {
-      if (ctx.modalTransform.active || ctx.tempOrbitLmb) return;
-      if (ctx.painting3d && ctx.vpTool === 'paint3d') {
-        const hit = raycastMain(ctx, e);
-        update3dHoverCursor(ctx, hit);
-        if (hit) paintAt3dEvent(ctx, e, hit);
-        return;
-      }
-      if (ctx.transform.dragging || e.buttons !== 0) return;
-      this.pendingHoverEvent = e;
-      if (!this.hoverRafQueued) {
-        this.hoverRafQueued = true;
-        this.hoverRafId = requestAnimationFrame(flushHoverRaycast);
-      }
-    });
-    glCanvas.addEventListener('pointerleave', () => {
-      this.cancelHoverRaf();
-      if (!ctx.modalTransform.active) q(ctx, '#st-vp-readout').style.display = 'none';
-      update3dHoverCursor(ctx, null);
-    });
-    glCanvas.addEventListener('pointerup', (e) => {
-      if (ctx.vpTool !== 'paint3d' && e.button === 0 && ctx.vpDownAt && !ctx.transform.dragging) {
-        const moved = Math.hypot(e.clientX - ctx.vpDownAt[0], e.clientY - ctx.vpDownAt[1]);
-        if (moved < 5 && !ctx.transform.axis && !placePendingAt3dEvent(ctx, e)) pickAt3dEvent(ctx, e);
-      }
-      ctx.vpDownAt = null;
-    });
-  }
-
   private bindAllEvents(): void {
     const ctx = this.ctx;
     // 3D view: a module panel in the centre; it creates the renderer, so it goes first.
     const vpSlot = ctx.root.querySelector<HTMLElement>('#st-vp-wrap');
     if (vpSlot) {
       ctx.viewportPanel = mountPanel(
-        createStudioViewportPanel(ctx, { bindPointer: () => this.bindViewportCanvasPointer() }),
+        createStudioViewportPanel(ctx),
         vpSlot,
         (msg) => ctx.cb.onStatus(msg),
       );
@@ -621,7 +479,6 @@ export class ModelStudioPanel {
     this.layout = null;
     ctx.active = false;
     ctx.viewportSvc?.stop();
-    this.cancelHoverRaf();
     ctx.unsubStore?.();
     ctx.unsubStore = null;
     ctx.unsubKeymap?.();

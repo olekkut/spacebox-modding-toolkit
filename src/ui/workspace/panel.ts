@@ -7,6 +7,8 @@ export interface PanelInstance {
   dispose(): void;
   /** The panel became visible again (tab switch, workspace shown). */
   onShow?(): void;
+  /** The panel was hidden (workspace switched away): stop work that only matters while it is visible. */
+  onHide?(): void;
 }
 
 export interface PanelDef {

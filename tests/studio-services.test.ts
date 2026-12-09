@@ -5,6 +5,7 @@ import { getCanvasTexDims } from '../src/ui/studio/canvas-2d-renderer';
 import { createTextureCanvasService } from '../src/ui/studio/services/texture-canvas-service';
 import { createViewportService } from '../src/ui/studio/services/viewport-service';
 import { getStudioViewportRuntime } from '../src/ui/studio/viewport-3d';
+import { bindViewportPointer } from '../src/ui/studio/viewport-input';
 import type { StudioContext } from '../src/ui/studio/studio-state-and-shell';
 
 function fakeCtx(canvasRect = { left: 100, top: 50, width: 200, height: 200 }) {
@@ -117,6 +118,43 @@ describe('viewport service render loop', () => {
       ctx.active = false;
       svc.start(); // hidden: does not start
       expect(queue.size).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancel;
+    }
+  });
+});
+
+describe('viewport pointer input', () => {
+  it('batches hover to one raycast per frame and removes every listener on dispose', () => {
+    const listeners = new Map<string, Set<EventListener>>();
+    const canvas = {
+      addEventListener: (t: string, fn: EventListener) => { if (!listeners.has(t)) listeners.set(t, new Set()); listeners.get(t)!.add(fn); },
+      removeEventListener: (t: string, fn: EventListener) => listeners.get(t)?.delete(fn),
+    };
+    const fire = (t: string, e: object) => listeners.get(t)?.forEach((fn) => fn(e as Event));
+    const frames: FrameRequestCallback[] = [];
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => frames.push(cb)) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = (() => { frames.length = 0; }) as typeof cancelAnimationFrame;
+    try {
+      const ctx = fakeCtx() as any;
+      Object.assign(ctx, {
+        renderer: { domElement: canvas }, modalTransform: { active: false }, tempOrbitLmb: false, painting3d: false,
+        transform: { dragging: false }, active: true, disposed: false,
+      });
+      const input = bindViewportPointer(ctx as StudioContext, { querySelector: () => null } as unknown as HTMLElement);
+      const total = () => [...listeners.values()].reduce((n, set) => n + set.size, 0);
+      expect(total()).toBeGreaterThanOrEqual(5);
+      for (let i = 0; i < 4; i++) fire('pointermove', { buttons: 0, clientX: i, clientY: i });
+      expect(frames).toHaveLength(1); // four moves, one queued raycast
+      input.cancelHover();
+      expect(frames).toHaveLength(0);
+      input.dispose();
+      expect(total()).toBe(0);
+      fire('pointermove', { buttons: 0, clientX: 1, clientY: 1 });
+      expect(frames).toHaveLength(0);
     } finally {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancel;

@@ -1,5 +1,5 @@
 // Binds the 3D viewport panel (panels/viewport-panel.ts) to the 3D Design workspace: its markup, the 3D renderer
-// (viewport-3d.ts), the bars and gizmos (viewport-gizmos.ts), the Paint 3D quick bar and the pointer input on the model.
+// (viewport-3d.ts), the bars and gizmos (viewport-gizmos.ts), the Paint 3D quick bar and the pointer input on the model (viewport-input.ts).
 // Disposing the panel disposes the renderer.
 
 import { GRID_STEP_OPTIONS, gridStepLabel } from '../../core/model-studio';
@@ -10,14 +10,11 @@ import { QUICK_PALETTE, snapButtonTitle, type StudioContext } from './studio-sta
 import { isStickToSurface } from './surface-placement';
 import { disposeThreeViewport, initThreeViewport, requestStudioRender, resizeViewport } from './viewport-3d';
 import { bindViewportToolbarAndGizmos } from './viewport-gizmos';
+import { bindViewportPointer, type ViewportPointerInput } from './viewport-input';
 import { viewportHtml } from './views/viewport-view';
 
-export interface StudioViewportWiring {
-  /** Pointer input on the model (picking, painting, placing, hover); bound once the renderer's canvas exists. */
-  bindPointer(): void;
-}
-
-export function createStudioViewportPanel(ctx: StudioContext, wiring: StudioViewportWiring): PanelDef {
+export function createStudioViewportPanel(ctx: StudioContext): PanelDef {
+  let input: ViewportPointerInput | null = null;
   return createViewportPanel({
     html: () => viewportHtml({
       snapOn: ctx.snapGrid,
@@ -30,12 +27,14 @@ export function createStudioViewportPanel(ctx: StudioContext, wiring: StudioView
         .map((c) => `<button type="button" class="st-swatch" data-col="${c}" style="background:${c}" title="${c}"></button>`)
         .join(''),
     }),
-    wire() {
+    wire(host) {
       initThreeViewport(ctx);
       bindViewportToolbarAndGizmos(ctx);
       bindViewportPaintBar(ctx);
-      wiring.bindPointer();
+      input = bindViewportPointer(ctx, host);
       return () => {
+        input?.dispose();
+        input = null;
         ctx.resizeObs?.disconnect();
         ctx.resizeObs = null;
         disposeThreeViewport(ctx);
@@ -45,5 +44,6 @@ export function createStudioViewportPanel(ctx: StudioContext, wiring: StudioView
       resizeViewport(ctx);
       requestStudioRender(ctx);
     },
+    hide: () => input?.cancelHover(),
   });
 }

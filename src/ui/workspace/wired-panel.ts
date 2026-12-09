@@ -11,6 +11,8 @@ export interface WiredPanelDeps {
   wire(host: HTMLElement): () => void;
   /** Brings the panel up to date after it was shown. */
   refresh(): void;
+  /** Stops work that only matters while the panel is visible. */
+  hide?(): void;
 }
 
 export interface WiredPanelMeta {
@@ -27,6 +29,7 @@ export function createWiredPanel(meta: WiredPanelMeta, deps: WiredPanelDeps): Pa
       let unwire: (() => void) | null = deps.wire(host);
       return {
         onShow: () => deps.refresh(),
+        onHide: () => deps.hide?.(),
         dispose() {
           unwire?.();
           unwire = null;
