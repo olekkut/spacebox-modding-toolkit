@@ -1,6 +1,7 @@
 // Shared state context, types, palette/color helpers, leaf DOM/store queries, and HTML shell
 // template for the 3D Model & Texture Studio panel. Pure leaf within src/ui/studio/*.
 
+import type { ToolkitPluginHost } from '../plugins/plugin-host';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -33,6 +34,8 @@ export interface StudioCallbacks {
   onStatus: (msg: string) => void;
   onError: (msg: string) => void;
   onClose: () => void;
+  /** Plugin host: while 3D Design is open, plugins get `env.studio` and their 3D Design commands and layouts. */
+  pluginHost?: ToolkitPluginHost;
 }
 
 export type ViewportTool = 'translate' | 'scale' | 'rotate' | 'pivot' | 'paint3d';
@@ -337,8 +340,10 @@ export function syncLayerButtons(ctx: StudioContext): void {
 }
 
 export function updateUndoButtons(ctx: StudioContext): void {
-  q<HTMLButtonElement>(ctx, '#st-undo').disabled = !ctx.store.canUndo('studio');
-  q<HTMLButtonElement>(ctx, '#st-redo').disabled = !ctx.store.canRedo('studio');
+  const undo = ctx.root.querySelector<HTMLButtonElement>('#st-undo');
+  if (undo) undo.disabled = !ctx.store.canUndo('studio');
+  const redo = ctx.root.querySelector<HTMLButtonElement>('#st-redo');
+  if (redo) redo.disabled = !ctx.store.canRedo('studio');
 }
 
 export function pushStudioUndo(ctx: StudioContext): void {

@@ -320,3 +320,10 @@ export function ribbonIconSvg(name: string, size = 24): string {
 }
 
 export const RIBBON_ICON_NAMES = Object.keys(RIBBON_ICONS);
+
+/** Icon for a command button: a studio icon, or a ribbon icon (plugins may name either). */
+export function commandIconSvg(name: string, size = 13): string {
+  if (name in ICON_PATHS) return iconSvg(name as StudioIconName, size);
+  if (RIBBON_ICON_NAMES.includes(name)) return ribbonIconSvg(name, size);
+  return iconSvg('file', size);
+}

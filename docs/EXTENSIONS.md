@@ -106,7 +106,7 @@ export const LEGACY_COMPAT_PLUGIN: ToolkitPlugin = {
 
 ---
 
-## 4. The 5 Typed Extension Points
+## 4. The Typed Extension Points
 
 Inside `activate(ctx: PluginActivationContext)`, a plugin registers its capabilities. Every `register*` call returns an `() => void` disposer, and the registry automatically cleans up all registrations belonging to `ctx.pluginId` whenever the plugin is deactivated, disabled, or unregistered.
 
@@ -245,6 +245,75 @@ Standard entity payloads passed by built-in panels:
 - `'mob'` (`MobsPanel`): `{ mobId: string, mob: MobJSON }`
 - `'ship'` (`ShipBuilderPanel`): `{ grid: VoxelGrid | null, blockCount: number }`
 
+### 4.6 3D Design: toolbar commands, shared state and layout presets
+
+While the 3D Design workspace is open, every runtime context (`run`, panel `mount`) has `env.studio`:
+
+| Member | What it gives |
+| --- | --- |
+| `tool.get()` / `tool.on(fn)` | Edit or Paint mode, draw tool, brush size, opacity (0.05 to 1), colour, layer being painted (`on`, `off`, `em`) |
+| `selection.get()` / `selection.on(fn)` | Selected part id and face |
+| `hover.get()` / `hover.on(fn)` | Texel under the pointer on the texture canvas and on the model |
+| `runCommand(id)` / `commandIds()` | The workspace's own commands (`studio.part.addBox`, `studio.draw.fill`, ...) |
+| `pushUndo()` | Records an undo step; call it before changing `env.store.project` |
+| `projectChanged('paint' \| 'block')` | Redraws the texture and the model after a change (`block` also refreshes the lists) |
+
+`on(fn)` returns its remover: call it when your panel is disposed. `env.studio` is `undefined` before 3D Design has
+been opened, so check it.
+
+A command with `workspace: 'studio'` shows in the command search while 3D Design is open. Add `toolbar` to give it a
+button on the texture toolbar, after the first group (`'studio.texture.paint'` in Paint mode,
+`'studio.texture.edit'` in Edit mode). `icon` names a ribbon or studio icon, `checked` lights the button, and `when`
+greys it out. A plugin command cannot take the id of a built-in command.
+
+`registerLayoutPreset` adds a `Layout: <label>` command. A preset sets any of: `center` (`balanced` keeps the
+texture editor's share of the centre, `classic` its width), `uvShare` (0.2 to 0.8), and `left` / `right` (`auto`,
+`open`, `folded`).
+
+Example: a toolbar button that flips the layer being painted, a layout, and a panel that follows the brush. The
+built-in **Texture Helpers (example)** plugin (`src/ui/plugins/texture-helpers-plugin.ts`, off by default, turn it on
+in Preferences > Add-ons) is this code:
+
+```ts
+activate(ctx) {
+  ctx.registerCommand({
+    id: 'texture-helpers.mirror',
+    label: 'Mirror layer',
+    category: 'Texture',
+    icon: 'mirror',
+    workspace: 'studio',
+    toolbar: ['studio.texture.paint'],
+    run: (env) => {
+      const studio = env.studio;
+      const store = env.store as StudioStore | undefined;
+      if (!studio || !store) return;
+      const tex = store.project.texture;
+      const layer = studio.tool.get().layer as 'on' | 'off' | 'em';
+      studio.pushUndo();
+      mirrorRgbaHorizontally(tex[layer], tex.width, tex.height);
+      studio.projectChanged('paint');
+    },
+  });
+  ctx.registerLayoutPreset({
+    id: 'texture-helpers.paint-focus', label: 'Paint focus', workspace: 'studio',
+    center: 'balanced', uvShare: 0.65, left: 'folded',
+  });
+  ctx.registerPanel({
+    id: 'texture-helpers.brush', title: 'Brush', workspace: 'studio', defaultZone: 'right',
+    mount: (container, env) => {
+      const el = container as HTMLElement;
+      if (!env.studio) return;
+      const draw = (t: StudioToolSnapshot) => { el.textContent = `${t.colorHex} · ${t.brushSize}px`; };
+      draw(env.studio.tool.get());
+      return env.studio.tool.on(draw); // the remover is the panel's dispose
+    },
+  });
+}
+```
+
+Test it with `bindStudioPlugins(ctx, { host, layout })` from `src/ui/studio/studio-plugins.ts` on a studio context and
+a `ToolkitPluginHost` over a fresh `PluginRegistry` (see `tests/studio-plugins.test.ts`).
+
 ---
 
 ## 5. Plugin Lifecycle & Error Isolation
@@ -252,7 +321,7 @@ Standard entity payloads passed by built-in panels:
 1. **`register(plugin)`:** Idempotently registers `plugin.manifest.id`, hydrates persisted `{ enabled, scope, settings }` from `sbx.plugin.<id>` (or `legacyStorageKey` via `migrateSettings`), and activates the plugin immediately if `enabled && isPluginScopeActive(scope, workspaceContext.extendsMod)`.
 2. **`activate(ctx)`:** Called once when transitioning from inactive to active. May return an optional cleanup callback `() => void`.
    - **Fault Isolation:** If `activate(ctx)` throws an exception, `PluginRegistry` catches it, rolls back any partial registrations made during that `activate` call, records the message on `state.error`, and continues running all other plugins normally. Validators are likewise wrapped in `try/catch` during `runValidators(input)`.
-3. **`deactivate()`:** Called when the plugin transitions from active to inactive (disabled by the user or out-of-scope when switching between a standalone GameSet and an Extension Mod). All registered commands, exporters, importers, validators, panels, and entity actions for that plugin are automatically removed prior to `deactivate()`.
+3. **`deactivate()`:** Called when the plugin transitions from active to inactive (disabled by the user or out-of-scope when switching between a standalone GameSet and an Extension Mod). All registered commands, exporters, importers, validators, panels, entity actions and layout presets for that plugin are automatically removed prior to `deactivate()`.
 4. **`dispose()`:** Called when `registry.unregister(id)` or `registry.disposeAll()` permanently tears down the plugin instance.
 
 ---

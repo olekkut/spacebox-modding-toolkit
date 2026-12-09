@@ -18,6 +18,7 @@ import type {
   PluginCommand,
   PluginDiagnostic,
   PluginEntityAction,
+  PluginLayoutPreset,
   PluginEntityKind,
   PluginEvalContext,
   PluginExporter,
@@ -28,6 +29,7 @@ import type {
   PluginValidator,
   RegisteredPluginCommand,
   RegisteredPluginEntityAction,
+  RegisteredPluginLayoutPreset,
   RegisteredPluginExporter,
   RegisteredPluginImporter,
   RegisteredPluginPanel,
@@ -49,6 +51,7 @@ interface PluginRegistryEntry {
   validators: RegisteredPluginValidator[];
   panels: RegisteredPluginPanel[];
   entityActions: RegisteredPluginEntityAction[];
+  layoutPresets: RegisteredPluginLayoutPreset[];
   settingsListeners: Set<(settings: Record<string, unknown>) => void>;
 }
 
@@ -103,6 +106,7 @@ export class PluginRegistry {
       importers: [],
       validators: [],
       panels: [],
+      layoutPresets: [],
       entityActions: [],
       settingsListeners: new Set(),
     };
@@ -302,6 +306,15 @@ export class PluginRegistry {
     return Boolean(this.entries.get(id)?.active);
   }
 
+  /** Every command of every active plugin, without the workspace and `when` filters (for hosts that grey out instead). */
+  listActiveCommands(): RegisteredPluginCommand[] {
+    const out: RegisteredPluginCommand[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.active) out.push(...entry.commands);
+    }
+    return out;
+  }
+
   getCommands(evalCtx?: PluginEvalContext): RegisteredPluginCommand[] {
     const env = this.resolveEvalContext(evalCtx);
     const out: RegisteredPluginCommand[] = [];
@@ -360,6 +373,18 @@ export class PluginRegistry {
     for (const entry of this.entries.values()) {
       if (!entry.active) continue;
       out.push(...entry.validators);
+    }
+    return out;
+  }
+
+  getLayoutPresets(workspace?: 'studio'): RegisteredPluginLayoutPreset[] {
+    const out: RegisteredPluginLayoutPreset[] = [];
+    for (const entry of this.entries.values()) {
+      if (!entry.active) continue;
+      for (const preset of entry.layoutPresets) {
+        if (workspace && preset.workspace !== workspace) continue;
+        out.push(preset);
+      }
     }
     return out;
   }
@@ -507,6 +532,12 @@ export class PluginRegistry {
         if (entry.active) this.emit();
         return () => removeItem(entry.entityActions, reg);
       },
+      registerLayoutPreset: (preset: PluginLayoutPreset) => {
+        const reg: RegisteredPluginLayoutPreset = { ...preset, pluginId };
+        entry.layoutPresets.push(reg);
+        if (entry.active) this.emit();
+        return () => removeItem(entry.layoutPresets, reg);
+      },
     };
 
     try {
@@ -550,6 +581,7 @@ export class PluginRegistry {
     entry.validators.length = 0;
     entry.panels.length = 0;
     entry.entityActions.length = 0;
+    entry.layoutPresets.length = 0;
     entry.settingsListeners.clear();
   }
 

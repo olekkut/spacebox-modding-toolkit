@@ -308,3 +308,16 @@ Build order (each step also delivers part of the balanced layout):
       whole workspace; a test binds both from detached hosts with an empty workspace root. Brush size and opacity are
       shared tool state (`state.tool.brushSize`, `state.tool.opacity`); each window shows them with
       `syncBrushControls(ctx, host)`, so the texture editor and the Paint 3D bar no longer touch each other's DOM.
+- [x] 7. Plugin API for 3D Design (section 5, step 6; how-to in `docs/EXTENSIONS.md`, section 4.6).
+  - `env.studio` (`StudioPluginApi` in `src/core/plugins/types.ts`): read-only views of the `tool`, `selection` and
+    `hover` slices, `runCommand` / `commandIds` for the workspace's commands, `pushUndo`, and `projectChanged` to
+    redraw after a plugin edits the project. Present while 3D Design is open, also for panels mounted earlier.
+  - Plugin commands for 3D Design become workspace commands (`src/ui/studio/studio-plugins.ts`): they run from the
+    command search and, with `toolbar: ['studio.texture.paint' | 'studio.texture.edit']`, get a button on the texture
+    toolbar after its first group. `when` greys the button out; a plugin cannot take a built-in command's id.
+  - `registerLayoutPreset` adds a `Layout: <label>` command that applies the preset's centre split and side columns
+    (`StudioLayoutController.applyPreset`).
+  - Plugin panels for 3D Design use the existing `registerPanel` (mount returns its dispose, the same contract as
+    module panels) and are docked by the workspace shell.
+  - Example: `src/ui/plugins/texture-helpers-plugin.ts` (built in, off by default): Mirror layer on the Paint
+    toolbar, a Paint focus layout, and a Brush panel that follows `studio.tool`.

@@ -10,6 +10,12 @@ export {
 } from './mediawiki-plugin';
 
 export {
+  TEXTURE_HELPERS_PLUGIN,
+  TEXTURE_HELPERS_PLUGIN_ID,
+  mirrorRgbaHorizontally,
+} from './texture-helpers-plugin';
+
+export {
   ToolkitPluginHost,
   bindEntityPluginActions,
   createPluginRuntimeContext,

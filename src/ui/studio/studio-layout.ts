@@ -177,6 +177,16 @@ export class StudioLayoutController {
     this.update({ [side]: mode } as Partial<StudioLayoutPrefs>);
   }
 
+  /** Applies a layout preset (a plugin's, for example): only the settings it names change. */
+  applyPreset(preset: Partial<StudioLayoutPrefs>): void {
+    const patch: Partial<StudioLayoutPrefs> = {};
+    if (preset.center !== undefined) patch.center = preset.center;
+    if (preset.uvShare !== undefined) patch.uvShare = clampShare(preset.uvShare);
+    if (preset.left !== undefined) patch.left = preset.left;
+    if (preset.right !== undefined) patch.right = preset.right;
+    this.update(patch);
+  }
+
   setShare(share: number): void {
     this.update({ uvShare: clampShare(share) });
   }

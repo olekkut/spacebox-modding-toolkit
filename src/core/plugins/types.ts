@@ -22,6 +22,7 @@ export interface PluginSettingField {
 
 export interface PluginCapabilitiesDescriptor {
   commands?: boolean;
+  layoutPresets?: boolean;
   exporters?: boolean;
   importers?: boolean;
   validators?: boolean;
@@ -55,6 +56,77 @@ export interface PluginRuntimeContext extends PluginEvalContext {
   settings: Record<string, unknown>;
   status?: (msg: string) => void;
   error?: (msg: string) => void;
+  /** The 3D Design workspace, once it has been opened (see `StudioPluginApi`). */
+  studio?: StudioPluginApi;
+}
+
+/** Read-only view of a piece of shared workspace state: its value now, and a listener for changes. */
+export interface PluginStateView<T> {
+  get(): Readonly<T>;
+  /** Runs `fn` after every change, with the new and old values. Returns the remover; call it on dispose. */
+  on(fn: (next: Readonly<T>, prev: Readonly<T>) => void): () => void;
+}
+
+export interface StudioToolSnapshot {
+  editMode: 'edit' | 'paint';
+  /** Draw tool id: pencil, glow, eraser, fill, line, rect, circle, shade, noise, eyedropper, shift. */
+  drawTool: string;
+  brushSize: number;
+  /** 0.05 to 1. */
+  opacity: number;
+  colorHex: string;
+  /** Texture layer being painted: on (active), off (inactive) or em (emissions). */
+  layer: string;
+}
+
+export interface StudioSelectionSnapshot {
+  partId: string | null;
+  face: string | null;
+}
+
+export interface StudioHoverSnapshot {
+  /** Texel under the pointer on the texture canvas. */
+  texel2d: readonly [number, number] | null;
+  /** Texel, face and part under the pointer on the model. */
+  texel3d: { readonly slotId: string; readonly px: number; readonly py: number; readonly face: string; readonly elementId?: string } | null;
+}
+
+/**
+ * What a plugin can use in the 3D Design workspace: the shared state the built-in windows use, the workspace's
+ * commands, and a way to show changes it made to the project. Present on `PluginRuntimeContext.studio` once 3D Design
+ * has been opened.
+ */
+export interface StudioPluginApi {
+  readonly tool: PluginStateView<StudioToolSnapshot>;
+  readonly selection: PluginStateView<StudioSelectionSnapshot>;
+  readonly hover: PluginStateView<StudioHoverSnapshot>;
+  /** Runs a 3D Design command by id (`studio.part.addBox`, `studio.draw.fill`, ...). False when unknown or disabled. */
+  runCommand(id: string): boolean;
+  /** Ids of the commands `runCommand` accepts. */
+  commandIds(): string[];
+  /** Records an undo step; call it before changing `store.project`. */
+  pushUndo(): void;
+  /**
+   * Call after changing `store.project`: redraws the model and the texture and refreshes the lists. `paint` for texture
+   * pixels, `block` for parts and block settings.
+   */
+  projectChanged(kind?: 'paint' | 'block'): void;
+}
+
+/** Toolbars a plugin command can add a button to. */
+export type PluginToolbarSlot = 'studio.texture.paint' | 'studio.texture.edit';
+
+/** A 3D Design layout a plugin ships: the centre split and the side columns. Shown as a `Layout:` command. */
+export interface PluginLayoutPreset {
+  id: string;
+  label: string;
+  workspace: 'studio';
+  /** Balanced keeps the texture editor's share of the centre; classic keeps its width in pixels. */
+  center?: 'balanced' | 'classic';
+  /** Texture editor's share of the centre in balanced mode, 0.2 to 0.8. */
+  uvShare?: number;
+  left?: 'auto' | 'open' | 'folded';
+  right?: 'auto' | 'open' | 'folded';
 }
 
 export interface PluginCommand {
@@ -66,6 +138,12 @@ export interface PluginCommand {
   defaultShortcut?: string;
   workspace?: 'mod' | 'studio' | 'ships' | 'any';
   menuGroup?: 'File' | 'Edit' | 'View' | 'Window' | 'Tools' | 'Help';
+  /** Adds a button for this command to these toolbars (3D Design texture toolbar in Paint or Edit mode). */
+  toolbar?: ReadonlyArray<PluginToolbarSlot>;
+  /** Icon of the toolbar button (a ribbon or studio icon name); the label is shown when missing. */
+  icon?: string;
+  /** Lit state of the toolbar button, for tools and toggles. */
+  checked?: (env: PluginEvalContext) => boolean;
   ribbon?: {
     workspace: 'mod' | 'studio' | 'ships';
     group: string;
@@ -148,6 +226,7 @@ export interface PluginActivationContext {
   registerValidator(val: PluginValidator): () => void;
   registerPanel(panel: PluginPanelDescriptor): () => void;
   registerEntityAction(act: PluginEntityAction): () => void;
+  registerLayoutPreset(preset: PluginLayoutPreset): () => void;
 }
 
 export interface ToolkitPlugin {
@@ -178,3 +257,4 @@ export type RegisteredPluginImporter = PluginImporter & { readonly pluginId: str
 export type RegisteredPluginValidator = PluginValidator & { readonly pluginId: string };
 export type RegisteredPluginPanel = PluginPanelDescriptor & { readonly pluginId: string };
 export type RegisteredPluginEntityAction = PluginEntityAction & { readonly pluginId: string };
+export type RegisteredPluginLayoutPreset = PluginLayoutPreset & { readonly pluginId: string };

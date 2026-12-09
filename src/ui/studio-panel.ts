@@ -28,6 +28,7 @@ import { refreshDoorGizmo } from './studio/viewport-3d';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
+import { bindStudioPlugins } from './studio/studio-plugins';
 import { mountModeLine } from './studio/panels/mode-line';
 import { createStudioTextureEditorPanel } from './studio/texture-editor';
 import { createStudioViewportPanel } from './studio/viewport';
@@ -84,6 +85,8 @@ export class ModelStudioPanel {
   private unregisterCommands: (() => void) | null = null;
   /** Centre split and folded side columns (studio-layout.ts). */
   private layout: StudioLayoutController | null = null;
+  /** Disconnects the plugin bridge (studio-plugins.ts). */
+  private unbindPlugins: (() => void) | null = null;
   /** Status line under the two canvases (studio/panels/mode-line.ts). */
   private modeLine: PanelInstance | null = null;
   /** Shared-state listeners added on mount; removed on destroy. */
@@ -191,6 +194,8 @@ export class ModelStudioPanel {
       this.unregisterCommands = appCommands.register(
         createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo(), layout: () => this.layout }),
       );
+      // Plugins: env.studio, their 3D Design commands (command search, texture toolbar) and layout presets.
+      if (ctx.cb.pluginHost) this.unbindPlugins = bindStudioPlugins(ctx, { host: ctx.cb.pluginHost, layout: () => this.layout });
       // The texture toolbar lists commands: draw it again now that they are registered.
       ctx.textureEditorPanel?.onShow?.();
       captureCompareSnap(ctx);
@@ -457,6 +462,8 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (ctx.disposed) return;
     ctx.disposed = true;
+    this.unbindPlugins?.();
+    this.unbindPlugins = null;
     this.unregisterCommands?.();
     this.unregisterCommands = null;
     this.ctx.outlinerPanel?.dispose();

@@ -319,6 +319,7 @@ export function createWorkspaceShell(opts: {
             onClose: () => {
               void switchWorkspace('mod');
             },
+            pluginHost,
           });
           studioPanel = p;
           return p;

@@ -10,7 +10,9 @@ import {
   type PluginRegistry,
   type PluginRuntimeContext,
   type RegisteredPluginPanel,
+  type StudioPluginApi,
 } from '../../core/plugins';
+import { TEXTURE_HELPERS_PLUGIN } from './texture-helpers-plugin';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { RIBBON_ICON_NAMES, iconSvg, ribbonIconSvg, type StudioIconName } from '../components/icons';
 import type { StudioStore } from '../studio-store';
@@ -31,6 +33,9 @@ export function ensureBuiltinPluginsRegistered(
 ): PluginRegistry {
   if (!registry.getState(MEDIAWIKI_PLUGIN.manifest.id)) {
     registry.register(MEDIAWIKI_PLUGIN);
+  }
+  if (!registry.getState(TEXTURE_HELPERS_PLUGIN.manifest.id)) {
+    registry.register(TEXTURE_HELPERS_PLUGIN);
   }
   bindMediaWikiRegistryBridge(registry);
   return registry;
@@ -64,17 +69,23 @@ export function createPluginRuntimeContext(
     registry?: PluginRegistry;
     onStatus?: (msg: string) => void;
     onError?: (msg: string) => void;
+    /** The 3D Design API as it is when the plugin reads it (a panel mounted before 3D Design opened sees it later). */
+    studio?: () => StudioPluginApi | null;
   },
 ): PluginRuntimeContext {
   const reg = opts?.registry ?? globalPluginRegistry;
   const evalCtx = store ? syncRegistryWithStore(store, reg) : reg.getWorkspaceContext();
   const state = reg.getState(pluginId);
+  const studio = opts?.studio;
   return {
     ...evalCtx,
     store,
     settings: state ? { ...state.settings } : {},
     status: opts?.onStatus,
     error: opts?.onError,
+    get studio() {
+      return studio?.() ?? undefined;
+    },
   };
 }
 
@@ -181,6 +192,7 @@ export class ToolkitPluginHost {
   private unsubSession: (() => void) | null = null;
   private unsubRegistry: (() => void) | null = null;
   private mountedPanels = new Map<string, MountedPanelRecord>();
+  private studioApi: StudioPluginApi | null = null;
 
   constructor(registry: PluginRegistry = globalPluginRegistry) {
     this.registry = ensureBuiltinPluginsRegistered(registry);
@@ -219,18 +231,30 @@ export class ToolkitPluginHost {
     return this.registry.getWorkspaceContext();
   }
 
+  /** Set by the 3D Design workspace when it opens (and cleared when it is destroyed); plugins read it as `env.studio`. */
+  setStudioApi(api: StudioPluginApi | null): void {
+    this.studioApi = api;
+  }
+
+  /** The 3D Design API, or null before the workspace has been opened. */
+  getStudioApi(): StudioPluginApi | null {
+    return this.studioApi;
+  }
+
   refreshPanels(): void {
     this.reconcilePanels();
   }
 
-  async runCommand(commandId: string): Promise<boolean> {
-    const evalCtx = this.getEvalContext();
+  /** Runs a plugin command. `override` replaces parts of the workspace context (3D Design passes its workspace). */
+  async runCommand(commandId: string, override?: Partial<PluginEvalContext>): Promise<boolean> {
+    const evalCtx = { ...this.getEvalContext(), ...override };
     const cmd = this.registry.getCommands(evalCtx).find((c) => c.id === commandId);
     if (!cmd) return false;
     const runtimeCtx = createPluginRuntimeContext(this.store ?? undefined, cmd.pluginId, {
       registry: this.registry,
       onStatus: this.cb.onStatus,
       onError: this.cb.onError,
+      studio: () => this.studioApi,
     });
     try {
       await cmd.run(runtimeCtx);
@@ -249,6 +273,7 @@ export class ToolkitPluginHost {
       registry: this.registry,
       onStatus: this.cb.onStatus,
       onError: this.cb.onError,
+      studio: () => this.studioApi,
     });
     try {
       await exp.exportWorkspace(runtimeCtx);
@@ -312,6 +337,7 @@ export class ToolkitPluginHost {
         registry: this.registry,
         onStatus: this.cb.onStatus,
         onError: this.cb.onError,
+        studio: () => this.studioApi,
       });
       try {
         const cleanup = this.cb.onMountPanel(panel, runtimeCtx);
