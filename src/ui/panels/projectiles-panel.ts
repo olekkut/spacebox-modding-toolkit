@@ -1,3 +1,4 @@
+import type { EntryActions } from '../mod/mod-state';
 import type { ProjectileEmpJSON, ProjectileJSON } from '../../core/projectiles';
 import { StudioStore } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
@@ -442,6 +443,93 @@ export class ProjectilesPanel {
     this.dynamicParams.mount();
   }
 
+  /**
+   * The list actions of this section (projectiles; they have no order, so no Move Up / Down). The section's buttons and the Mod IDE commands (`mod.entry.*`,
+   * src/ui/mod/mod-commands.ts) both run these.
+   */
+  entryActions(): EntryActions {
+    const selected = () => Boolean(this.selectedId && this.store.entities.projectiles.has(this.selectedId));
+    return {
+      new: {
+        enabled: () => true,
+        run: () => {
+          const baseId = 'new_projectile';
+          let id = baseId;
+          let counter = 2;
+          while (this.store.entities.projectiles.has(id)) {
+            id = `${baseId}_${counter++}`;
+          }
+          const newProj: ProjectileJSON = {
+            Speed: 20.0,
+            MaxTravelDistance: 120,
+            Length: 1.0,
+            Thickness: 0.2,
+            Color: { r: 0, g: 180, b: 255 },
+            Damage: 30,
+            DamageBlocks: 50,
+          };
+          this.store.entities.projectiles.set(id, newProj);
+          this.selectedId = id;
+          const filePath = `Projectiles/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'projectile',
+            entityId: id,
+            filePath,
+            description: `Create projectile ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(newProj)) as ProjectileJSON,
+          });
+        },
+      },
+      duplicate: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const original = this.store.entities.projectiles.get(this.selectedId);
+          if (!original) return;
+          const cloned: ProjectileJSON = JSON.parse(JSON.stringify(original));
+          let id = `${this.selectedId}_copy`;
+          let counter = 2;
+          while (this.store.entities.projectiles.has(id)) {
+            id = `${this.selectedId}_copy_${counter++}`;
+          }
+          this.store.entities.projectiles.set(id, cloned);
+          this.selectedId = id;
+          const filePath = `Projectiles/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'projectile',
+            entityId: id,
+            filePath,
+            description: `Duplicate projectile to ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(cloned)) as ProjectileJSON,
+          });
+        },
+      },
+      delete: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const id = this.selectedId;
+          const deleted = this.store.entities.projectiles.get(id);
+          if (!deleted) return;
+          const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ProjectileJSON;
+          const filePath = `Projectiles/${id}.json`;
+          this.store.entities.projectiles.delete(id);
+          this.selectedId = Array.from(this.store.entities.projectiles.keys())[0] ?? null;
+          this.store.pushEntityChange({
+            kind: 'projectile',
+            entityId: id,
+            filePath,
+            description: `Delete projectile ${id}`,
+            before: beforeSnap,
+            after: null,
+          });
+        },
+      },
+    };
+  }
+
   private bindEvents(): void {
     const searchIn = this.container.querySelector('#pr-search-in') as HTMLInputElement | null;
     searchIn?.addEventListener('input', () => {
@@ -454,81 +542,14 @@ export class ProjectilesPanel {
     this.bindListClicks();
 
     // New Projectile
-    const newBtn = this.container.querySelector('#pr-new-btn') as HTMLElement | null;
-    newBtn?.addEventListener('click', () => {
-      const baseId = 'new_projectile';
-      let id = baseId;
-      let counter = 2;
-      while (this.store.entities.projectiles.has(id)) {
-        id = `${baseId}_${counter++}`;
-      }
-      const newProj: ProjectileJSON = {
-        Speed: 20.0,
-        MaxTravelDistance: 120,
-        Length: 1.0,
-        Thickness: 0.2,
-        Color: { r: 0, g: 180, b: 255 },
-        Damage: 30,
-        DamageBlocks: 50,
-      };
-      this.store.entities.projectiles.set(id, newProj);
-      this.selectedId = id;
-      const filePath = `Projectiles/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'projectile',
-        entityId: id,
-        filePath,
-        description: `Create projectile ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(newProj)) as ProjectileJSON,
-      });
-    });
+    const entry = this.entryActions();
+    this.container.querySelector<HTMLElement>('#pr-new-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Duplicate
-    const dupBtn = this.container.querySelector('#pr-dup-btn') as HTMLElement | null;
-    dupBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const original = this.store.entities.projectiles.get(this.selectedId);
-      if (!original) return;
-      const cloned: ProjectileJSON = JSON.parse(JSON.stringify(original));
-      let id = `${this.selectedId}_copy`;
-      let counter = 2;
-      while (this.store.entities.projectiles.has(id)) {
-        id = `${this.selectedId}_copy_${counter++}`;
-      }
-      this.store.entities.projectiles.set(id, cloned);
-      this.selectedId = id;
-      const filePath = `Projectiles/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'projectile',
-        entityId: id,
-        filePath,
-        description: `Duplicate projectile to ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(cloned)) as ProjectileJSON,
-      });
-    });
+    this.container.querySelector<HTMLElement>('#pr-dup-btn')?.addEventListener('click', () => entry.duplicate?.run());
 
     // Delete
-    const delBtn = this.container.querySelector('#pr-del-btn') as HTMLElement | null;
-    delBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const id = this.selectedId;
-      const deleted = this.store.entities.projectiles.get(id);
-      if (!deleted) return;
-      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ProjectileJSON;
-      const filePath = `Projectiles/${id}.json`;
-      this.store.entities.projectiles.delete(id);
-      this.selectedId = Array.from(this.store.entities.projectiles.keys())[0] ?? null;
-      this.store.pushEntityChange({
-        kind: 'projectile',
-        entityId: id,
-        filePath,
-        description: `Delete projectile ${id}`,
-        before: beforeSnap,
-        after: null,
-      });
-    });
+    this.container.querySelector<HTMLElement>('#pr-del-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Raw JSON Modal
     const rawBtn = this.container.querySelector('#pr-raw-json-btn') as HTMLElement | null;

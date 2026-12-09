@@ -114,4 +114,17 @@ describe('Mod IDE shared state', () => {
     expect(created).toMatch(/^new_mob/);
     expect(store.entities.mobs.has(created)).toBe(true);
   });
+
+  it('Projectiles offer New, Duplicate and Delete, and share their selection', () => {
+    store.entities.projectiles.set('bolt', { ID: 'bolt' } as any);
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('projectiles');
+    hub.state.selection.set({ projectileId: 'bolt' });
+    const reg = commandsFor(hub);
+    expect(reg.isEnabled('mod.entry.moveDown')).toBe(false);
+    reg.run('mod.entry.duplicate');
+    const copy = hub.state.selection.get().projectileId!;
+    expect(copy).toMatch(/^bolt_copy/);
+    expect(store.entities.projectiles.has(copy)).toBe(true);
+  });
 });

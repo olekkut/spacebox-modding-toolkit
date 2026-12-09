@@ -183,6 +183,7 @@ export class ModPackHubPanel {
     if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
     if (this.section === 'items') return this.itemsPanel?.entryActions() ?? null;
     if (this.section === 'mobs') return this.mobsPanel?.entryActions() ?? null;
+    if (this.section === 'projectiles') return this.projectilesPanel?.entryActions() ?? null;
     return null;
   }
 
@@ -624,6 +625,7 @@ export class ModPackHubPanel {
       if (!this.projectilesPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-projectiles');
         this.projectilesPanel = new ProjectilesPanel(wrap, this.store, this.cb);
+        bridgeField(this.projectilesPanel, 'selectedId', this.state.selection, 'projectileId');
         preserveRender(this.projectilesPanel as never, wrap);
         this.projectilesPanel.mount();
       } else {

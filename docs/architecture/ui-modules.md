@@ -345,8 +345,11 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   - [x] Blocks, Items and Mobs offer `EntryActions` (`entryActions()` on each panel; their own buttons run the same
     code). Move Up / Down and Duplicate / Delete are greyed out when they cannot run (first or last entry, nothing
     selected).
-  - [ ] The other list sections (Projectiles, Recipes, Tutorials, Sounds, ...) the same way; then the label search
-    goes away.
+  - [x] Projectiles the same way (New, Duplicate, Delete; its selection is `selection.projectileId`).
+  - [ ] Player (game modes), Tutorials, Recipes, Generation, Loot and Disassembly still use the label search. Their
+    buttons either work on several lists in one section (blueprints and processes, asteroids and biomes, chapters and
+    steps) or sit on each row, so "New" or "Delete" needs a choice of list first; that comes with the panel split in
+    step 3.
   - [ ] Inspector and preview commands (Raw JSON, Wiki, Reset, Edit 3D Mesh, Wireframe, ...) the same way.
 - [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.

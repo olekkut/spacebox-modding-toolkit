@@ -16,6 +16,8 @@ export interface ModSelectionState {
   itemId: string | null;
   /** Selected mob id, or null. */
   mobId: string | null;
+  /** Selected projectile id, or null. */
+  projectileId: string | null;
 }
 
 export interface ModState {
@@ -26,7 +28,7 @@ export interface ModState {
 export function createModState(): ModState {
   return {
     section: createSlice<ModSectionState>({ section: 'overview' }),
-    selection: createSlice<ModSelectionState>({ blockIndex: 0, itemId: null, mobId: null }),
+    selection: createSlice<ModSelectionState>({ blockIndex: 0, itemId: null, mobId: null, projectileId: null }),
   };
 }
 
