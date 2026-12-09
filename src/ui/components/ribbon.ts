@@ -70,37 +70,37 @@ export const DUPLICATE_LABEL = /^(Duplicate|Copy|Dup)(\s+(selected\s+)?\w+)?$/i;
 export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
   mod: [
     { name: 'Project', buttons: [
-      b('rb-open', 'Open Folder', 'folderOpen', 'Open a Mod or GameSet folder (Ctrl+O)', { action: 'file:open-folder' }),
-      b('rb-gameset', 'Load GameSet', 'gameset', 'Load the base GameSet (Mods/GameSets/Default)', { click: '#btn-gameset' }),
+      b('rb-open', 'Open Folder', 'folderOpen', 'Open a Mod or GameSet folder (Ctrl+O)', { command: 'mod.project.openFolder' }),
+      b('rb-gameset', 'Load GameSet', 'gameset', 'Load the base GameSet (Mods/GameSets/Default)', { command: 'mod.project.loadGameSet' }),
     ] },
     { name: 'Entity', buttons: [
-      b('rb-new', 'New', 'plus', 'Create a new entry in this section', { find: /^\+?\s*New\b/i }, undefined, undefined, 'Create'),
-      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { find: DUPLICATE_LABEL }, undefined, undefined, 'Create'),
-      b('rb-del', 'Delete', 'trash', 'Delete the selected entry', { find: /^(Delete|Del)\b/i }, undefined, undefined, 'Create'),
-      b('rb-up', 'Move Up', 'moveUp', 'Move the selected entry up', { find: /^Move up(\s|$)/i }, undefined, undefined, 'Order'),
-      b('rb-down', 'Move Down', 'moveDown', 'Move the selected entry down', { find: /^Move down(\s|$)/i }, undefined, undefined, 'Order'),
+      b('rb-new', 'New', 'plus', 'Create a new entry in this section', { command: 'mod.entry.new' }, undefined, undefined, 'Create'),
+      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { command: 'mod.entry.duplicate' }, undefined, undefined, 'Create'),
+      b('rb-del', 'Delete', 'trash', 'Delete the selected entry', { command: 'mod.entry.delete' }, undefined, undefined, 'Create'),
+      b('rb-up', 'Move Up', 'moveUp', 'Move the selected entry up', { command: 'mod.entry.moveUp' }, undefined, undefined, 'Order'),
+      b('rb-down', 'Move Down', 'moveDown', 'Move the selected entry down', { command: 'mod.entry.moveDown' }, undefined, undefined, 'Order'),
     ] },
     { name: 'Inspector', buttons: [
-      b('rb-raw', 'Raw JSON', 'json', 'Show the raw JSON of the selected entry', { find: /^(\{\s*\}\s*)?(Raw )?JSON$/i }),
-      b('rb-wiki', 'Wiki', 'exportZip', 'Generate MediaWiki infobox source & 600px 3D PNG for the selected entry', { find: /^Wiki$/i }),
-      b('rb-reset', 'Reset Default', 'reset', 'Reset the view or value to its default', { find: /^Reset( Default| view)?$/i }),
-      b('rb-mesh', 'Edit 3D Mesh', 'mesh3d', 'Open the selected block in 3D Design', { find: /^Edit 3D Mesh$/i }),
+      b('rb-raw', 'Raw JSON', 'json', 'Show the raw JSON of the selected entry', { command: 'mod.inspector.rawJson' }),
+      b('rb-wiki', 'Wiki', 'exportZip', 'Generate MediaWiki infobox source & 600px 3D PNG for the selected entry', { command: 'mod.inspector.wiki' }),
+      b('rb-reset', 'Reset Default', 'reset', 'Reset the view or value to its default', { command: 'mod.inspector.reset' }),
+      b('rb-mesh', 'Edit 3D Mesh', 'mesh3d', 'Open the selected block in 3D Design', { command: 'mod.inspector.edit3d' }),
     ] },
     { name: 'Simulate', buttons: [
-      b('rb-inactive', 'Active / Off', 'power', 'Preview the Inactive (unpowered) texture', { find: /^Inactive$/i, checkbox: true }, undefined, undefined, 'State'),
-      b('rb-wire', 'Wireframe', 'wireframe', 'Wireframe preview', { find: /^Wireframe$/i, checkbox: true }, undefined, undefined, 'Display'),
-      b('rb-turn', 'Turntable', 'turntable', 'Spin the preview', { find: /^Turntable$/i, checkbox: true }, undefined, undefined, 'Display'),
-      b('rb-door', 'Test Door', 'door', 'Slide the door open and closed', { find: /^Test Open \/ Close$/i }, undefined, undefined, 'State'),
+      b('rb-inactive', 'Active / Off', 'power', 'Preview the Inactive (unpowered) texture', { command: 'mod.preview.inactive' }, undefined, undefined, 'State'),
+      b('rb-wire', 'Wireframe', 'wireframe', 'Wireframe preview', { command: 'mod.preview.wireframe' }, undefined, undefined, 'Display'),
+      b('rb-turn', 'Turntable', 'turntable', 'Spin the preview', { command: 'mod.preview.turntable' }, undefined, undefined, 'Display'),
+      b('rb-door', 'Test Door', 'door', 'Slide the door open and closed', { command: 'mod.preview.doorTest' }, undefined, undefined, 'State'),
     ] },
     { name: 'Validate', buttons: [
-      b('rb-atlas', 'Rebuild Atlases', 'atlas', 'Recompile the texture atlases from the current blocks', { action: 'tools:compile-atlas' }),
-      b('rb-schema', 'Schema Rules', 'check', 'Spacebox v0.1.5.1 field and schema rules', { action: 'help:schema-rules' }),
+      b('rb-atlas', 'Rebuild Atlases', 'atlas', 'Recompile the texture atlases from the current blocks', { command: 'mod.validate.rebuildAtlases' }),
+      b('rb-schema', 'Schema Rules', 'check', 'Spacebox v0.1.5.1 field and schema rules', { command: 'mod.validate.schemaRules' }),
     ] },
     { name: 'Package', buttons: [
-      b('rb-save', 'Save Folder', 'save', 'Write the mod folder to disk (Ctrl+S)', { action: 'file:save-folder' }),
-      b('rb-zip', 'Export .zip', 'exportZip', 'Export the mod pack as a .zip', { action: 'file:export-mod-zip' }),
-      b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { action: 'tools:export-wiki-pack' }),
-      b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { check: '#chk-sync-mod' }, '#chk-sync-mod'),
+      b('rb-save', 'Save Folder', 'save', 'Write the mod folder to disk (Ctrl+S)', { command: 'mod.package.save' }),
+      b('rb-zip', 'Export .zip', 'exportZip', 'Export the mod pack as a .zip', { command: 'mod.package.exportZip' }),
+      b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { command: 'mod.package.wikiPack' }),
+      b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { command: 'mod.package.syncToShips' }),
     ] },
     WINDOW_GROUP,
   ],
@@ -330,6 +330,22 @@ const visible = (el: Element): boolean => {
   const probe = (hook?.parentElement ?? el) as HTMLElement;
   return typeof probe.offsetParent === 'undefined' || probe.offsetParent !== null || probe.getClientRects?.().length > 0;
 };
+
+/**
+ * Finds a visible, enabled button (or, with `checkbox`, a label) inside `scope` whose text or title matches `re`. The
+ * Mod IDE's Entity, Inspector and Simulate commands use it to reach the open section's own buttons.
+ */
+export function findWorkspaceControl(scope: ParentNode | null, re: RegExp, checkbox = false): HTMLElement | null {
+  if (!scope) return null;
+  const els = Array.from(scope.querySelectorAll<HTMLElement>(checkbox ? 'label' : 'button'));
+  for (const el of els) {
+    if (el.closest?.('#app-ribbon')) continue;
+    if ((el as HTMLButtonElement).disabled || !visible(el)) continue;
+    const t = textOf(el);
+    if (re.test(t) || re.test((el as HTMLElement).title ?? '')) return el;
+  }
+  return null;
+}
 
 const PIN_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 
@@ -642,16 +658,7 @@ export class Ribbon {
 
   /** Finds a visible button or label in the workspace whose text or title matches. */
   findTarget(re: RegExp, checkbox = false): HTMLElement | null {
-    const scope = this.scope();
-    if (!scope) return null;
-    const els = Array.from(scope.querySelectorAll<HTMLElement>(checkbox ? 'label' : 'button'));
-    for (const el of els) {
-      if (el.closest?.('#app-ribbon')) continue;
-      if ((el as HTMLButtonElement).disabled || !visible(el)) continue;
-      const t = textOf(el);
-      if (re.test(t) || re.test((el as HTMLElement).title ?? '')) return el;
-    }
-    return null;
+    return findWorkspaceControl(this.scope(), re, checkbox);
   }
 
   private commands(): CommandRegistry {

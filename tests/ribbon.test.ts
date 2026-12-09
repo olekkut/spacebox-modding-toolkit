@@ -4,6 +4,7 @@ import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_TABS, Ribbon, type RibbonPr
 import { searchCommands } from '../src/ui/components/command-palette';
 import { RIBBON_ICON_NAMES } from '../src/ui/components/icons';
 import { CommandRegistry } from '../src/ui/commands/registry';
+import { MOD_SECTION_CONTROLS, createModCommands } from '../src/ui/mod/mod-commands';
 
 describe('ribbon', () => {
   let cleanup: () => void;
@@ -30,6 +31,12 @@ describe('ribbon', () => {
         id: `studio.tool.${t}`, label: t, checked: () => tool === t, run: () => { tool = t; },
       })),
     ]);
+    // The Mod IDE ribbon runs the real Mod IDE commands, here over the test page.
+    commands.register(createModCommands({
+      action: (a) => seen.push(`action:${a}`),
+      scope: () => byId('ws-mod'),
+      doc: () => fakeDoc as any,
+    }));
     const ribbon = new Ribbon(host, {
       commands,
       prefs: { ...DEFAULT_RIBBON_PREFS, hiddenGroups: [], hiddenButtons: [] },
@@ -220,7 +227,8 @@ describe('ribbon', () => {
 
   it('Raw JSON finds the "{ } Raw JSON" section buttons', () => {
     const raw = RIBBON_GROUPS.mod.flatMap((g) => g.buttons).find((b) => b.id === 'rb-raw')!;
-    const re = (raw.target as { find: RegExp }).find;
+    expect(raw.target).toEqual({ command: 'mod.inspector.rawJson' });
+    const re = MOD_SECTION_CONTROLS.find(([id]) => id === 'mod.inspector.rawJson')![2];
     for (const label of ['{ } Raw JSON', '{ } JSON', 'Raw JSON']) expect(re.test(label), label).toBe(true);
   });
 

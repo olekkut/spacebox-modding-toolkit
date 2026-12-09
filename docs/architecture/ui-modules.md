@@ -321,3 +321,23 @@ Build order (each step also delivers part of the balanced layout):
     module panels) and are docked by the workspace shell.
   - Example: `src/ui/plugins/texture-helpers-plugin.ts` (built in, off by default): Mirror layer on the Paint
     toolbar, a Paint focus layout, and a Brush panel that follows `studio.tool`.
+
+### Mod IDE
+
+The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (Overview, Blocks, Items, Mobs, ...,
+`src/ui/panels/*`), each a large panel with its own list, inspector and preview.
+
+- [x] 1. Command registry for the Mod IDE (`src/ui/mod/mod-commands.ts`). 21 `mod.*` commands, one per Mod IDE ribbon
+  button, and the ribbon now runs them (`{ command }` targets). They do what the buttons did: menu actions (Open
+  Folder, Save Folder, Export .zip, Rebuild Atlases, ...), fixed controls (Load GameSet, Sync to Ships), and the open
+  section's own buttons found by their label (`findWorkspaceControl`, shared with the ribbon: New, Duplicate, Delete,
+  Move Up / Down, Raw JSON, Wiki, Reset, Edit 3D Mesh, Inactive, Wireframe, Turntable, Test Door). A command is greyed
+  out when the open section has no such button, and the checkbox toggles are lit while ticked. Commands that are a
+  menu action are still listed once in the command search (`MOD_COMMAND_ACTIONS`). Shortcuts stay in the menu bar
+  (Ctrl+O, Ctrl+S, ...), which already has one table.
+- [ ] 2. Shared state for the Mod IDE: the open section and the selected entry as slices, so the ribbon, the status bar
+  and plugins read them instead of the DOM. Then the section commands call the sections directly instead of finding
+  their buttons by label.
+- [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
+  with Blocks, Items, Mobs and Generation.
+- [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
