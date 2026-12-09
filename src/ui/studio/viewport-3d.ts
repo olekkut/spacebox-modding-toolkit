@@ -15,7 +15,6 @@ import {
 import { graphicsAntialias, trackRenderer } from '../components/graphics-prefs';
 import { mountInlineProgress } from '../components/progress-bar';
 import { createFadingBlockGrid } from '../preview/preview-utils';
-import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
 import { hasTranslucentAlpha, q, selectedElement, type StudioContext } from './studio-state-and-shell';
 import { containFov } from './viewport-fit';
 
@@ -184,8 +183,6 @@ export function initThreeViewport(ctx: StudioContext): void {
   if (typeof ResizeObserver !== 'undefined') {
     ctx.resizeObs = new ResizeObserver(() => resizeViewport(ctx));
     ctx.resizeObs.observe(wrap);
-    const uvCanvasWrap = ctx.root.querySelector<HTMLElement>('#st-canvas-wrap');
-    if (uvCanvasWrap) ctx.resizeObs.observe(uvCanvasWrap);
   }
   requestStudioRender(ctx);
 }
@@ -402,7 +399,6 @@ export function resizeViewport(ctx: StudioContext): void {
   ctx.camera.fov = containFov(w / h);
   ctx.camera.updateProjectionMatrix();
   ctx.renderer.setSize(w, h);
-  if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
   requestStudioRender(ctx);
 }
 
@@ -611,11 +607,8 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
       mesh.visible = false;
       requestStudioRender(ctx);
     }
-    if (ctx.hover3dTexel) {
-      ctx.hover3dTexel = null;
-      renderMini3dCanvas(ctx);
-      if (ctx.editMode === 'edit') renderCanvas2d(ctx);
-    }
+    // The texture editor redraws its side of the linked highlight from the hover state (studio-panel.ts).
+    if (ctx.hover3dTexel) ctx.hover3dTexel = null;
     return;
   }
   const proj = ctx.store.project;
@@ -674,9 +667,6 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
   const prev = ctx.hover3dTexel;
   if (!prev || prev.slotId !== slotId || prev.px !== px || prev.py !== py || prev.face !== face || prev.elementId !== elementId) {
     ctx.hover3dTexel = { slotId, px, py, face, elementId };
-    renderMini3dCanvas(ctx);
-    // Linked highlight: the texture editor outlines the face under the pointer; redraw it only when that face changes.
-    if (ctx.editMode === 'edit' && (prev?.face !== face || prev?.elementId !== elementId)) renderCanvas2d(ctx);
   }
 }
 

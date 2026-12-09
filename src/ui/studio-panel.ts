@@ -38,6 +38,8 @@ import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
 import { mountModeLine } from './studio/panels/mode-line';
 import { mountCommandToolbar, type CommandToolbar } from './commands/command-toolbar';
+import { createTextureCanvasService } from './studio/services/texture-canvas-service';
+import { createViewportService } from './studio/services/viewport-service';
 import { textureToolbarFor } from './studio/studio-toolbars';
 import { iconSvg, type StudioIconName } from './components/icons';
 import { gridStepLabel } from '../core/studio/grid-snap';
@@ -100,6 +102,7 @@ export class ModelStudioPanel {
   /** Status line under the two canvases (studio/panels/mode-line.ts). */
   private modeLine: PanelInstance | null = null;
   private texToolbar: CommandToolbar | null = null;
+  private detachTexCanvas: (() => void) | null = null;
   /** Shared-state listeners added on mount; removed on destroy. */
   private stateOffs: Array<() => void> = [];
   private hoverRafQueued = false;
@@ -108,6 +111,8 @@ export class ModelStudioPanel {
   constructor(root: HTMLElement, store: StudioStore, cb: StudioCallbacks) {
     this.ctx = createStudioContext(root, store, cb);
     this.ctx.syncAll = () => syncStudioAll(this.ctx);
+    this.ctx.texCanvas = createTextureCanvasService(this.ctx);
+    this.ctx.viewportSvc = createViewportService(this.ctx);
   }
 
   private cancelHoverRaf(): void {
@@ -173,8 +178,10 @@ export class ModelStudioPanel {
         this.layout = new StudioLayoutController(main, () => {
           resizeViewport(ctx);
           requestStudioRender(ctx);
-          if (ctx.canvasZoom === 'fit') renderCanvas2d(ctx);
+          ctx.texCanvas?.resize();
         });
+        const canvasWrap = ctx.root.querySelector<HTMLElement>('#st-canvas-wrap');
+        if (canvasWrap && ctx.texCanvas) this.detachTexCanvas = ctx.texCanvas.attach(canvasWrap);
         // Mode-scoped controls: brush settings are hidden in Edit mode (index.html, .tp-paint-only).
         ctx.root.dataset.studioMode = ctx.editMode;
         // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
@@ -187,8 +194,15 @@ export class ModelStudioPanel {
           }),
           // ... and the face under the pointer on the texture gets a dashed outline on the model.
           ctx.state.hover.on((next, prev) => {
-            if (next.texel2d === prev.texel2d) return;
-            syncHoverFaceOverlay(ctx, next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
+            if (next.texel2d !== prev.texel2d) {
+              syncHoverFaceOverlay(ctx, next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
+            }
+            // ... and the texel under the pointer on the model shows on the texture: the mini view follows every texel,
+            // the texture editor outlines the face and redraws only when that face changes.
+            const a = prev.texel3d, b = next.texel3d;
+            if (a === b) return;
+            ctx.texCanvas?.renderMini();
+            if (ctx.editMode === 'edit' && (a?.face !== b?.face || a?.elementId !== b?.elementId)) ctx.texCanvas?.render();
           }),
         );
         this.modeLine = mountModeLine(main, {
@@ -655,6 +669,8 @@ export class ModelStudioPanel {
     this.ctx.texturesPanel = null;
     this.texToolbar?.dispose();
     this.texToolbar = null;
+    this.detachTexCanvas?.();
+    this.detachTexCanvas = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

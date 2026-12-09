@@ -24,6 +24,8 @@ import type { PanelInstance } from '../workspace/panel';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
+import type { TextureCanvasService } from './services/texture-canvas-service';
+import type { ViewportService } from './services/viewport-service';
 import { textureEditorHtml } from './views/texture-editor-view';
 import { viewportHtml } from './views/viewport-view';
 import { bridgeStudioState, createStudioState, type StudioState } from './studio-state';
@@ -109,6 +111,10 @@ export interface StudioContext {
   blocksPanel: PanelInstance | null;
   /** Textures window, mounted into its slot in the left column. */
   texturesPanel: PanelInstance | null;
+  /** The texture editor's 2D renderer (services/texture-canvas-service.ts). */
+  texCanvas: TextureCanvasService | null;
+  /** The 3D view's renderer (services/viewport-service.ts). */
+  viewportSvc: ViewportService | null;
   /** Transform window, mounted into its slot in the right column. */
   transformPanel: PanelInstance | null;
   vpTool: ViewportTool;
@@ -258,7 +264,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null,
+    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, texCanvas: null, viewportSvc: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,

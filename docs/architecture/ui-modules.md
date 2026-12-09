@@ -280,3 +280,11 @@ Build order (each step also delivers part of the balanced layout):
     still wired by `uv-editor-2d.ts`, `pixel-painter.ts`, `canvas-2d-renderer.ts`, `viewport-gizmos.ts` and
     `viewport-3d.ts` through the shared context. They need the 2D and 3D renderers as services the panels call
     (render, hit test, overlays) before they can mount and unmount like the other windows.
+    - [x] Renderer services: `src/ui/studio/services/texture-canvas-service.ts` (render, mini view, hit test, size,
+      zoom, face clip rect, its own ResizeObserver) and `viewport-service.ts` (request a frame, resize, pick part /
+      face / floor, hover, overlays, mesh and texture upload, camera framing), kept on the context as `ctx.texCanvas`
+      and `ctx.viewportSvc`. The 3D code no longer redraws the texture editor: the texture side of the linked
+      highlight and the mini view follow `state.hover`, and each canvas watches its own size.
+    - [ ] Callers use the services instead of `renderCanvas2d` / `requestStudioRender` / `raycastMain`.
+    - [ ] Texture editor input and toolbars bound inside a host; then the texture editor panel.
+    - [ ] Viewport input and toolbars bound inside a host; then the viewport panel (render loop in the service).
