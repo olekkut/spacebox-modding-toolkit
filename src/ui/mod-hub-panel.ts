@@ -3,6 +3,7 @@
 // directly connected to the shared StudioStore (3D Model & Paint + Ship Builder).
 import { modSectionPanels, type SectionPanelDef, type SectionPanelInstance } from './mod/section-panels';
 import { mountPanel } from './workspace/panel';
+import { ModLayoutController } from './mod/mod-layout';
 import { createModState, type EntryActions, type ModState } from './mod/mod-state';
 import { bridgeField } from './state/slice';
 import {
@@ -51,6 +52,8 @@ export class ModPackHubPanel {
   private sectionDefs = new Map<ModHubSection, SectionPanelDef>();
   private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
   private mountingSections = new Set<ModHubSection>();
+  /** The section list's layout (open, folded or automatic); set when the hub is first mounted. */
+  layout: ModLayoutController | null = null;
 
   // Milestone 2 panels
 
@@ -95,6 +98,7 @@ export class ModPackHubPanel {
           this.store.getFileBytes(path),
       );
       this.renderShell();
+      this.layout = new ModLayoutController(this.root);
       this.bindEvents();
       this.unsub = this.store.subscribe((kind) => {
         if (kind !== 'saved') {
@@ -195,22 +199,22 @@ export class ModPackHubPanel {
 
       <div class="mh-body">
         <nav class="mh-nav" id="mh-nav" aria-label="Mod Sections">
-          <button type="button" data-sec="overview" class="on"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('overview', 14)}Overview</span><small id="mh-nav-cfg">config.json</small></button>
-          <button type="button" data-sec="player"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('player', 14)}Player</span><small id="mh-nav-player">stats</small></button>
-          <button type="button" data-sec="blocks"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('cube', 14)}Blocks</span><small id="mh-nav-blocks">26</small></button>
-          <button type="button" data-sec="items"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('items', 14)}Items</span><small id="mh-nav-items">0</small></button>
-          <button type="button" data-sec="projectiles"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('projectile', 14)}Projectiles</span><small id="mh-nav-projectiles">0</small></button>
-          <button type="button" data-sec="recipes"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('recipe', 14)}Recipes</span><small id="mh-nav-recipes">-</small></button>
-          <button type="button" data-sec="disassembly"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('disassembly', 14)}Disassembly</span><small id="mh-nav-disassembly">-</small></button>
-          <button type="button" data-sec="loot"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('loot', 14)}Loot</span><small id="mh-nav-loot">-</small></button>
-          <button type="button" data-sec="mobs"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('mob', 14)}Mobs</span><small id="mh-nav-mobs">0</small></button>
-          <button type="button" data-sec="ships"><span style="display:inline-flex;align-items:center;gap:6px;">${ribbonIconSvg('ship', 14)}Ships</span><small id="mh-nav-ships">-</small></button>
-          <button type="button" data-sec="generation"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('generation', 14)}Generation</span><small id="mh-nav-generation">-</small></button>
-          <button type="button" data-sec="tutorials"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('tutorial', 14)}Tutorials</span><small id="mh-nav-tutorials">-</small></button>
-          <button type="button" data-sec="sounds"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('sound', 14)}Sounds</span><small id="mh-nav-sounds">-</small></button>
-          <button type="button" data-sec="atlases"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('atlas', 14)}Atlases</span><small id="mh-nav-atlases">66</small></button>
-          <button type="button" data-sec="files"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('folder', 14)}All files</span><small id="mh-nav-files">-</small></button>
-          <button type="button" data-sec="pack"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('texturePack', 14)}Texture Pack</span><small id="mh-nav-pack">-</small></button>
+          <button type="button" data-sec="overview" data-label="Overview" class="on"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('overview', 14)}Overview</span><small id="mh-nav-cfg">config.json</small></button>
+          <button type="button" data-sec="player" data-label="Player"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('player', 14)}Player</span><small id="mh-nav-player">stats</small></button>
+          <button type="button" data-sec="blocks" data-label="Blocks"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('cube', 14)}Blocks</span><small id="mh-nav-blocks">26</small></button>
+          <button type="button" data-sec="items" data-label="Items"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('items', 14)}Items</span><small id="mh-nav-items">0</small></button>
+          <button type="button" data-sec="projectiles" data-label="Projectiles"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('projectile', 14)}Projectiles</span><small id="mh-nav-projectiles">0</small></button>
+          <button type="button" data-sec="recipes" data-label="Recipes"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('recipe', 14)}Recipes</span><small id="mh-nav-recipes">-</small></button>
+          <button type="button" data-sec="disassembly" data-label="Disassembly"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('disassembly', 14)}Disassembly</span><small id="mh-nav-disassembly">-</small></button>
+          <button type="button" data-sec="loot" data-label="Loot"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('loot', 14)}Loot</span><small id="mh-nav-loot">-</small></button>
+          <button type="button" data-sec="mobs" data-label="Mobs"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('mob', 14)}Mobs</span><small id="mh-nav-mobs">0</small></button>
+          <button type="button" data-sec="ships" data-label="Ships"><span style="display:inline-flex;align-items:center;gap:6px;">${ribbonIconSvg('ship', 14)}Ships</span><small id="mh-nav-ships">-</small></button>
+          <button type="button" data-sec="generation" data-label="Generation"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('generation', 14)}Generation</span><small id="mh-nav-generation">-</small></button>
+          <button type="button" data-sec="tutorials" data-label="Tutorials"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('tutorial', 14)}Tutorials</span><small id="mh-nav-tutorials">-</small></button>
+          <button type="button" data-sec="sounds" data-label="Sounds"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('sound', 14)}Sounds</span><small id="mh-nav-sounds">-</small></button>
+          <button type="button" data-sec="atlases" data-label="Atlases"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('atlas', 14)}Atlases</span><small id="mh-nav-atlases">66</small></button>
+          <button type="button" data-sec="files" data-label="All files"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('folder', 14)}All files</span><small id="mh-nav-files">-</small></button>
+          <button type="button" data-sec="pack" data-label="Texture Pack"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('texturePack', 14)}Texture Pack</span><small id="mh-nav-pack">-</small></button>
         </nav>
 
         <!-- Section: Overview -->
@@ -693,6 +697,8 @@ export class ModPackHubPanel {
   }
 
   destroy(): void {
+    this.layout?.dispose();
+    this.layout = null;
     this.stopDecorations?.();
     this.stopDecorations = null;
     this.stopFieldMenus?.();

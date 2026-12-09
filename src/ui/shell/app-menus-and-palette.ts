@@ -505,6 +505,7 @@ export function mountAppMenusAndPalette(opts: {
         // A section that offers list actions but leaves one out: that command is greyed out, not looked up by label.
         return acts ? acts[kind] ?? NO_ENTRY_ACTION : null;
       },
+      layout: () => (shell.getActiveWs() === 'mod' ? shell.getModHub?.()?.layout ?? null : null),
     }));
     shell.setRibbon(ribbon);
     ribbon.setWorkspace(shell.getActiveWs());

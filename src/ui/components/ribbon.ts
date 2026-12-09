@@ -102,6 +102,9 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
       b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { command: 'mod.package.wikiPack' }),
       b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { command: 'mod.package.syncToShips' }),
     ] },
+    { name: 'View', buttons: [
+      b('rb-mod-nav', 'Section List', 'panelLeft', 'Show or fold the section list (it folds by itself on narrow windows)', { command: 'mod.layout.nav' }, undefined, undefined, 'Layout'),
+    ] },
     WINDOW_GROUP,
   ],
   studio: [
@@ -221,7 +224,7 @@ export const RIBBON_TABS: Record<RibbonWorkspace, ReadonlyArray<RibbonTab>> = {
     { name: 'Blocks & 3D', icon: 'cube', color: '#3fa7e8', groups: ['Entity', 'Inspector', 'Simulate'] },
     { name: 'Validate & Inspect', icon: 'check', color: '#68b86a', groups: ['Validate', 'Inspector'] },
     { name: 'Package & Sync', icon: 'exportZip', color: '#bc8cff', groups: ['Package', 'Project'] },
-    { name: 'View', icon: 'viewIso', color: '#8c8c96', groups: ['Simulate', 'Window'] },
+    { name: 'View', icon: 'viewIso', color: '#8c8c96', groups: ['View', 'Simulate', 'Window'] },
   ],
   studio: [
     { name: 'Model', icon: 'cube', color: '#3fa7e8', groups: ['Mode', 'Create', 'Transform', 'UV', 'Export'] },

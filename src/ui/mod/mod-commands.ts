@@ -5,6 +5,7 @@
 import { DUPLICATE_LABEL, findWorkspaceControl } from '../components/ribbon';
 import type { Command } from '../commands/registry';
 import type { EntryAction, EntryActionKind } from './mod-state';
+import type { ModLayoutController } from './mod-layout';
 
 export interface ModCommandHooks {
   /** Runs an app menu action (`file:open-folder`, `file:save-folder`, ...). */
@@ -18,6 +19,8 @@ export interface ModCommandHooks {
    * Blocks). Without one, the command finds the section's button by its label.
    */
   entryAction?(kind: EntryActionKind): EntryAction | null;
+  /** The open Mod IDE's layout, for the Section List command. */
+  layout?(): ModLayoutController | null;
 }
 
 /** Mod IDE commands that are the same as a menu action: the command search lists them once, under the menu item. */
@@ -72,6 +75,14 @@ const usable = (el: Element | null): el is HTMLElement => Boolean(el) && !(el as
 
 export function createModCommands(h: ModCommandHooks): Command[] {
   const cmds: Command[] = [];
+  cmds.push({
+    id: 'mod.layout.nav',
+    label: 'Section List',
+    title: 'Show or fold the section list (it folds by itself on narrow windows)',
+    enabled: () => Boolean(h.layout?.()),
+    checked: () => h.layout?.()?.isNavFolded() === false,
+    run: () => h.layout?.()?.toggleNav(),
+  });
   for (const [id, action] of Object.entries(MOD_COMMAND_ACTIONS)) {
     cmds.push({ id, label: ACTION_LABELS[id] ?? id, run: () => h.action(action) });
   }
