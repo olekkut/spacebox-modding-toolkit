@@ -1,4 +1,4 @@
-import type { EntryActions } from '../mod/mod-state';
+import type { EntryAction, EntryActions } from '../mod/mod-state';
 import { StudioStore, cloneStudioProject } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
@@ -1108,6 +1108,24 @@ export class BlocksPanel {
    * New, Duplicate, Move Up / Down and Delete for the block list. The section's buttons and the Mod IDE commands
    * (`mod.entry.*`, src/ui/mod/mod-commands.ts) both run these.
    */
+  /** A preview toggle as a section action: flips the field, ticks its checkbox and updates the preview. */
+  private previewToggle(
+    field: 'isPreviewInactive' | 'isWireframe' | 'isAutoRotate',
+    checkbox: string,
+    apply: (on: boolean) => void,
+  ): EntryAction {
+    return {
+      enabled: () => true,
+      checked: () => this[field],
+      run: () => {
+        this[field] = !this[field];
+        const box = this.container.querySelector<HTMLInputElement>(checkbox);
+        if (box) box.checked = this[field];
+        apply(this[field]);
+      },
+    };
+  }
+
   entryActions(): Required<EntryActions> {
     const projects = () => this.store.workspace.projects;
     const selected = () => projects()[this.selectedIndex] ?? this.store.project;
@@ -1162,6 +1180,17 @@ export class BlocksPanel {
           this.callbacks?.onStatus(`Deleted block ${removed?.meta.blockId}`);
         },
       },
+      // Inspector and preview: the ribbon's Edit 3D Mesh and the preview toggles, lit from the panel's own state.
+      edit3d: {
+        enabled: () => Boolean(selected()),
+        run: () => {
+          this.store.activeBlockIndex = this.selectedIndex;
+          this.callbacks?.onOpenInStudio?.(this.selectedIndex);
+        },
+      },
+      inactive: this.previewToggle('isPreviewInactive', '#blk-preview-inactive-toggle', (on) => this.blockPreview?.setInactiveState(on)),
+      wireframe: this.previewToggle('isWireframe', '#blk-wireframe-toggle', (on) => this.blockPreview?.setWireframe(on)),
+      turntable: this.previewToggle('isAutoRotate', '#blk-autorotate-toggle', (on) => this.blockPreview?.setAutoRotate(on)),
     };
   }
 

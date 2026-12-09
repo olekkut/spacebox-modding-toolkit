@@ -32,10 +32,11 @@ export function createModState(): ModState {
   };
 }
 
-/** One list action of a section: whether it can run now, and running it. */
+/** One action of a section: whether it can run now, running it, and for a toggle whether it is on. */
 export interface EntryAction {
   enabled(): boolean;
   run(): void;
+  checked?(): boolean;
 }
 
 /**
@@ -48,6 +49,17 @@ export interface EntryActions {
   delete?: EntryAction;
   moveUp?: EntryAction;
   moveDown?: EntryAction;
+  /** Inspector and preview actions. Unlike the list actions, one a section leaves out is still found by its label. */
+  edit3d?: EntryAction;
+  inactive?: EntryAction;
+  wireframe?: EntryAction;
+  turntable?: EntryAction;
 }
 
 export type EntryActionKind = keyof EntryActions;
+
+/** Just the list actions (New, Duplicate, Delete, Move Up / Down). */
+export type ListActions = Pick<EntryActions, 'new' | 'duplicate' | 'delete' | 'moveUp' | 'moveDown'>;
+
+/** The list actions: a section that offers list actions has the ones it leaves out greyed out. */
+export const LIST_ACTION_KINDS: ReadonlySet<EntryActionKind> = new Set(['new', 'duplicate', 'delete', 'moveUp', 'moveDown']);

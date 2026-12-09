@@ -359,7 +359,11 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     buttons either work on several lists in one section (blueprints and processes, asteroids and biomes, chapters and
     steps) or sit on each row, so "New" or "Delete" needs a choice of list first; that comes with the panel split in
     step 3.
-  - [ ] Inspector and preview commands (Raw JSON, Wiki, Reset, Edit 3D Mesh, Wireframe, ...) the same way.
+  - [x] Inspector and preview commands, first in Blocks: Edit 3D Mesh and the Inactive, Wireframe and Turntable
+    toggles are section actions too (`EntryAction.checked` lights the toggles). An inspector or preview action a
+    section leaves out is still found by its label, unlike a list action (`sectionAction` in `mod-commands.ts`).
+  - [ ] Raw JSON, Wiki, Reset and Test Door the same way (their buttons have stable ids per section, so the label
+    search finds them reliably meanwhile).
 - [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.
   - [x] `src/ui/mod/section-panels.ts`: a section is a `SectionPanelDef` (a `PanelDef` with its section). The hub mounts

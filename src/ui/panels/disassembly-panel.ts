@@ -7,7 +7,7 @@ import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
 import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
-import type { EntryActions } from '../mod/mod-state';
+import type { ListActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -377,7 +377,7 @@ export class DisassemblyPanel {
   }
 
   /** List actions for the ribbon and the command search; they act on the selected rule, like its row buttons. */
-  entryActions(): Required<EntryActions> {
+  entryActions(): Required<ListActions> {
     const at = (offset: number) => {
       const i = this.selectedItemIndex + offset;
       return i >= 0 && i < this.rules().length;

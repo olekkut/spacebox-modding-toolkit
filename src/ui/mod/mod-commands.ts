@@ -4,7 +4,7 @@
 
 import { DUPLICATE_LABEL, findWorkspaceControl } from '../components/ribbon';
 import type { Command } from '../commands/registry';
-import type { EntryAction, EntryActionKind } from './mod-state';
+import { LIST_ACTION_KINDS, type EntryAction, type EntryActionKind, type EntryActions } from './mod-state';
 import type { ModLayoutController } from './mod-layout';
 
 export interface ModCommandHooks {
@@ -53,13 +53,27 @@ export const MOD_SECTION_CONTROLS: ReadonlyArray<readonly [string, string, RegEx
 /** A list action that is never available (a section that offers list actions but not this one). */
 export const NO_ENTRY_ACTION: EntryAction = Object.freeze({ enabled: () => false, run: () => {} });
 
-/** Section list commands and the `EntryActions` member they run when the section offers one. */
+/**
+ * The action a command runs for the open section's `acts` (null: the section offers none, so the command finds the
+ * button by its label). A list action the section leaves out is greyed out; an inspector or preview action it leaves
+ * out is still found by its label.
+ */
+export function sectionAction(acts: EntryActions | null, kind: EntryActionKind): EntryAction | null {
+  if (!acts) return null;
+  return acts[kind] ?? (LIST_ACTION_KINDS.has(kind) ? NO_ENTRY_ACTION : null);
+}
+
+/** Section commands and the `EntryActions` member they run when the section offers one. */
 const ENTRY_KINDS: Readonly<Record<string, EntryActionKind>> = {
   'mod.entry.new': 'new',
   'mod.entry.duplicate': 'duplicate',
   'mod.entry.delete': 'delete',
   'mod.entry.moveUp': 'moveUp',
   'mod.entry.moveDown': 'moveDown',
+  'mod.inspector.edit3d': 'edit3d',
+  'mod.preview.inactive': 'inactive',
+  'mod.preview.wireframe': 'wireframe',
+  'mod.preview.turntable': 'turntable',
 };
 
 const ACTION_LABELS: Readonly<Record<string, string>> = {
@@ -105,7 +119,13 @@ export function createModCommands(h: ModCommandHooks): Command[] {
       },
       // Checkbox toggles (Wireframe, Turntable, Inactive) are lit while their checkbox is ticked.
       ...(checkbox
-        ? { checked: () => Boolean((find()?.querySelector?.('input[type="checkbox"]') as HTMLInputElement | null)?.checked) }
+        ? {
+          checked: () => {
+            const act = direct();
+            if (act?.checked) return act.checked();
+            return Boolean((find()?.querySelector?.('input[type="checkbox"]') as HTMLInputElement | null)?.checked);
+          },
+        }
         : {}),
       run: () => {
         const act = direct();

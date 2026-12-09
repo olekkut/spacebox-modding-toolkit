@@ -4,7 +4,7 @@ import { CommandRegistry } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
 import { GenerationPanel } from '../src/ui/panels/generation-panel';
 import { RecipesPanel } from '../src/ui/panels/recipes-panel';
-import { NO_ENTRY_ACTION, createModCommands } from '../src/ui/mod/mod-commands';
+import { createModCommands, sectionAction } from '../src/ui/mod/mod-commands';
 import type { EntryActionKind } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
@@ -72,10 +72,7 @@ describe('Mod IDE shared state', () => {
       action: () => {},
       scope: () => (sectionHasLabels ? (root as unknown as HTMLElement) : null),
       doc: () => ({ querySelector: () => null }),
-      entryAction: (k: EntryActionKind) => {
-        const acts = hub.entryActions();
-        return acts ? acts[k] ?? NO_ENTRY_ACTION : null;
-      },
+      entryAction: (k: EntryActionKind) => sectionAction(hub.entryActions(), k),
     }));
     return reg;
   };
@@ -257,5 +254,24 @@ describe('Mod IDE shared state', () => {
       g.confirm = prevConfirm;
       rcp.destroy();
     }
+  });
+
+  it('Blocks run Edit 3D Mesh and the preview toggles directly; other sections still find those buttons by label', () => {
+    const opened: number[] = [];
+    const hub = new ModPackHubPanel(root as any, store, { ...cb, onOpenInStudio: (i) => opened.push(i) });
+    hub.mount('blocks');
+    const reg = commandsFor(hub);
+    const wasWire = reg.isChecked('mod.preview.wireframe');
+    reg.run('mod.preview.wireframe');
+    expect(reg.isChecked('mod.preview.wireframe')).toBe(!wasWire);
+    expect(root.querySelector<MockElement>('#blk-wireframe-toggle')?.checked).toBe(!wasWire);
+    reg.run('mod.preview.wireframe');
+    expect(reg.isChecked('mod.preview.wireframe')).toBe(wasWire);
+    reg.run('mod.inspector.edit3d');
+    expect(opened).toEqual([hub.state.selection.get().blockIndex]);
+    // Items offer list actions but no preview toggles: those fall back to the label search, not greyed out.
+    hub.setSection('items');
+    expect(sectionAction(hub.entryActions(), 'wireframe')).toBeNull();
+    expect(sectionAction(hub.entryActions(), 'moveUp')).not.toBeNull();
   });
 });
