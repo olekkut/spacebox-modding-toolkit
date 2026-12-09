@@ -106,7 +106,8 @@ export interface StudioContext {
   /** Spacebox Block window, mounted into its slot in the right column. */
   blockPropsPanel: PanelInstance | null;
   blockFilter: string;
-  unitMode: 'px' | 'block';
+  /** Transform window, mounted into its slot in the right column. */
+  transformPanel: PanelInstance | null;
   vpTool: ViewportTool;
   gizmoSpace: 'world' | 'local';
   snapGrid: boolean;
@@ -254,7 +255,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', unitMode: 'px',
+    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', transformPanel: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -622,10 +623,8 @@ export function renderStudioShell(ctx: StudioContext): void {
         <div id="st-pane-parts">
           <!-- Parts Outliner: a module panel (panels/outliner-panel.ts) builds itself in this slot. -->
           <div class="box module-panel" data-module-panel="st-outliner" id="st-outliner-box"></div>
-          <div class="box">
-            <div class="st-rowhead"><h2>Transform</h2><select id="st-units"><option value="px">Pixels (16/blk)</option><option value="block">Block Units</option></select></div>
-            <div id="st-el-props"></div>
-          </div>
+          <!-- Transform: a module panel (panels/transform-panel.ts) builds itself in this slot. -->
+          <div class="box module-panel" data-module-panel="st-transform" id="st-transform-box"></div>
         </div>
         <div id="st-pane-block">
           <!-- Spacebox Block: a module panel (panels/block-props-panel.ts) builds itself in this slot. -->

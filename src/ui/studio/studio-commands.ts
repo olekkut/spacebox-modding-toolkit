@@ -6,7 +6,7 @@
 
 import type { TextureLayer } from '../../core/model-studio';
 import type { Command } from '../commands/registry';
-import { addBoxPart, addCylinderPart, autoUvParts, deleteSelectedPart, duplicateSelected } from './outliner-and-inspector';
+import { addBoxPart, addCylinderPart, autoUvParts, deleteSelectedPart, duplicateSelected, runPartAction } from './outliner-and-inspector';
 import { setActiveLayer, setBrushSize, setDrawTool } from './pixel-painter';
 import { selectedElement, type DrawTool, type StudioContext, type ViewportTool } from './studio-state-and-shell';
 import { setEditMode, setViewportTool, toggleGizmoSpace } from './viewport-gizmos';
@@ -95,6 +95,8 @@ const LAYERS: ReadonlyArray<[TextureLayer, string, string]> = [
 export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHooks): Command[] {
   const S = '#st-';
   const hasPart = () => Boolean(selectedElement(ctx));
+  // Transform quick actions leave locked parts alone, as their disabled buttons did.
+  const editablePart = () => { const el = selectedElement(ctx); return Boolean(el && !el.locked); };
   return [
     // History
     { id: 'studio.undo', label: 'Undo', shortcut: 'Ctrl+Z', run: () => hooks.undo() },
@@ -132,11 +134,11 @@ export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHoo
     legacy(ctx, 'studio.snap', 'Snap', `${S}snap-grid`, { checked: () => ctx.snapGrid }),
 
     // Arrange
-    legacy(ctx, 'studio.part.mirrorX', 'Mirror X', 'button[data-qact="mirror-x"]'),
-    legacy(ctx, 'studio.part.mirrorY', 'Mirror Y', 'button[data-qact="mirror-y"]'),
-    legacy(ctx, 'studio.part.mirrorZ', 'Mirror Z', 'button[data-qact="mirror-z"]'),
-    legacy(ctx, 'studio.part.floor', 'Floor', 'button[data-qact="floor-y"]'),
-    legacy(ctx, 'studio.part.bakeRotation', 'Bake', 'button[data-qact="rot-bake"]'),
+    { id: 'studio.part.mirrorX', label: 'Mirror X', enabled: editablePart, run: () => runPartAction(ctx, 'mirror-x') },
+    { id: 'studio.part.mirrorY', label: 'Mirror Y', enabled: editablePart, run: () => runPartAction(ctx, 'mirror-y') },
+    { id: 'studio.part.mirrorZ', label: 'Mirror Z', enabled: editablePart, run: () => runPartAction(ctx, 'mirror-z') },
+    { id: 'studio.part.floor', label: 'Floor', enabled: editablePart, run: () => runPartAction(ctx, 'floor-y') },
+    { id: 'studio.part.bakeRotation', label: 'Bake', enabled: editablePart, run: () => runPartAction(ctx, 'rot-bake') },
 
     // UV
     { id: 'studio.uv.auto', label: 'Auto-UV', run: () => autoUvParts(ctx) },

@@ -13,7 +13,7 @@ import {
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
-  attachSplitters, bindTransformUnits, createStudioOutlinerPanel, deleteSelectedPart,
+  attachSplitters, createStudioOutlinerPanel, createStudioTransformPanel, deleteSelectedPart,
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
@@ -439,7 +439,8 @@ export class ModelStudioPanel {
     // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
     const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
     if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
-    bindTransformUnits(ctx);
+    const trSlot = ctx.root.querySelector<HTMLElement>('#st-transform-box');
+    if (trSlot) ctx.transformPanel = mountPanel(createStudioTransformPanel(ctx), trSlot, (msg) => ctx.cb.onStatus(msg));
     const bpSlot = ctx.root.querySelector<HTMLElement>('#st-blockdef-box');
     if (bpSlot) ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), bpSlot, (msg) => ctx.cb.onStatus(msg));
     bindBlockExplorerAndIo(ctx);
@@ -622,6 +623,8 @@ export class ModelStudioPanel {
     this.ctx.outlinerPanel = null;
     this.ctx.blockPropsPanel?.dispose();
     this.ctx.blockPropsPanel = null;
+    this.ctx.transformPanel?.dispose();
+    this.ctx.transformPanel = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

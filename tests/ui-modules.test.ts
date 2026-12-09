@@ -5,6 +5,9 @@ import { createPalettePanel, normalizeHex } from '../src/ui/studio/panels/palett
 import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/history-panel';
 import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src/ui/studio/panels/outliner-panel';
 import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/panels/block-props-panel';
+import { createTransformPanel } from '../src/ui/studio/panels/transform-panel';
+import { applyPartAction } from '../src/ui/studio/part-actions';
+import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -286,5 +289,64 @@ describe('spacebox block panel', () => {
     q('#st-mass').value = '9';
     q('#st-mass').dispatchEvent({ type: 'input' });
     expect(calls).toHaveLength(4);
+  });
+});
+
+describe('transform panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('shows the part in pixels or blocks, edits it live and runs quick actions', () => {
+    const el = createBoxElement({ name: 'Body', from: [-0.5, -0.5, -0.5], to: [0.5, 0, 0.5] });
+    const project = { elements: [el] } as unknown as StudioProject;
+    let part: typeof el | null = el;
+    const calls: string[] = [];
+    const def = createTransformPanel({
+      part: () => part,
+      project: () => project,
+      grid: () => ({ steps: 16, snap: true }),
+      undoPoint: () => calls.push('undo'),
+      live: () => calls.push('live'),
+      commit: () => calls.push('commit'),
+      renamed: () => calls.push('renamed'),
+    });
+    expect(def.id).toBe('st-transform');
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    const all = (sel: string) => host.querySelectorAll<MockElement>(sel);
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+    expect([...all('input[data-grp="size"]')].map((i) => i.value)).toEqual(['16', '8', '16']);
+    q('#st-units').value = 'block';
+    q('#st-units').dispatchEvent({ type: 'change' });
+    expect(all('input[data-grp="size"]')[1]!.value).toBe('0.5');
+    // Typing a size: one undo step per visit to the field, a live redraw per keystroke.
+    const sy = all('input[data-grp="size"]')[1]!;
+    sy.dispatchEvent({ type: 'focus' });
+    sy.value = '1';
+    sy.dispatchEvent({ type: 'input' });
+    sy.value = '0.75';
+    sy.dispatchEvent({ type: 'input' });
+    expect(calls).toEqual(['undo', 'live', 'live']);
+    calls.length = 0;
+    q('button[data-qact="floor-y"]').click();
+    expect(calls).toEqual(['undo', 'commit']);
+    part = null;
+    inst.onShow!();
+    expect(q('#st-el-props').textContent).toContain('Click any part');
+    inst.dispose();
+  });
+
+  it('applies part actions as plain geometry', () => {
+    const el = createBoxElement({ name: 'Body', from: [0, 0, 0], to: [0.25, 0.25, 0.25] });
+    applyPartAction(el, 'center-xz', 16);
+    applyPartAction(el, 'floor-y', 16);
+    const b = getElementBounds(el);
+    expect(b.center[0]).toBeCloseTo(0);
+    expect(b.min[1]).toBeCloseTo(-0.5);
+    applyPartAction(el, 'rot-90y', 16);
+    expect(el.rotation[1]).toBe(90);
+    applyPartAction(el, 'rot-zero', 16);
+    expect(el.rotation).toEqual([0, 0, 0]);
   });
 });

@@ -262,4 +262,8 @@ Build order (each step also delivers part of the balanced layout):
   - [x] Spacebox Block (`src/ui/studio/panels/block-props-panel.ts`), the same way: a slot in the right column
     (`#st-blockdef-box`), the form built by the panel, edits through `createStudioBlockPropsPanel`. The panel keeps the
     Raw JSON switch itself; `blockJson(project)` builds the preview and `renderMeta(ctx)` only asks the panel to redraw.
-  - [ ] Textures, Transform, the texture canvas and the viewport (the template's parts).
+  - [x] Transform (`src/ui/studio/panels/transform-panel.ts`): edits the part it is handed and reports `live` (while
+    typing) or `commit` (a button). The units switch and size anchor are the panel's own. The quick actions (centre,
+    floor, snap, pivot, rotation, mirror) are plain geometry in `src/ui/studio/part-actions.ts`, so the Mirror, Floor
+    and Bake commands call them directly instead of pressing the panel's buttons.
+  - [ ] Textures, the texture canvas and the viewport (the template's parts).
