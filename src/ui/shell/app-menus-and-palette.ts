@@ -499,6 +499,7 @@ export function mountAppMenusAndPalette(opts: {
       action: (a) => triggerMenuAction(a as MenuActionId),
       scope: () => document.getElementById('ws-mod'),
       doc: () => document,
+      entryAction: (kind) => (shell.getActiveWs() === 'mod' ? shell.getModHub?.()?.entryActions()?.[kind] ?? null : null),
     }));
     shell.setRibbon(ribbon);
     ribbon.setWorkspace(shell.getActiveWs());

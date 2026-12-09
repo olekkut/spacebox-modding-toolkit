@@ -64,6 +64,8 @@ export interface WorkspaceShell {
   switchWorkspace: (tab: WorkspaceTabId, opts?: SwitchWorkspaceOptions) => Promise<void>;
   refreshChrome: () => void;
   refreshModHub?: () => void;
+  /** The Mod IDE hub once it has been opened (its shared state and the open section's list actions). */
+  getModHub?: () => ModPackHubPanel | null;
   notifyStaleDeploy?: (context: string) => void;
   destroy?: () => void;
 }
@@ -724,6 +726,7 @@ export function createWorkspaceShell(opts: {
     updateWorkspaceHeader,
     switchWorkspace,
     refreshChrome,
+    getModHub: () => modHubPanel,
     refreshModHub: () => {
       if (modHubPanel && activeWs === 'mod') {
         modHubPanel.mount();

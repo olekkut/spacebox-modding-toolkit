@@ -335,9 +335,14 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   out when the open section has no such button, and the checkbox toggles are lit while ticked. Commands that are a
   menu action are still listed once in the command search (`MOD_COMMAND_ACTIONS`). Shortcuts stay in the menu bar
   (Ctrl+O, Ctrl+S, ...), which already has one table.
-- [ ] 2. Shared state for the Mod IDE: the open section and the selected entry as slices, so the ribbon, the status bar
-  and plugins read them instead of the DOM. Then the section commands call the sections directly instead of finding
-  their buttons by label.
+- [x] 2. Shared state for the Mod IDE (`src/ui/mod/mod-state.ts`, `hub.state`): the open section and the selected
+  block, item and mob as slices. The hub's `section` and the sections' own selection fields (`selectedIndex`,
+  `selectedId`) are accessors over them (`bridgeField`), so no write site changed; the section nav follows the slice.
+  Sections can offer their list actions as `EntryActions` (`enabled` / `run` for New, Duplicate, Delete, Move Up /
+  Down); the `mod.entry.*` commands run those directly and only fall back to finding the button by its label. Blocks
+  offers them (its buttons run the same methods); the other sections still use the fallback.
+  - [ ] Items, Mobs and the other list sections offer `EntryActions`; then the label search goes away for them.
+  - [ ] Inspector and preview commands (Raw JSON, Wiki, Reset, Edit 3D Mesh, Wireframe, ...) the same way.
 - [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.

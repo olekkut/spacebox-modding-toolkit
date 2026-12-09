@@ -4,6 +4,7 @@
 
 import { DUPLICATE_LABEL, findWorkspaceControl } from '../components/ribbon';
 import type { Command } from '../commands/registry';
+import type { EntryAction, EntryActionKind } from './mod-state';
 
 export interface ModCommandHooks {
   /** Runs an app menu action (`file:open-folder`, `file:save-folder`, ...). */
@@ -12,6 +13,11 @@ export interface ModCommandHooks {
   scope(): HTMLElement | null;
   /** Where fixed controls (`#btn-gameset`, `#chk-sync-mod`) are looked up. */
   doc(): { querySelector(sel: string): Element | null };
+  /**
+   * The open section's own list action (New, Duplicate, ...), when the section offers it (`EntryActions`, so far
+   * Blocks). Without one, the command finds the section's button by its label.
+   */
+  entryAction?(kind: EntryActionKind): EntryAction | null;
 }
 
 /** Mod IDE commands that are the same as a menu action: the command search lists them once, under the menu item. */
@@ -41,6 +47,15 @@ export const MOD_SECTION_CONTROLS: ReadonlyArray<readonly [string, string, RegEx
   ['mod.preview.doorTest', 'Test Door', /^Test Open \/ Close$/i],
 ];
 
+/** Section list commands and the `EntryActions` member they run when the section offers one. */
+const ENTRY_KINDS: Readonly<Record<string, EntryActionKind>> = {
+  'mod.entry.new': 'new',
+  'mod.entry.duplicate': 'duplicate',
+  'mod.entry.delete': 'delete',
+  'mod.entry.moveUp': 'moveUp',
+  'mod.entry.moveDown': 'moveDown',
+};
+
 const ACTION_LABELS: Readonly<Record<string, string>> = {
   'mod.project.openFolder': 'Open Folder',
   'mod.validate.rebuildAtlases': 'Rebuild Atlases',
@@ -65,15 +80,27 @@ export function createModCommands(h: ModCommandHooks): Command[] {
   });
   for (const [id, label, re, checkbox] of MOD_SECTION_CONTROLS) {
     const find = () => findWorkspaceControl(h.scope(), re, Boolean(checkbox));
+    const kind = ENTRY_KINDS[id];
+    const direct = () => (kind && h.entryAction ? h.entryAction(kind) : null);
     cmds.push({
       id,
       label,
-      enabled: () => Boolean(find()),
+      enabled: () => {
+        const act = direct();
+        return act ? act.enabled() : Boolean(find());
+      },
       // Checkbox toggles (Wireframe, Turntable, Inactive) are lit while their checkbox is ticked.
       ...(checkbox
         ? { checked: () => Boolean((find()?.querySelector?.('input[type="checkbox"]') as HTMLInputElement | null)?.checked) }
         : {}),
-      run: () => find()?.click(),
+      run: () => {
+        const act = direct();
+        if (act) {
+          if (act.enabled()) act.run();
+          return;
+        }
+        find()?.click();
+      },
     });
   }
   cmds.push({

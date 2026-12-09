@@ -1,3 +1,4 @@
+import type { EntryActions } from '../mod/mod-state';
 import { StudioStore, cloneStudioProject } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
@@ -1103,6 +1104,80 @@ export class BlocksPanel {
     }
   }
 
+  /**
+   * New, Duplicate, Move Up / Down and Delete for the block list. The section's buttons and the Mod IDE commands
+   * (`mod.entry.*`, src/ui/mod/mod-commands.ts) both run these.
+   */
+  entryActions(): EntryActions {
+    const projects = () => this.store.workspace.projects;
+    const selected = () => projects()[this.selectedIndex] ?? this.store.project;
+    return {
+      // New and Duplicate go through addProject: one Undo removes the block again, and the id is made unique.
+      new: {
+        enabled: () => true,
+        run: () => {
+          const newProj = createPresetProject();
+          const idx = projects().length + 1;
+          newProj.meta.blockId = `new_block_${idx}`;
+          newProj.meta.name = 'New Block';
+          newProj.meta.type = 'cube';
+          newProj.meta.textures = {
+            Active: { All: `new_block_${idx}` },
+            Inactive: { All: `new_block_${idx}_off` },
+          };
+          this.store.addProject(newProj, true);
+          this.selectedIndex = this.store.activeBlockIndex;
+          this.store.markDirty(`Blocks/${newProj.meta.blockId}`, 'block');
+          this.callbacks?.onStatus(`Created block ${newProj.meta.blockId}`);
+        },
+      },
+      duplicate: {
+        enabled: () => projects().length > 0,
+        run: () => {
+          const project = selected();
+          const copy = cloneStudioProject(project);
+          copy.meta = JSON.parse(JSON.stringify(project.meta)) as StudioProject['meta'];
+          copy.meta.blockId = `${project.meta.blockId}_copy`;
+          copy.meta.name = `${project.meta.name || 'Block'} Copy`;
+          this.store.addProject(copy, true);
+          this.selectedIndex = this.store.activeBlockIndex;
+          this.store.markDirty(`Blocks/${copy.meta.blockId}`, 'block');
+          this.callbacks?.onStatus(`Duplicated block as ${copy.meta.blockId}`);
+        },
+      },
+      moveUp: { enabled: () => this.selectedIndex > 0, run: () => this.moveSelectedBlock(-1) },
+      moveDown: { enabled: () => this.selectedIndex < projects().length - 1, run: () => this.moveSelectedBlock(1) },
+      delete: {
+        enabled: () => projects().length > 1,
+        run: () => {
+          if (projects().length <= 1) {
+            this.callbacks?.onError('Cannot delete the last remaining block in workspace.');
+            return;
+          }
+          // deleteBlock records a block-list undo step, so one Undo brings the block back.
+          const removed = projects()[this.selectedIndex];
+          if (!this.store.deleteBlock(this.selectedIndex)) return;
+          this.selectedIndex = this.store.activeBlockIndex;
+          this.store.markDirty(`Blocks/${removed?.meta.blockId ?? 'deleted'}`, 'block');
+          this.callbacks?.onStatus(`Deleted block ${removed?.meta.blockId}`);
+        },
+      },
+    };
+  }
+
+  private moveSelectedBlock(delta: -1 | 1): void {
+    const projects = this.store.workspace.projects;
+    const to = this.selectedIndex + delta;
+    if (to < 0 || to >= projects.length) return;
+    this.store.pushWorkspaceUndo();
+    const temp = projects[to]!;
+    projects[to] = projects[this.selectedIndex]!;
+    projects[this.selectedIndex] = temp;
+    this.selectedIndex = to;
+    this.store.activeBlockIndex = this.selectedIndex;
+    this.store.markDirty('Blocks/order.json', 'block');
+  }
+
   private attachEvents(project: StudioProject, blockJson: BlockJSON): void {
     const projects = this.store.workspace.projects;
 
@@ -1168,80 +1243,15 @@ export class BlocksPanel {
       });
     });
 
-    // New Block
-    const newBtn = this.container.querySelector('#blk-new-btn') as HTMLButtonElement | null;
-    // New and Duplicate go through addProject: one Undo removes the block again, and the id is made unique.
-    newBtn?.addEventListener('click', () => {
-      const newProj = createPresetProject();
-      const idx = projects.length + 1;
-      newProj.meta.blockId = `new_block_${idx}`;
-      newProj.meta.name = 'New Block';
-      newProj.meta.type = 'cube';
-      newProj.meta.textures = {
-        Active: { All: `new_block_${idx}` },
-        Inactive: { All: `new_block_${idx}_off` },
-      };
-      this.store.addProject(newProj, true);
-      this.selectedIndex = this.store.activeBlockIndex;
-      this.store.markDirty(`Blocks/${newProj.meta.blockId}`, 'block');
-      this.callbacks?.onStatus(`Created block ${newProj.meta.blockId}`);
-    });
-
-    // Duplicate Block
-    const dupBtn = this.container.querySelector('#blk-dup-btn') as HTMLButtonElement | null;
-    dupBtn?.addEventListener('click', () => {
-      const copy = cloneStudioProject(project);
-      copy.meta = JSON.parse(JSON.stringify(project.meta)) as StudioProject['meta'];
-      copy.meta.blockId = `${project.meta.blockId}_copy`;
-      copy.meta.name = `${project.meta.name || 'Block'} Copy`;
-      this.store.addProject(copy, true);
-      this.selectedIndex = this.store.activeBlockIndex;
-      this.store.markDirty(`Blocks/${copy.meta.blockId}`, 'block');
-      this.callbacks?.onStatus(`Duplicated block as ${copy.meta.blockId}`);
-    });
-
-    // Move Up
-    const moveUpBtn = this.container.querySelector('#blk-move-up-btn') as HTMLButtonElement | null;
-    moveUpBtn?.addEventListener('click', () => {
-      if (this.selectedIndex > 0) {
-        this.store.pushWorkspaceUndo();
-        const temp = projects[this.selectedIndex - 1]!;
-        projects[this.selectedIndex - 1] = projects[this.selectedIndex]!;
-        projects[this.selectedIndex] = temp;
-        this.selectedIndex -= 1;
-        this.store.activeBlockIndex = this.selectedIndex;
-        this.store.markDirty('Blocks/order.json', 'block');
-      }
-    });
-
-    // Move Down
-    const moveDownBtn = this.container.querySelector('#blk-move-down-btn') as HTMLButtonElement | null;
-    moveDownBtn?.addEventListener('click', () => {
-      if (this.selectedIndex < projects.length - 1) {
-        this.store.pushWorkspaceUndo();
-        const temp = projects[this.selectedIndex + 1]!;
-        projects[this.selectedIndex + 1] = projects[this.selectedIndex]!;
-        projects[this.selectedIndex] = temp;
-        this.selectedIndex += 1;
-        this.store.activeBlockIndex = this.selectedIndex;
-        this.store.markDirty('Blocks/order.json', 'block');
-      }
-    });
-
-    // Delete Block
-    const delBtn = this.container.querySelector('#blk-delete-btn') as HTMLButtonElement | null;
-    delBtn?.addEventListener('click', () => {
-      if (projects.length <= 1) {
-        this.callbacks?.onError('Cannot delete the last remaining block in workspace.');
-        return;
-      }
-      // deleteBlock records a block-list undo step, so one Undo brings the block back.
-      const removed = projects[this.selectedIndex];
-      if (!this.store.deleteBlock(this.selectedIndex)) return;
-      this.selectedIndex = this.store.activeBlockIndex;
-      this.store.markDirty(`Blocks/${removed?.meta.blockId ?? 'deleted'}`, 'block');
-      this.callbacks?.onStatus(`Deleted block ${removed?.meta.blockId}`);
-    });
+    // Entry buttons: the same actions the Mod IDE ribbon runs through entryActions().
+    const entry = this.entryActions();
+    const bindEntry = (sel: string, run: () => void) =>
+      this.container.querySelector<HTMLButtonElement>(sel)?.addEventListener('click', run);
+    bindEntry('#blk-new-btn', entry.new.run);
+    bindEntry('#blk-dup-btn', entry.duplicate.run);
+    bindEntry('#blk-move-up-btn', entry.moveUp.run);
+    bindEntry('#blk-move-down-btn', entry.moveDown.run);
+    bindEntry('#blk-delete-btn', entry.delete.run);
 
     // Preview Inactive Toggle
     const inactiveToggle = this.container.querySelector('#blk-preview-inactive-toggle') as HTMLInputElement | null;

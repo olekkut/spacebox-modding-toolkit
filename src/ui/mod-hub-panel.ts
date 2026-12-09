@@ -1,6 +1,8 @@
 // Workspace 1: Spacebox-style Mod Pack & Atlas Hub
 // Modeled cleanly after Spacebox's built-in GameSet & Texture Pack Editor (Overview, Blocks, Atlases, All Files),
 // directly connected to the shared StudioStore (3D Model & Paint + Ship Builder).
+import { createModState, type EntryActions, type ModState } from './mod/mod-state';
+import { bridgeField } from './state/slice';
 import {
   STUDIO_PRESETS,
   compileProjectToObj,
@@ -58,6 +60,8 @@ function computeIconSig(bytes: Uint8Array): number {
 
 export class ModPackHubPanel {
   private section: ModHubSection = 'overview';
+  /** Open section and selected entries, shared with the ribbon commands and plugins (src/ui/mod/mod-state.ts). */
+  readonly state: ModState = createModState();
 
   // Milestone 2 panels
   private playerPanel: PlayerPanel | null = null;
@@ -100,7 +104,13 @@ export class ModPackHubPanel {
   private stopFieldMenus: (() => void) | null = null;
   private unsub: (() => void) | null = null;
 
-  constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {}
+  constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {
+    // `section` reads and writes the shared slice; the nav and the section frames follow it.
+    bridgeField(this, 'section', this.state.section, 'section');
+    this.state.section.on(() => {
+      if (this.mounted) this.syncSectionVisibility();
+    });
+  }
 
   mount(section?: ModHubSection): void {
     if (!this.mounted) {
@@ -165,6 +175,13 @@ export class ModPackHubPanel {
     // At most the visible section keeps a WebGL context: free the ones of sections that were just hidden.
     releaseHiddenPreviews();
     this.syncAll(true, true);
+  }
+
+  /** The open section's list actions, for the Mod IDE commands; null when the section has none (yet). */
+  entryActions(): EntryActions | null {
+    if (!this.active || !this.mounted) return null;
+    if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
+    return null;
   }
 
   private q<T extends HTMLElement>(sel: string): T {
@@ -581,6 +598,7 @@ export class ModPackHubPanel {
       if (!this.blocksPanel) {
         const wrap = this.sectionEls.get('blocks') ?? this.q<HTMLElement>('#mh-sec-blocks');
         this.blocksPanel = new BlocksPanel(wrap, this.store, this.cb);
+        bridgeField(this.blocksPanel, 'selectedIndex', this.state.selection, 'blockIndex');
         preserveRender(this.blocksPanel as never, wrap);
         this.blocksPanel.mount();
       } else if (fromTabSwitch && this.blocksPanel.activateCached()) {
@@ -592,6 +610,7 @@ export class ModPackHubPanel {
       if (!this.itemsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-items');
         this.itemsPanel = new ItemsPanel(wrap, this.store, this.cb);
+        bridgeField(this.itemsPanel, 'selectedId', this.state.selection, 'itemId');
         preserveRender(this.itemsPanel as never, wrap);
         this.itemsPanel.mount();
       } else if (fromTabSwitch && this.itemsPanel.activateCached()) {
@@ -612,6 +631,7 @@ export class ModPackHubPanel {
       if (!this.mobsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-mobs');
         this.mobsPanel = new MobsPanel(wrap, this.store, this.cb);
+        bridgeField(this.mobsPanel, 'selectedId', this.state.selection, 'mobId');
         preserveRender(this.mobsPanel as never, wrap);
         this.mobsPanel.mount();
       } else {
