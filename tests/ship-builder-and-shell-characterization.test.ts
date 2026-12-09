@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { installMockDom, MockElement } from './helpers/mock-dom';
+import { createHistoryPanel } from '../src/ui/studio/panels/history-panel';
 
 const bootCalls: Array<{ pct: number; msg?: string } | 'done'> = [];
 
@@ -88,6 +89,19 @@ vi.mock('../src/ui/studio-panel', () => ({
     }
     enterPaintMode(layer?: string): void {
       studioPanelSpies.enterPaintMode(layer);
+    }
+    // The shell docks the windows the panel builds as modules (History is one).
+    modulePanels() {
+      return [
+        createHistoryPanel({
+          timeline: () => ({ past: [], future: 0 }),
+          projectName: () => 'Test',
+          undo: () => false,
+          redo: () => false,
+          changes: [],
+          status: () => {},
+        }),
+      ];
     }
   },
 }));

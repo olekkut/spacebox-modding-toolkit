@@ -250,3 +250,6 @@ Build order (each step also delivers part of the balanced layout):
     its UV rectangle) gets a dashed outline on the model, in both modes (`faceAtTexturePx`, `syncHoverFaceOverlay`,
     driven by the `hover` slice).
 - [ ] 6. Remaining panels moved into modules; the big template removed.
+  - [x] History (`src/ui/studio/panels/history-panel.ts`), out of the workspace shell. A module window that shares
+    tabs with another (`defaultTabWith`) now starts right after it in the column.
+  - [ ] Outliner, Block properties, Textures, Transform, the texture canvas and the viewport (the template's parts).

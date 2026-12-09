@@ -345,7 +345,7 @@ function matchesSelector(el: MockElement, sel: string): boolean {
       if (eqIdx >= 0) {
         const k = inner.slice(0, eqIdx).trim();
         const v = inner.slice(eqIdx + 1).replace(/^['"]|['"]$/g, '').trim();
-        return el.attributes[k] === v || el.dataset[k.replace(/^data-/, '')] === v;
+        return el.attributes[k] === v || el.dataset[datasetKey(k)] === v;
       } else {
         return kInAttrs(el, inner);
       }
@@ -358,7 +358,7 @@ function matchesSelector(el: MockElement, sel: string): boolean {
     if (eqIdx >= 0) {
       const k = inner.slice(0, eqIdx).trim();
       const v = inner.slice(eqIdx + 1).replace(/^['"]|['"]$/g, '').trim();
-      return el.attributes[k] === v || el.dataset[k.replace(/^data-/, '')] === v;
+      return el.attributes[k] === v || el.dataset[datasetKey(k)] === v;
     } else {
       return kInAttrs(el, inner);
     }
@@ -366,9 +366,14 @@ function matchesSelector(el: MockElement, sel: string): boolean {
   return el.tagName.toLowerCase() === sel.toLowerCase();
 }
 
+/** `data-dock-id` -> `dockId`, as `element.dataset` names it. */
+function datasetKey(attr: string): string {
+  return attr.replace(/^data-/, '').replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
 function kInAttrs(el: MockElement, k: string): boolean {
   if (k in el.attributes) return true;
-  const dKey = k.replace(/^data-/, '');
+  const dKey = datasetKey(k);
   return dKey in el.dataset;
 }
 

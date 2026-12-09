@@ -42,6 +42,7 @@ import type { PanelInstance } from './workspace/panel';
 import { PRESET_COLORS } from './components/color-picker';
 import type { PanelDef } from './workspace/panel';
 import { createPalettePanel } from './studio/panels/palette-panel';
+import { createHistoryPanel } from './studio/panels/history-panel';
 import { setActiveColor } from './studio/pixel-painter';
 
 /** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
@@ -260,6 +261,14 @@ export class ModelStudioPanel {
         textureRgba: () => getCurrentPaletteRgba(ctx),
         setColor: (hex) => setActiveColor(ctx, hex),
         presets: PRESET_COLORS,
+      }),
+      createHistoryPanel({
+        timeline: () => ctx.store.historyTimeline(),
+        projectName: () => ctx.store.project.meta.name || ctx.store.project.meta.blockId,
+        undo: () => ctx.store.undo('studio'),
+        redo: () => ctx.store.redo('studio'),
+        changes: [(fn) => ctx.store.subscribe(fn), (fn) => ctx.store.onWorkChange(fn)],
+        status: (msg) => ctx.cb.onStatus(msg),
       }),
     ];
   }

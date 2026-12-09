@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bridgeField, createSlice } from '../src/ui/state/slice';
 import { bridgeStudioState, createStudioState } from '../src/ui/studio/studio-state';
 import { createPalettePanel, normalizeHex } from '../src/ui/studio/panels/palette-panel';
+import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/history-panel';
 import { mountPanel } from '../src/ui/workspace/panel';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
@@ -117,5 +118,43 @@ describe('palette panel', () => {
     expect(normalizeHex(' #AbC123 ')).toBe('#abc123');
     expect(normalizeHex('abc123')).toBe('#abc123');
     expect(normalizeHex('#abc')).toBeNull();
+  });
+});
+
+describe('history panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('lists the steps and undoes or redoes to the clicked one', () => {
+    let past = [{ label: 'Add cube' }, { label: 'Move' }, { label: 'Paint' }];
+    let future = 0;
+    const listeners = new Set<() => void>();
+    const said: string[] = [];
+    const def = createHistoryPanel({
+      timeline: () => ({ past, future }),
+      projectName: () => 'Crate <1>',
+      undo: () => { if (!past.length) return false; past = past.slice(0, -1); future++; return true; },
+      redo: () => false,
+      changes: [(fn) => { listeners.add(fn); return () => listeners.delete(fn); }],
+      status: (m) => said.push(m),
+    });
+    expect(def.id).toBe('st-history');
+    expect(def.defaultTabWith).toBe('st-outliner');
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    expect(host.id).toBe('st-history-box');
+    const html = historyRowsHtml({ past, future }, 'Crate <1>');
+    expect(html).toContain('Opened Crate &lt;1&gt;');
+    expect(html).toContain('data-hist="2"'); // the first step: two undos away
+    // Clicking the "Add cube" row undoes the two later steps.
+    const list = host.querySelector('#st-history') as MockElement;
+    const row = { dataset: { hist: '2' } };
+    list.dispatchEvent({ type: 'click', target: { closest: () => row } } as never);
+    expect(past.map((p) => p.label)).toEqual(['Add cube']);
+    expect(said).toEqual(['Undid 2 steps']);
+    expect(host.querySelector('#st-history-count')!.textContent).toBe('1 steps');
+    inst.dispose();
+    expect(listeners.size).toBe(0);
   });
 });

@@ -368,63 +368,21 @@ export function createWorkspaceShell(opts: {
     reg('st-textures', 'Textures', [root.querySelector<HTMLElement>('#st-tex-box')]);
     reg('st-uv', 'Texture & UV Editor', [root.querySelector<HTMLElement>('#st-pane-uv')]);
     reg('st-outliner', 'Parts Outliner', [box('#st-outliner')]);
-    const olBox = box('#st-outliner');
-    if (olBox?.parentElement) {
-      const hist = document.createElement('div');
-      hist.className = 'box';
-      hist.id = 'st-history-box';
-      hist.innerHTML =
-        '<div class="st-rowhead"><h2>History</h2><small class="muted" id="st-history-count"></small></div><div id="st-history" class="st-history" role="list"></div>';
-      olBox.parentElement.insertBefore(hist, olBox.nextSibling);
-      reg('st-history', 'History', [hist]);
-      dm.setDefaultTab('st-history', 'st-outliner');
-      const list = hist.querySelector('#st-history') as HTMLElement;
-      const render = () => {
-        const t = studioStore.historyTimeline();
-        const when = (at?: number) =>
-          at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-        const rows: string[] = [];
-        rows.push(
-          `<div class="hist-row${t.past.length === 0 ? ' cur' : ''}" data-hist="${t.past.length}"><span class="hist-dot"></span><span>Opened ${escapeHtml(studioStore.project.meta.name || studioStore.project.meta.blockId)}</span></div>`,
-        );
-        t.past.forEach((e, i) =>
-          rows.push(
-            `<div class="hist-row${i === t.past.length - 1 ? ' cur' : ''}" data-hist="${t.past.length - 1 - i}"><span class="hist-dot"></span><span>${escapeHtml(e.label)} ${i + 1}${e.parts !== undefined ? ` <small>${e.parts} parts before</small>` : ''}</span><small>${when(e.at)}</small></div>`,
-          ),
-        );
-        for (let i = 0; i < t.future; i++) {
-          rows.push(`<div class="hist-row redo" data-hist="${-(i + 1)}"><span class="hist-dot"></span><span>Redo step ${i + 1}</span></div>`);
-        }
-        list.innerHTML = rows.join('');
-        const cnt = hist.querySelector('#st-history-count');
-        if (cnt) cnt.textContent = `${t.past.length} steps`;
-      };
-      list.addEventListener('click', (e) => {
-        const row = (e.target as HTMLElement).closest<HTMLElement>('[data-hist]');
-        if (!row) return;
-        const n = Number(row.dataset.hist);
-        for (let i = 0; i < Math.abs(n); i++) {
-          if (!(n > 0 ? studioStore.undo('studio') : studioStore.redo('studio'))) break;
-        }
-        render();
-        status(n > 0 ? `Undid ${n} step${n === 1 ? '' : 's'}` : n < 0 ? `Redid ${-n} step${n === -1 ? '' : 's'}` : 'Already at this step');
-      });
-      studioStore.subscribe(() => render());
-      studioStore.onWorkChange(() => render());
-      render();
-    }
     reg('st-transform', 'Transform', [box('#st-el-props')]);
     reg('st-blockdef', 'Spacebox Block', [box('#st-form-fields')]);
     dm.setDefaultTab('st-blockdef', 'st-transform');
     // Windows built as modules: each gets an empty box in its default column and builds itself inside it.
     const zoneEls = { left: cols[0], right: cols[cols.length - 1], bottom };
     for (const def of studioPanel?.modulePanels() ?? []) {
+      // A window that shares tabs with another starts right after it; the rest go to the end of their column.
+      const mate = def.defaultTabWith ? root.querySelector<HTMLElement>(`[data-dock-id="${def.defaultTabWith}"]`) : null;
       const zoneEl = zoneEls[def.defaultZone ?? 'right'];
-      if (!zoneEl) continue;
+      if (!mate?.parentElement && !zoneEl) continue;
       const boxEl = document.createElement('div');
       boxEl.className = 'box module-panel';
       boxEl.dataset.modulePanel = def.id;
-      zoneEl.appendChild(boxEl);
+      if (mate?.parentElement) mate.parentElement.insertBefore(boxEl, mate.nextSibling);
+      else zoneEl!.appendChild(boxEl);
       if (!mountPanel(def, boxEl, fail)) continue;
       dm.register(def.id, def.title, [boxEl]);
       if (def.defaultTabWith) dm.setDefaultTab(def.id, def.defaultTabWith);
