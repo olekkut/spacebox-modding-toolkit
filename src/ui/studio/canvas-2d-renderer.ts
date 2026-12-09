@@ -465,7 +465,9 @@ export function renderCanvas2d(ctx: StudioContext): void {
   if (cross) {
     // The margins around the cross belong to no face: shade them so only the six faces read as paintable.
     ctx2d.save();
-    ctx2d.fillStyle = '#111114';
+    // A shade darker than the canvas background, so the faces stand out on the grey or the dark setting alike.
+    const bg = typeof document !== 'undefined' ? document.documentElement?.style?.getPropertyValue?.('--canvas-bg')?.trim() : '';
+    ctx2d.fillStyle = bg && bg !== '#141416' ? '#2c2c31' : '#111114';
     ctx2d.beginPath();
     ctx2d.rect(0, 0, width * z, height * z);
     for (const cell of cross.cells) {

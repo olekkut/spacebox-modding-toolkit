@@ -11,6 +11,15 @@ export interface AppearancePrefs {
   activeBorderStyle: 'accent' | 'subtle' | 'none';
   accentIntensity: number;
   animationsEnabled: boolean;
+  /** Background behind the 3D Design viewport and texture canvas: neutral grey so the art stands out, or the dark UI colour. */
+  canvasBackground: CanvasBackground;
+}
+
+export type CanvasBackground = 'grey' | 'dark';
+
+/** Colour for a canvas background setting. */
+export function canvasBackgroundColor(mode: CanvasBackground): string {
+  return mode === 'dark' ? '#141416' : '#3a3a40';
 }
 
 export interface WindowManagerPrefs {
@@ -58,6 +67,7 @@ export const DEFAULT_APPEARANCE_PREFS: Readonly<AppearancePrefs> = Object.freeze
   activeBorderStyle: 'accent',
   accentIntensity: 100,
   animationsEnabled: true,
+  canvasBackground: 'grey',
 });
 
 export const DEFAULT_WM_PREFS: Readonly<WindowManagerPrefs> = Object.freeze({
@@ -336,6 +346,7 @@ export function cloneAppearancePrefs(raw?: Partial<AppearancePrefs> | null): App
       typeof raw?.animationsEnabled === 'boolean'
         ? raw.animationsEnabled
         : DEFAULT_APPEARANCE_PREFS.animationsEnabled,
+    canvasBackground: raw?.canvasBackground === 'dark' ? 'dark' : 'grey',
   };
 }
 

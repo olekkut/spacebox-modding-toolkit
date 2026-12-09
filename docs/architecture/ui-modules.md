@@ -194,3 +194,14 @@ Later, the same steps for the Mod IDE and the Ship Builder.
   viewport and canvas already draw in `requestAnimationFrame`.
 - **Half-migrated code** is harder to read for a while. Each step finishes one module completely before the next
   starts, and this note records which modules are done.
+
+## 7. Progress
+
+Build order (each step also delivers part of the balanced layout):
+
+- [x] 1. Mid-grey canvas backgrounds (Preferences > Appearance > 3D Design canvas background: Grey or Dark). Zoom to fit already existed for both views.
+- [ ] 2. Command registry for 3D Design (section 5, step 1).
+- [ ] 3. Shared state slices and the panel contract; the palette strip as the first panel.
+- [ ] 4. Layout presets: classic, balanced, compact.
+- [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
+- [ ] 6. Remaining panels moved into modules; the big template removed.

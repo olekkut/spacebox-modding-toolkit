@@ -17,6 +17,7 @@ import {
   DEFAULT_WM_PREFS,
   DEFAULT_WORKSPACE_DEFAULTS,
   buildCatalogScopeMap,
+  canvasBackgroundColor,
   cloneAppearancePrefs,
   cloneKeybindingOverrides,
   cloneWindowManagerPrefs,
@@ -112,6 +113,7 @@ export function applyAppearanceToDocument(
     rootEl.dataset.focusBorder = prefs.activeBorderStyle;
   }
   rootEl.style?.setProperty?.('--accent-intensity', `${prefs.accentIntensity}%`);
+  rootEl.style?.setProperty?.('--canvas-bg', canvasBackgroundColor(prefs.canvasBackground));
 }
 
 const PAGES: Array<{ id: PrefsPage; label: string; icon: string; section: string }> = [
@@ -485,6 +487,7 @@ export class PreferencesDialog {
         html: `<div class="pf-row pf-seg-row"><span class="pf-lbl" id="pf-accent-intensity-lbl">Accent intensity (${ap.accentIntensity}%)</span><input type="range" id="pf-accent-intensity" min="50" max="100" step="5" data-pf-num="appearance.accentIntensity" value="${ap.accentIntensity}" /></div>`,
       });
       out.push(this.check('appearance.animationsEnabled', 'Enable smooth UI & window transitions', ap.animationsEnabled, 'automatically disabled when OS prefers reduced motion'));
+      out.push(this.seg('appearance.canvasBackground', '3D Design canvas background', ap.canvasBackground, [['grey', 'Grey'], ['dark', 'Dark']]));
 
       out.push({ k: 'ribbon look', html: '<div class="pf-sec">Ribbon</div>' });
       out.push(this.check('ribbon.highlightActive', 'Highlight active commands', d.ribbon.highlightActive));

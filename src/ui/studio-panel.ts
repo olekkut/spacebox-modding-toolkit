@@ -32,6 +32,13 @@ import {
   syncGpuTextures, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from './studio/viewport-3d';
 import { formatTexelPoint } from './studio/texel-readout';
+import { canvasBackgroundColor } from '../core/preferences';
+
+/** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
+function canvasBgFromDocument(): string {
+  const v = typeof document !== 'undefined' ? document.documentElement?.style?.getPropertyValue?.('--canvas-bg') : '';
+  return (v && v.trim()) || canvasBackgroundColor('grey');
+}
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
   cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, pickAt3dEvent, placePendingAt3dEvent,
@@ -71,6 +78,8 @@ function syncStudioAll(ctx: StudioContext): void {
 export class ModelStudioPanel {
   private readonly ctx: StudioContext;
   private hoverRafId = 0;
+  /** Canvas background colour the 3D scene was last drawn with. */
+  private shownBg = '';
   private hoverRafQueued = false;
   private pendingHoverEvent: PointerEvent | null = null;
 
@@ -94,6 +103,13 @@ export class ModelStudioPanel {
     const tick = () => {
       ctx.raf = 0;
       if (!ctx.active || ctx.disposed) return;
+      // Follow the canvas background setting (Preferences > Appearance) without a reload.
+      const bg = canvasBgFromDocument();
+      if (bg !== this.shownBg) {
+        this.shownBg = bg;
+        (ctx.scene.background as THREE.Color | null)?.set?.(bg);
+        ctx.renderer.render(ctx.scene, ctx.camera);
+      }
       const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
       updateDoorTest(ctx);
       if (ctx.autoRotate) ctx.orbit.update();
