@@ -47,6 +47,7 @@ import { allocateGpuTextures, syncGpuTextures } from './viewport-3d';
 import { setPressed } from './pressed';
 import type { PanelDef } from '../workspace/panel';
 import { createBlockPropsPanel, type BlockPropsView } from './panels/block-props-panel';
+import { createBlocksPanel, type BlocksView } from './panels/blocks-panel';
 
 export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
@@ -107,59 +108,58 @@ function refreshStaleThumbs(ctx: StudioContext): void {
   staleThumbs.clear();
 }
 
+/** Redraws the Project Blocks window (a module panel, see panels/blocks-panel.ts) when it is mounted. */
 export function renderBlockList(ctx: StudioContext): void {
-  const host = q(ctx, '#st-blocks');
+  ctx.blocksPanel?.onShow?.();
+}
+
+/** What the Project Blocks window shows: every block in the mod. */
+export function blocksView(ctx: StudioContext): BlocksView {
+  return {
+    rows: ctx.store.workspace.projects.map((p, index) => ({
+      index,
+      name: p.meta.name,
+      blockId: p.meta.blockId,
+      thumb: blockRowThumb(ctx, p),
+      hasOff: layerHasPixels(p.texture, 'off'),
+      hasEm: layerHasPixels(p.texture, 'em'),
+    })),
+    active: ctx.store.activeBlockIndex,
+  };
+}
+
+/** Removes a block from the mod (a mod keeps at least one). */
+export function removeWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
-  const filter = ctx.blockFilter;
-  const rows = ws.projects
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !filter || p.meta.blockId.toLowerCase().includes(filter) || p.meta.name.toLowerCase().includes(filter));
+  const p = ws.projects[idx];
+  if (!p || ws.projects.length < 2) return;
+  const removedName = p.meta.blockId;
+  ctx.selfNotifying = true;
+  let ok = false;
+  try {
+    ok = ctx.store.deleteBlock(idx);
+  } finally {
+    ctx.selfNotifying = false;
+  }
+  if (!ok) return;
+  blockThumbCache.invalidate();
+  allocateGpuTextures(ctx);
+  ctx.syncAll();
+  emitStoreChange(ctx, 'workspace');
+  ctx.cb.onStatus(`Removed "${removedName}" from pack`);
+}
 
-  host.innerHTML = rows
-    .map(({ p, idx }) => {
-      const sel = idx === ctx.store.activeBlockIndex ? 'sel' : '';
-      const hasOff = layerHasPixels(p.texture, 'off');
-      const hasEm = layerHasPixels(p.texture, 'em');
-      return `<div class="st-brow ${sel}" data-bidx="${idx}" title="${escapeHtml(p.meta.name)} (${escapeHtml(p.meta.blockId)})">
-        <img class="st-thumb" src="${blockRowThumb(ctx, p)}" alt="" />
-        <div class="st-bmeta">
-          <div class="st-bname">${escapeHtml(p.meta.name)}</div>
-          <div class="st-bid">${escapeHtml(p.meta.blockId)}</div>
-        </div>
-        <span class="st-bdots">
-          ${hasOff ? '<span class="st-dot off" title="Has Inactive texture">OFF</span>' : ''}
-          ${hasEm ? '<span class="st-dot em" title="Has Emissions glow map">EM</span>' : ''}
-          ${ws.projects.length > 1 ? `<button type="button" class="st-bdel" data-bdel="${idx}" title="Remove block from pack">×</button>` : ''}
-        </span>
-      </div>`;
-    })
-    .join('');
-
-  host.querySelectorAll<HTMLElement>('.st-brow').forEach((row) => {
-    const idx = Number(row.dataset.bidx);
-    const p = ws.projects[idx]!;
-    row.addEventListener('click', (ev) => {
-      const delBtn = (ev.target as HTMLElement).closest<HTMLButtonElement>('button[data-bdel]');
-      if (delBtn && ws.projects.length > 1) {
-        const removedName = p.meta.blockId;
-        ctx.selfNotifying = true;
-        let ok = false;
-        try {
-          ok = ctx.store.deleteBlock(idx);
-        } finally {
-          ctx.selfNotifying = false;
-        }
-        if (ok) {
-          blockThumbCache.invalidate();
-          allocateGpuTextures(ctx);
-          ctx.syncAll();
-          emitStoreChange(ctx, 'workspace');
-          ctx.cb.onStatus(`Removed "${removedName}" from pack`);
-        }
-        return;
-      }
-      selectWorkspaceBlock(ctx, idx);
-    });
+/** The Project Blocks window bound to this studio. Its file buttons press the toolbar's. */
+export function createStudioBlocksPanel(ctx: StudioContext): PanelDef {
+  const press = (id: string) => () => ctx.root.querySelector<HTMLElement>(`#${id}`)?.click();
+  return createBlocksPanel({
+    view: () => blocksView(ctx),
+    select: (idx) => selectWorkspaceBlock(ctx, idx),
+    remove: (idx) => removeWorkspaceBlock(ctx, idx),
+    newBlock: press('st-new-block'),
+    importFile: press('st-import'),
+    exportObj: press('st-btn-obj'),
+    exportBbmodel: press('st-btn-bb'),
   });
 }
 
@@ -421,18 +421,6 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
     vp.classList.remove('over');
     const f = e.dataTransfer?.files[0];
     if (f) void importSingleFile(f);
-  });
-
-  // Col 1 Search & Proxy Buttons
-  q(ctx, '#st-block-filter').addEventListener('input', (e) => {
-    ctx.blockFilter = (e.target as HTMLInputElement).value.trim().toLowerCase();
-    renderBlockList(ctx);
-  });
-  ctx.root.querySelectorAll<HTMLButtonElement>('[data-proxy-click]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.proxyClick;
-      if (targetId) (ctx.root.querySelector(`#${targetId}`) as HTMLElement | null)?.click();
-    });
   });
 
   // Right inspector tabs & Raw JSON toggle

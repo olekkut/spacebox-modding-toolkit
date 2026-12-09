@@ -7,7 +7,7 @@ import { isEditableTarget, resolveStudioKeyAction } from '../studio/keymap';
 import { blockThumbCache } from './block-thumb-renderer';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { StudioStore } from './studio-store';
-import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
+import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, createStudioBlocksPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
   captureCompareSnap, ensureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
@@ -63,7 +63,6 @@ export type { StudioCallbacks } from './studio/studio-state-and-shell';
 const lastFramedBlock = new WeakMap<StudioContext, string>();
 
 function syncStudioAll(ctx: StudioContext): void {
-  q(ctx, '#st-pack-badge').textContent = String(ctx.store.workspace.projects.length);
   renderBlockList(ctx);
   renderOutliner(ctx);
   renderElementProps(ctx);
@@ -437,6 +436,8 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     bindUvAndTextureSlotEvents(ctx);
     // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
+    const blSlot = ctx.root.querySelector<HTMLElement>('#st-blocks-box');
+    if (blSlot) ctx.blocksPanel = mountPanel(createStudioBlocksPanel(ctx), blSlot, (msg) => ctx.cb.onStatus(msg));
     const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
     if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
     const txSlot = ctx.root.querySelector<HTMLElement>('#st-tex-box');
@@ -623,6 +624,8 @@ export class ModelStudioPanel {
     this.unregisterCommands = null;
     this.ctx.outlinerPanel?.dispose();
     this.ctx.outlinerPanel = null;
+    this.ctx.blocksPanel?.dispose();
+    this.ctx.blocksPanel = null;
     this.ctx.blockPropsPanel?.dispose();
     this.ctx.blockPropsPanel = null;
     this.ctx.transformPanel?.dispose();

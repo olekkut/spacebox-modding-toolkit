@@ -473,6 +473,8 @@
       .st-bsearch { display: flex; gap: 4px; }
       .st-bsearch input { flex: 1; min-width: 0; padding: 2px 6px; font-size: 11.5px; }
       .st-blocks { flex: 1; overflow: auto; min-height: 0; }
+      /* The Project Blocks window: header and search stay put, the list scrolls. */
+      #st-blocks-box { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
       .st-brow { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #19191d; cursor: pointer; font-size: 11.5px; }
       .st-brow:hover { background: var(--panel2); }
       .st-brow.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }

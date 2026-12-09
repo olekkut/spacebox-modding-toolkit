@@ -70,8 +70,7 @@ vi.mock('../src/ui/studio-panel', () => ({
       root.innerHTML = `
         <div class="st-main">
           <div class="st-col">
-            <div class="box"><input id="st-block-filter" /></div>
-            <div id="st-blocks"></div>
+            <div class="box"><input id="st-block-filter" /><div id="st-blocks"></div></div>
             <div id="st-tex-box"></div>
           </div>
           <div class="st-col"><div id="st-pane-uv"></div></div>

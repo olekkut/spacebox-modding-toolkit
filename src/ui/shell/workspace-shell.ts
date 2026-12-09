@@ -364,7 +364,7 @@ export function createWorkspaceShell(opts: {
       const list = nodes.filter((n): n is HTMLElement => Boolean(n));
       if (list.length === nodes.length) dm.register(id, title, list);
     };
-    reg('st-blocks', 'Project Blocks', [box('#st-block-filter'), root.querySelector<HTMLElement>('#st-blocks')]);
+    reg('st-blocks', 'Project Blocks', [box('#st-blocks')]);
     reg('st-textures', 'Textures', [root.querySelector<HTMLElement>('#st-tex-box')]);
     reg('st-uv', 'Texture & UV Editor', [root.querySelector<HTMLElement>('#st-pane-uv')]);
     reg('st-outliner', 'Parts Outliner', [box('#st-outliner')]);

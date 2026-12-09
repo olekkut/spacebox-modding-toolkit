@@ -7,6 +7,7 @@ import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src
 import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/panels/block-props-panel';
 import { createTransformPanel } from '../src/ui/studio/panels/transform-panel';
 import { createTexturesPanel, textureRowsHtml, type TexturesView } from '../src/ui/studio/panels/textures-panel';
+import { blockRowsHtml, createBlocksPanel, type BlocksView } from '../src/ui/studio/panels/blocks-panel';
 import { applyPartAction } from '../src/ui/studio/part-actions';
 import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
@@ -397,6 +398,50 @@ describe('textures panel', () => {
     inp.value = 'lid.png';
     inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopPropagation() {} });
     expect(calls).toEqual(['select b', 'remove b', 'add', 'assignAll', 'rename b lid.png']);
+    inst.dispose();
+  });
+});
+
+describe('project blocks panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('filters, selects, removes and runs the file buttons', () => {
+    const v: BlocksView = {
+      rows: [
+        { index: 0, name: 'Iron Crate', blockId: 'iron_crate', thumb: 'data:,', hasOff: true, hasEm: false },
+        { index: 1, name: 'Lamp', blockId: 'lamp <x>', thumb: 'data:,', hasOff: false, hasEm: true },
+      ],
+      active: 0,
+    };
+    expect(blockRowsHtml(v, 'LAMP')).toContain('lamp &lt;x&gt;');
+    expect(blockRowsHtml(v, 'lamp')).not.toContain('iron_crate');
+    expect(blockRowsHtml({ rows: [v.rows[0]!], active: 0 }, '')).not.toContain('data-bdel');
+    const calls: string[] = [];
+    const def = createBlocksPanel({
+      view: () => v,
+      select: (i) => { calls.push(`select ${i}`); v.active = i; },
+      remove: (i) => calls.push(`remove ${i}`),
+      newBlock: () => calls.push('new'),
+      importFile: () => calls.push('import'),
+      exportObj: () => calls.push('obj'),
+      exportBbmodel: () => calls.push('bb'),
+    });
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+    expect(q('#st-pack-badge').textContent).toBe('2');
+    q('#st-block-filter').value = 'crate';
+    q('#st-block-filter').dispatchEvent({ type: 'input' });
+    expect(host.querySelectorAll('#st-blocks .st-brow').length).toBe(1);
+    q('#st-block-filter').value = '';
+    q('#st-block-filter').dispatchEvent({ type: 'input' });
+    q('#st-blocks .st-brow[data-bidx="1"]').click();
+    expect(q('#st-blocks .st-brow[data-bidx="1"]').className).toContain('sel');
+    q('#st-blocks button[data-bdel="0"]').click();
+    for (const a of ['new', 'import', 'obj', 'bb']) q(`button[data-blk-act="${a}"]`).click();
+    expect(calls).toEqual(['select 1', 'remove 0', 'new', 'import', 'obj', 'bb']);
     inst.dispose();
   });
 });

@@ -105,7 +105,8 @@ export interface StudioContext {
   inspectorTab: InspectorTab;
   /** Spacebox Block window, mounted into its slot in the right column. */
   blockPropsPanel: PanelInstance | null;
-  blockFilter: string;
+  /** Project Blocks window, mounted into its slot in the left column. */
+  blocksPanel: PanelInstance | null;
   /** Textures window, mounted into its slot in the left column. */
   texturesPanel: PanelInstance | null;
   /** Transform window, mounted into its slot in the right column. */
@@ -257,7 +258,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', transformPanel: null, texturesPanel: null,
+    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -427,17 +428,8 @@ export function renderStudioShell(ctx: StudioContext): void {
     </div>
     <div class="st-main">
       <aside class="st-col">
-        <div class="box">
-          <div class="st-rowhead"><h2>Project Blocks</h2><small id="st-pack-badge" class="muted">26</small></div>
-          <div class="chips rb-hook" style="margin-bottom:5px;">
-            <button type="button" data-proxy-click="st-new-block" title="Create a new 3D block from starter presets">+ New</button>
-            <button type="button" data-proxy-click="st-import" title="Import .bbmodel, .obj, or .png">Import</button>
-            <button type="button" data-proxy-click="st-btn-obj" title="Download Wavefront .obj + its texture as one .png">.obj</button>
-            <button type="button" data-proxy-click="st-btn-bb" title="Download Blockbench .bbmodel">.bbmodel</button>
-          </div>
-          <div class="st-bsearch"><input id="st-block-filter" type="text" placeholder="Search blocks..." /></div>
-        </div>
-        <div id="st-blocks" class="st-blocks"></div>
+        <!-- Project Blocks: a module panel (panels/blocks-panel.ts) builds itself in this slot. -->
+        <div class="box module-panel" data-module-panel="st-blocks" id="st-blocks-box"></div>
         <!-- Textures: a module panel (panels/textures-panel.ts) builds itself in this slot. -->
         <div class="box module-panel" data-module-panel="st-textures" id="st-tex-box"></div>
       </aside>

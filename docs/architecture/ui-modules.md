@@ -269,4 +269,6 @@ Build order (each step also delivers part of the balanced layout):
   - [x] Textures (`src/ui/studio/panels/textures-panel.ts`): rows, rename, keyboard and the PNG file picker are the
     panel's; add, import, delete, rename and "use for face / for all" are functions in `uv-editor-2d.ts` handed to it
     by `createStudioTexturesPanel`.
-  - [ ] Project Blocks, the texture canvas and the viewport (the template's parts).
+  - [x] Project Blocks (`src/ui/studio/panels/blocks-panel.ts`): header, search, file buttons and list in one window
+    (the search text is the panel's own); select and remove are `selectWorkspaceBlock` / `removeWorkspaceBlock`.
+  - [ ] The texture canvas and the viewport (the template's parts).
