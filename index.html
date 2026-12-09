@@ -725,6 +725,8 @@
       .cmd-tb-menu .cmd-tb-btn:hover:not(:disabled) { background: var(--panel2); }
       /* The toolbar replaces the tool rail and the layer pills (kept, hidden, for code that still reads them). */
       #st-pane-uv.has-cmd-toolbar #st-draw-tools, #st-pane-uv.has-cmd-toolbar #st-uv-layer-pills { display: none !important; }
+      /* Without the rail the canvas takes the whole row (the grid would otherwise squeeze it into the rail's 32 px track). */
+      #st-pane-uv.has-cmd-toolbar .tp-split { grid-template-columns: minmax(0, 1fr); }
       .tp-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 6px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 10.5px; color: var(--dim); }
       .tp-opts label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
       .tp-opts input[type=range] { width: 54px; accent-color: var(--accent); cursor: pointer; }
