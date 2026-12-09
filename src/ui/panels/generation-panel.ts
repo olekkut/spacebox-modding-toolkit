@@ -1,4 +1,5 @@
 import { StudioStore } from '../studio-store';
+import type { EntryActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import type { AsteroidConfig, BiomeConfig, GeneratorSettings } from '../../core/generation';
 import {
@@ -914,6 +915,182 @@ export class GenerationPanel {
     });
   }
 
+  /**
+   * List actions for the ribbon and the command search. They act on the list of the open tab, like the buttons above
+   * it: asteroids (New, Duplicate, Delete), biomes (New, Delete) and structures (New piece, Delete). The biome map and
+   * the generator settings have no list, so the commands are greyed out there.
+   */
+  entryActions(): EntryActions {
+    const ent = this.store.entities;
+    switch (this.activeSubTab) {
+      case 'asteroids': {
+        const selected = () => Boolean(this.selectedAsteroidId && ent.asteroids.has(this.selectedAsteroidId));
+        return {
+          new: { enabled: () => true, run: () => this.newAsteroid() },
+          duplicate: { enabled: selected, run: () => this.duplicateAsteroid() },
+          delete: { enabled: () => selected() && ent.asteroids.size > 1, run: () => this.deleteAsteroid() },
+        };
+      }
+      case 'biomes': {
+        const selected = () => Boolean(this.selectedBiomeId && ent.biomes.has(this.selectedBiomeId));
+        return {
+          new: { enabled: () => true, run: () => this.newBiome() },
+          delete: { enabled: () => selected() && ent.biomes.size > 1, run: () => this.deleteBiome() },
+        };
+      }
+      case 'structures':
+        return {
+          new: { enabled: () => true, run: () => this.newStructurePiece() },
+          delete: { enabled: () => Boolean(this.selectedStructurePath), run: () => this.deleteStructure() },
+        };
+      default:
+        return {};
+    }
+  }
+
+  private newAsteroid(): void {
+    const ent = this.store.entities;
+    let idx = 1;
+    let id = `asteroid_${Date.now().toString().slice(-4)}`;
+    while (ent.asteroids.has(id)) id = `asteroid_${idx++}`;
+    const newAst: AsteroidConfig = {
+      Id: id,
+      Name: 'New Asteroid',
+      MinRadius: 16,
+      MaxRadius: 32,
+      DensityThreshold: 120,
+      NoiseOctaves: 3,
+      NoiseScale: 0.1,
+      Layers: [{ Name: 'Rock Layer', FillBlockID: 'rock_basalt', Ratio: 1.0 }],
+    };
+    ent.asteroids.set(id, newAst);
+    this.selectedAsteroidId = id;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: id,
+      filePath: `Generation/Asteroids/${id}.json`,
+      description: `Create asteroid ${id}`,
+      before: null,
+      after: JSON.parse(JSON.stringify(newAst)) as AsteroidConfig,
+    });
+  }
+
+  private duplicateAsteroid(): void {
+    const ent = this.store.entities;
+    const astId = this.selectedAsteroidId;
+    const ast = astId ? ent.asteroids.get(astId) : undefined;
+    if (!astId || !ast) return;
+    let copyId = `${astId}_copy`;
+    let n = 2;
+    while (ent.asteroids.has(copyId)) copyId = `${astId}_copy_${n++}`;
+    const cloned = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
+    cloned.Id = copyId;
+    cloned.Name = `${ast.Name} (Copy)`;
+    ent.asteroids.set(copyId, cloned);
+    this.selectedAsteroidId = copyId;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: copyId,
+      filePath: `Generation/Asteroids/${copyId}.json`,
+      description: `Duplicate asteroid ${astId} to ${copyId}`,
+      before: null,
+      after: JSON.parse(JSON.stringify(cloned)) as AsteroidConfig,
+    });
+  }
+
+  private deleteAsteroid(): void {
+    const ent = this.store.entities;
+    if (ent.asteroids.size > 1 && this.selectedAsteroidId) {
+      const oldId = this.selectedAsteroidId;
+      const oldAst = ent.asteroids.get(oldId);
+      if (!oldAst) return;
+      const beforeSnap = JSON.parse(JSON.stringify(oldAst)) as AsteroidConfig;
+      ent.asteroids.delete(oldId);
+      this.selectedAsteroidId = Array.from(ent.asteroids.keys())[0] ?? null;
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: oldId,
+        filePath: `Generation/Asteroids/${oldId}.json`,
+        description: `Delete asteroid ${oldId}`,
+        before: beforeSnap,
+        after: null,
+      });
+    }
+  }
+
+  private newBiome(): void {
+    const ent = this.store.entities;
+    let idx = 1;
+    let id = `biome_${Date.now().toString().slice(-4)}`;
+    while (ent.biomes.has(id)) id = `biome_${idx++}`;
+    const newBiome: BiomeConfig = {
+      Id: id,
+      Name: 'New Biome',
+      SpawnChance: 100,
+      MinDistanceFromCenter: 1000,
+      MaxDistanceFromCenter: 5000,
+      DebugColor: '#10b981',
+      Asteroids: {},
+    };
+    ent.biomes.set(id, newBiome);
+    this.selectedBiomeId = id;
+    this.store.pushEntityChange({
+      kind: 'generation',
+      entityId: `biome:${id}`,
+      filePath: `Generation/Biomes/${id}.json`,
+      description: `Create biome ${id}`,
+      before: null,
+      after: JSON.parse(JSON.stringify(newBiome)) as BiomeConfig,
+    });
+  }
+
+  private deleteBiome(): void {
+    const ent = this.store.entities;
+    if (ent.biomes.size > 1 && this.selectedBiomeId) {
+      const oldId = this.selectedBiomeId;
+      const oldBio = ent.biomes.get(oldId);
+      if (!oldBio) return;
+      const beforeSnap = JSON.parse(JSON.stringify(oldBio)) as BiomeConfig;
+      ent.biomes.delete(oldId);
+      this.selectedBiomeId = Array.from(ent.biomes.keys())[0] ?? null;
+      this.store.pushEntityChange({
+        kind: 'generation',
+        entityId: `biome:${oldId}`,
+        filePath: `Generation/Biomes/${oldId}.json`,
+        description: `Delete biome ${oldId}`,
+        before: beforeSnap,
+        after: null,
+      });
+    }
+  }
+
+  private newStructurePiece(): void {
+    const sMap = this.collectStructuresMap();
+    const group =
+      this.structureGroupFilter !== '__all__' && this.structureGroupFilter !== 'Pools'
+        ? this.structureGroupFilter
+        : 'Custom';
+    let idx = 1;
+    let id = 'custom_piece';
+    while (sMap.has(`${group}/${id}.json`)) {
+      idx++;
+      id = `custom_piece_${idx}`;
+    }
+    const created = createBlankStructurePiece(id, group);
+    this.selectedStructurePath = created.relPath;
+    this.structureYSlice = null;
+    this.commitStructureRecord(created.relPath, serializeStructureEntry(created), `Created structure piece ${created.relPath}`);
+    this.render();
+  }
+
+  private deleteStructure(): void {
+    if (!this.selectedStructurePath) return;
+    const victim = this.selectedStructurePath;
+    this.selectedStructurePath = null;
+    this.removeStructureRecord(victim, `Deleted Structures/${victim}`);
+    this.render();
+  }
+
   private mountAsteroidTab(): void {
     const ent = this.store.entities;
     const astId = this.selectedAsteroidId;
@@ -979,75 +1156,12 @@ export class GenerationPanel {
       this.render();
     });
 
-    // New Asteroid
-    const newBtn = this.container.querySelector('#gen-ast-new-btn');
-    newBtn?.addEventListener('click', () => {
-      let idx = 1;
-      let id = `asteroid_${Date.now().toString().slice(-4)}`;
-      while (ent.asteroids.has(id)) id = `asteroid_${idx++}`;
-      const newAst: AsteroidConfig = {
-        Id: id,
-        Name: 'New Asteroid',
-        MinRadius: 16,
-        MaxRadius: 32,
-        DensityThreshold: 120,
-        NoiseOctaves: 3,
-        NoiseScale: 0.1,
-        Layers: [{ Name: 'Rock Layer', FillBlockID: 'rock_basalt', Ratio: 1.0 }],
-      };
-      ent.asteroids.set(id, newAst);
-      this.selectedAsteroidId = id;
-      this.store.pushEntityChange({
-        kind: 'generation',
-        entityId: id,
-        filePath: `Generation/Asteroids/${id}.json`,
-        description: `Create asteroid ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(newAst)) as AsteroidConfig,
-      });
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#gen-ast-new-btn')?.addEventListener('click', () => entry.new?.run());
 
-    // Duplicate Asteroid
-    const dupBtn = this.container.querySelector('#gen-ast-dup-btn');
-    dupBtn?.addEventListener('click', () => {
-      let copyId = `${astId}_copy`;
-      let n = 2;
-      while (ent.asteroids.has(copyId)) copyId = `${astId}_copy_${n++}`;
-      const cloned = JSON.parse(JSON.stringify(ast)) as AsteroidConfig;
-      cloned.Id = copyId;
-      cloned.Name = `${ast.Name} (Copy)`;
-      ent.asteroids.set(copyId, cloned);
-      this.selectedAsteroidId = copyId;
-      this.store.pushEntityChange({
-        kind: 'generation',
-        entityId: copyId,
-        filePath: `Generation/Asteroids/${copyId}.json`,
-        description: `Duplicate asteroid ${astId} to ${copyId}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(cloned)) as AsteroidConfig,
-      });
-    });
+    this.container.querySelector('#gen-ast-dup-btn')?.addEventListener('click', () => entry.duplicate?.run());
 
-    // Delete Asteroid
-    const delBtn = this.container.querySelector('#gen-ast-del-btn');
-    delBtn?.addEventListener('click', () => {
-      if (ent.asteroids.size > 1 && this.selectedAsteroidId) {
-        const oldId = this.selectedAsteroidId;
-        const oldAst = ent.asteroids.get(oldId);
-        if (!oldAst) return;
-        const beforeSnap = JSON.parse(JSON.stringify(oldAst)) as AsteroidConfig;
-        ent.asteroids.delete(oldId);
-        this.selectedAsteroidId = Array.from(ent.asteroids.keys())[0] ?? null;
-        this.store.pushEntityChange({
-          kind: 'generation',
-          entityId: oldId,
-          filePath: `Generation/Asteroids/${oldId}.json`,
-          description: `Delete asteroid ${oldId}`,
-          before: beforeSnap,
-          after: null,
-        });
-      }
-    });
+    this.container.querySelector('#gen-ast-del-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Parameter inputs
     const idInput = this.container.querySelector('#gen-ast-id') as HTMLInputElement | null;
@@ -1455,53 +1569,10 @@ export class GenerationPanel {
       });
     });
 
-    // New Biome
-    const newBtn = this.container.querySelector('#gen-biome-new-btn');
-    newBtn?.addEventListener('click', () => {
-      let idx = 1;
-      let id = `biome_${Date.now().toString().slice(-4)}`;
-      while (ent.biomes.has(id)) id = `biome_${idx++}`;
-      const newBiome: BiomeConfig = {
-        Id: id,
-        Name: 'New Biome',
-        SpawnChance: 100,
-        MinDistanceFromCenter: 1000,
-        MaxDistanceFromCenter: 5000,
-        DebugColor: '#10b981',
-        Asteroids: {},
-      };
-      ent.biomes.set(id, newBiome);
-      this.selectedBiomeId = id;
-      this.store.pushEntityChange({
-        kind: 'generation',
-        entityId: `biome:${id}`,
-        filePath: `Generation/Biomes/${id}.json`,
-        description: `Create biome ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(newBiome)) as BiomeConfig,
-      });
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#gen-biome-new-btn')?.addEventListener('click', () => entry.new?.run());
 
-    // Delete Biome
-    const delBtn = this.container.querySelector('#gen-biome-del-btn');
-    delBtn?.addEventListener('click', () => {
-      if (ent.biomes.size > 1 && this.selectedBiomeId) {
-        const oldId = this.selectedBiomeId;
-        const oldBio = ent.biomes.get(oldId);
-        if (!oldBio) return;
-        const beforeSnap = JSON.parse(JSON.stringify(oldBio)) as BiomeConfig;
-        ent.biomes.delete(oldId);
-        this.selectedBiomeId = Array.from(ent.biomes.keys())[0] ?? null;
-        this.store.pushEntityChange({
-          kind: 'generation',
-          entityId: `biome:${oldId}`,
-          filePath: `Generation/Biomes/${oldId}.json`,
-          description: `Delete biome ${oldId}`,
-          before: beforeSnap,
-          after: null,
-        });
-      }
-    });
+    this.container.querySelector('#gen-biome-del-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Inputs
     const idInput = this.container.querySelector('#gen-b-id') as HTMLInputElement | null;
@@ -2158,24 +2229,8 @@ export class GenerationPanel {
       });
     });
 
-    this.container.querySelector('#gen-str-new-piece')?.addEventListener('click', () => {
-      const sMap = this.collectStructuresMap();
-      const group =
-        this.structureGroupFilter !== '__all__' && this.structureGroupFilter !== 'Pools'
-          ? this.structureGroupFilter
-          : 'Custom';
-      let idx = 1;
-      let id = 'custom_piece';
-      while (sMap.has(`${group}/${id}.json`)) {
-        idx++;
-        id = `custom_piece_${idx}`;
-      }
-      const created = createBlankStructurePiece(id, group);
-      this.selectedStructurePath = created.relPath;
-      this.structureYSlice = null;
-      this.commitStructureRecord(created.relPath, serializeStructureEntry(created), `Created structure piece ${created.relPath}`);
-      this.render();
-    });
+    const listActions = this.entryActions();
+    this.container.querySelector('#gen-str-new-piece')?.addEventListener('click', () => listActions.new?.run());
 
     this.container.querySelector('#gen-str-new-pool')?.addEventListener('click', () => {
       const sMap = this.collectStructuresMap();
@@ -2199,13 +2254,7 @@ export class GenerationPanel {
       }
     });
 
-    this.container.querySelector('#gen-str-del-btn')?.addEventListener('click', () => {
-      if (!this.selectedStructurePath) return;
-      const victim = this.selectedStructurePath;
-      this.selectedStructurePath = null;
-      this.removeStructureRecord(victim, `Deleted Structures/${victim}`);
-      this.render();
-    });
+    this.container.querySelector('#gen-str-del-btn')?.addEventListener('click', () => listActions.delete?.run());
 
     // 3D Viewport Toolbar Controls
     const bindChk = (sel: string, key: keyof typeof this.structureOpts) => {

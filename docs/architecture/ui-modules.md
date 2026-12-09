@@ -350,7 +350,9 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     row buttons and the commands call the same methods.
   - [x] Player (New, Duplicate, Delete on the game modes, only while the Game Modes tab is open; the built-in modes
     cannot be deleted) and Tutorials (New, Duplicate, Delete on the tracks).
-  - [ ] Recipes and Generation still use the label search. Their
+  - [x] Generation, on the list of the open tab: asteroids (New, Duplicate, Delete), biomes (New, Delete) and
+    structures (New piece, Delete); greyed out on the biome map and the generator settings.
+  - [ ] Recipes still uses the label search. Their
     buttons either work on several lists in one section (blueprints and processes, asteroids and biomes, chapters and
     steps) or sit on each row, so "New" or "Delete" needs a choice of list first; that comes with the panel split in
     step 3.

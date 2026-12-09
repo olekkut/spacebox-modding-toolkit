@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPresetProject } from '../src/core/model-studio';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
+import { GenerationPanel } from '../src/ui/panels/generation-panel';
 import { NO_ENTRY_ACTION, createModCommands } from '../src/ui/mod/mod-commands';
 import type { EntryActionKind } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
@@ -194,5 +195,38 @@ describe('Mod IDE shared state', () => {
     expect(store.entities.tutorials.has('new_tutorial_1_copy')).toBe(true);
     reg.run('mod.entry.delete');
     expect(store.entities.tutorials.has('new_tutorial_1_copy')).toBe(false);
+  });
+
+  it('Generation list actions follow the open tab', () => {
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('generation');
+    const reg = commandsFor(hub);
+    const ast = store.entities.asteroids;
+    const before = ast.size;
+    expect(reg.isEnabled('mod.entry.duplicate')).toBe(true); // asteroids tab, one selected
+    reg.run('mod.entry.duplicate');
+    expect(ast.size).toBe(before + 1);
+    reg.run('mod.entry.delete');
+    expect(ast.size).toBe(before);
+    reg.run('mod.entry.new');
+    expect(ast.size).toBe(before + 1);
+  });
+
+  it('Generation offers biome and structure actions on those tabs, and none on the map or settings', () => {
+    const host = (globalThis as any).document.createElement('div');
+    const gen = new GenerationPanel(host, store, cb);
+    gen.render();
+    gen.setSubTab('biome_map');
+    expect(gen.entryActions()).toEqual({});
+    gen.setSubTab('generator_settings');
+    expect(gen.entryActions()).toEqual({});
+    gen.setSubTab('biomes');
+    expect(Object.keys(gen.entryActions()).sort()).toEqual(['delete', 'new']);
+    const biomes = store.entities.biomes.size;
+    gen.entryActions().new!.run();
+    expect(store.entities.biomes.size).toBe(biomes + 1);
+    gen.setSubTab('structures');
+    expect(Object.keys(gen.entryActions()).sort()).toEqual(['delete', 'new']);
+    gen.destroy();
   });
 });
