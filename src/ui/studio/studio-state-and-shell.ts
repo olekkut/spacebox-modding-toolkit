@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
-  DEFAULT_GRID_STEPS, GRID_STEP_OPTIONS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS,
+  DEFAULT_GRID_STEPS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS,
   detectCubeMapping, gridStepLabel, isGridSteps, isUnitCubicBox,
   type CubeCrossLayout, type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
@@ -22,11 +22,9 @@ import type { ModHubSection } from '../mod-hub-panel';
 import type { StudioStore } from '../studio-store';
 import type { PanelInstance } from '../workspace/panel';
 import { blockThumbCache } from '../block-thumb-renderer';
-import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
 import type { TextureCanvasService } from './services/texture-canvas-service';
 import type { ViewportService } from './services/viewport-service';
-import { viewportHtml } from './views/viewport-view';
 import { bridgeStudioState, createStudioState, type StudioState } from './studio-state';
 
 export interface StudioCallbacks {
@@ -112,6 +110,8 @@ export interface StudioContext {
   texturesPanel: PanelInstance | null;
   /** Texture & UV Editor window (panels/texture-editor-panel.ts), built in `#st-col-uv`. */
   textureEditorPanel: PanelInstance | null;
+  /** 3D view (panels/viewport-panel.ts), built in `#st-vp-wrap`. */
+  viewportPanel: PanelInstance | null;
   /** The texture editor's 2D renderer (services/texture-canvas-service.ts). */
   texCanvas: TextureCanvasService | null;
   /** The 3D view's renderer (services/viewport-service.ts). */
@@ -265,7 +265,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, textureEditorPanel: null, texCanvas: null, viewportSvc: null,
+    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, textureEditorPanel: null, viewportPanel: null, texCanvas: null, viewportSvc: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -414,7 +414,6 @@ export function renderStudioShell(ctx: StudioContext): void {
   const typeOpts = getStudioAvailableBlockTypes(ctx)
     .map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
     .join('');
-  const swatches = QUICK_PALETTE.map((c) => `<button type="button" class="st-swatch" data-col="${c}" style="background:${c}" title="${c}"></button>`).join('');
   const starterCards = STUDIO_PRESETS.map((p) => `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`).join('')
     + `<button type="button" class="st-tplcard" data-tpl="__blank"><b>Blank 1x1 Cube</b><small>Clean cube ready for sculpting from scratch</small></button>`;
 
@@ -440,7 +439,8 @@ export function renderStudioShell(ctx: StudioContext): void {
         <div class="box module-panel" data-module-panel="st-textures" id="st-tex-box"></div>
       </aside>
       <aside class="st-col" id="st-col-uv"></aside>
-      ${viewportHtml({ snapOn: ctx.snapGrid, snapTitle: snapButtonTitle(ctx.snapGrid, ctx.gridSteps), gridStepOptionsHtml: GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join(''), stickOn: isStickToSurface(), swatchesHtml: swatches })}
+      <!-- 3D view: a module panel (panels/viewport-panel.ts) builds itself in this slot. -->
+      <div class="st-center" id="st-vp-wrap"></div>
       <aside class="st-col">
         <div class="st-rtabs rb-hook" id="st-rtabs">
           <button type="button" data-rtab="parts" class="on">Parts &amp; Transform</button>

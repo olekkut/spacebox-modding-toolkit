@@ -76,3 +76,50 @@ describe('viewport service', () => {
     expect(svc.pickFloor({} as PointerEvent)).toBeNull();
   });
 });
+
+describe('viewport service render loop', () => {
+  it('keeps one frame queued, draws only when asked, and stops cleanly', () => {
+    const queue = new Map<number, FrameRequestCallback>();
+    let next = 1;
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { queue.set(next, cb); return next++; }) as typeof requestAnimationFrame;
+    globalThis.cancelAnimationFrame = ((id: number) => { queue.delete(id); }) as typeof cancelAnimationFrame;
+    const step = () => {
+      const first = [...queue][0];
+      if (!first) throw new Error('no frame queued');
+      queue.delete(first[0]);
+      first[1](0);
+    };
+    try {
+      const ctx = fakeCtx() as any;
+      const render = vi.fn();
+      Object.assign(ctx, {
+        renderer: { render }, scene: { background: null }, camera: {}, orbit: { update: vi.fn() },
+        active: true, mounted: true, disposed: false, raf: 0, autoRotate: false,
+        doorVec: null, doorProgress: 0, doorTarget: 0, transform: null, modalTransform: { active: false },
+      });
+      const svc = createViewportService(ctx as StudioContext);
+      svc.renderNow();
+      expect(render).toHaveBeenCalledTimes(1);
+      svc.start();
+      svc.start(); // already running: still one frame queued
+      expect(queue.size).toBe(1);
+      for (let i = 0; i < 3; i++) step();
+      expect(render).toHaveBeenCalledTimes(1); // idle frames draw nothing
+      expect(queue.size).toBe(1);
+      svc.requestRender();
+      step();
+      expect(render).toHaveBeenCalledTimes(2);
+      svc.stop();
+      expect(queue.size).toBe(0);
+      expect(ctx.raf).toBe(0);
+      ctx.active = false;
+      svc.start(); // hidden: does not start
+      expect(queue.size).toBe(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancel;
+    }
+  });
+});

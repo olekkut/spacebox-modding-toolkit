@@ -1,7 +1,6 @@
-// 3D viewport markup: mode and tool switches, snap / stick / gizmo space, camera buttons, the texture mini view,
+// 3D viewport markup (the contents of `#st-vp-wrap`): mode and tool switches, snap / stick / gizmo space, camera buttons, the texture mini view,
 // the Paint 3D quick bar and the display toggles. Moved out of the workspace template so each window's markup lives
-// on its own. Its behaviour is still wired by viewport-gizmos.ts and viewport-3d.ts through these ids; turning it into a
-// full module panel needs the 3D renderer as a service first (docs/architecture/ui-modules.md, step 6).
+// on its own. panels/viewport-panel.ts builds it; viewport.ts wires it.
 
 import { escapeHtml } from '../../../core/syntax-highlight';
 import { ribbonIconSvg } from '../../components/icons';
@@ -18,7 +17,6 @@ export interface ViewportViewOptions {
 
 export function viewportHtml(o: ViewportViewOptions): string {
   return `
-<div class="st-center" id="st-vp-wrap">
   <div id="st-vp-bar" class="st-vp-bar rb-hook">
     <div class="seg" id="st-mode" title="Edit: parts, faces and UV rectangles. Paint: brushes on the texture and the model.">
       <button type="button" data-mode="edit" class="on">Edit</button>
@@ -71,5 +69,5 @@ export function viewportHtml(o: ViewportViewOptions): string {
     <button type="button" id="st-door-test" title="Slide the door open and closed along its MoveDirection" style="display:none">${ribbonIconSvg('door', 14)}Test Open / Close</button>
   </div>
   <div id="st-vp-readout" class="st-vp-readout" style="display:none"></div>
-</div>`;
+`;
 }

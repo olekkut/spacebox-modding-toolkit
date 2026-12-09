@@ -5,9 +5,11 @@
 
 import type * as THREE from 'three';
 import type { BlenderCameraView } from '../../../studio/keymap';
+import { canvasBackgroundColor } from '../../../core/preferences';
 import {
-  allocateGpuTextures, raycastFloor, raycastMain, rebuildMeshOnly, requestStudioRender, resizeViewport,
-  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor,
+  allocateGpuTextures, clearStudioRenderFlag, raycastFloor, raycastMain, rebuildMeshOnly, requestStudioRender,
+  resizeViewport, shouldStudioRenderFrame, syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay,
+  syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from '../viewport-3d';
 import { frameSelectedPart, frameWholeModel, setBlenderCameraView } from '../viewport-gizmos';
 import { activeTextureSlotId, findTextureSlot } from '../../../core/model-studio';
@@ -26,6 +28,15 @@ export interface ViewportFaceHit {
 export type ViewportFrameTarget = 'model' | 'selection' | BlenderCameraView;
 
 export interface ViewportService {
+  /**
+   * Starts the render loop: one animation frame queued at a time, drawing only when something asked for a frame (or
+   * the turntable, a door test or a gizmo drag is running). Does nothing while the view is hidden or not built yet.
+   */
+  start(): void;
+  /** Stops the render loop (the view was hidden or disposed). */
+  stop(): void;
+  /** Draws a frame right now, outside the loop (the view was just shown). */
+  renderNow(): void;
   /** Asks for a frame; the render loop draws at most one per animation frame, and none while idle. */
   requestRender(): void;
   /** The view's box changed size. */
@@ -50,8 +61,51 @@ export interface ViewportService {
   frame(target: ViewportFrameTarget): void;
 }
 
+/** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
+function canvasBgFromDocument(): string {
+  const v = typeof document !== 'undefined' ? document.documentElement?.style?.getPropertyValue?.('--canvas-bg') : '';
+  return (v && v.trim()) || canvasBackgroundColor('grey');
+}
+
 export function createViewportService(ctx: StudioContext): ViewportService {
+  let shownBg = '';
+  /** Applies the canvas background setting to the scene; `redraw` asks for a frame when it changed. */
+  const syncBackground = (redraw: boolean) => {
+    const bg = canvasBgFromDocument();
+    if (bg === shownBg) return;
+    shownBg = bg;
+    (ctx.scene.background as THREE.Color | null)?.set?.(bg);
+    if (redraw) requestStudioRender(ctx);
+  };
+  const tick = () => {
+    ctx.raf = 0;
+    if (!ctx.active || ctx.disposed) return;
+    // Follow the canvas background setting without a reload.
+    syncBackground(true);
+    const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
+    updateDoorTest(ctx);
+    if (ctx.autoRotate) ctx.orbit.update();
+    if (shouldStudioRenderFrame(ctx) || doorMovingBefore) {
+      ctx.renderer.render(ctx.scene, ctx.camera);
+      clearStudioRenderFlag(ctx);
+    }
+    if (ctx.active && !ctx.disposed) ctx.raf = requestAnimationFrame(tick);
+  };
   const svc: ViewportService = {
+    start() {
+      if (ctx.raf || !ctx.active || ctx.disposed || !ctx.mounted || !ctx.renderer) return;
+      ctx.raf = requestAnimationFrame(tick);
+    },
+    stop() {
+      if (ctx.raf) cancelAnimationFrame(ctx.raf);
+      ctx.raf = 0;
+    },
+    renderNow() {
+      if (!ctx.renderer) return;
+      syncBackground(false);
+      ctx.renderer.render(ctx.scene, ctx.camera);
+      clearStudioRenderFlag(ctx);
+    },
     requestRender: () => requestStudioRender(ctx),
     resize: () => resizeViewport(ctx),
     pick: (ev) => (ctx.renderer ? raycastMain(ctx, ev) : null),

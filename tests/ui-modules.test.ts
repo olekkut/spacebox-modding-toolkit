@@ -12,6 +12,7 @@ import { commandToolbarHtml, mountCommandToolbar } from '../src/ui/commands/comm
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { textureToolbarFor } from '../src/ui/studio/studio-toolbars';
 import { createTextureEditorPanel } from '../src/ui/studio/panels/texture-editor-panel';
+import { createViewportPanel } from '../src/ui/studio/panels/viewport-panel';
 import { applyPartAction } from '../src/ui/studio/part-actions';
 import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
@@ -527,5 +528,18 @@ describe('texture editor panel', () => {
     inst.dispose(); // twice is harmless
     expect(calls).toEqual(['wire:true', 'refresh', 'unwire']);
     expect(host.querySelector('#st-pane-uv')).toBeNull();
+  });
+
+  it('the 3D view is the same kind of panel, under its own id', () => {
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    let wired = 0;
+    const def = createViewportPanel({ html: () => '<div id="st-vp-bar"></div>', wire: () => { wired++; return () => { wired--; }; }, refresh: () => {} });
+    expect(def.id).toBe('st-viewport');
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    expect(host.querySelector('#st-vp-bar')).toBeTruthy();
+    expect(wired).toBe(1);
+    inst.dispose();
+    expect(wired).toBe(0);
+    expect(host.querySelector('#st-vp-bar')).toBeNull();
   });
 });

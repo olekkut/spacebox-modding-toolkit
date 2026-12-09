@@ -17,7 +17,7 @@ import {
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
-  bindViewportPaintBar, paintAt3dEvent, setActiveLayer,
+  paintAt3dEvent, setActiveLayer,
   setViewLayout,
 } from './studio/pixel-painter';
 import {
@@ -27,17 +27,17 @@ import {
 } from './studio/studio-state-and-shell';
 import { createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
-  allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
-  rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
-  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
+  allocateGpuTextures, raycastFloor, raycastMain,
+  rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport,
+  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor,
 } from './studio/viewport-3d';
 import { formatTexelPoint } from './studio/texel-readout';
-import { canvasBackgroundColor } from '../core/preferences';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
 import { mountModeLine } from './studio/panels/mode-line';
 import { createStudioTextureEditorPanel } from './studio/texture-editor';
+import { createStudioViewportPanel } from './studio/viewport';
 import { createTextureCanvasService } from './studio/services/texture-canvas-service';
 import { createViewportService } from './studio/services/viewport-service';
 import { gridStepLabel } from '../core/studio/grid-snap';
@@ -48,13 +48,8 @@ import { createPalettePanel } from './studio/panels/palette-panel';
 import { createHistoryPanel } from './studio/panels/history-panel';
 import { setActiveColor } from './studio/pixel-painter';
 
-/** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
-function canvasBgFromDocument(): string {
-  const v = typeof document !== 'undefined' ? document.documentElement?.style?.getPropertyValue?.('--canvas-bg') : '';
-  return (v && v.trim()) || canvasBackgroundColor('grey');
-}
 import {
-  applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
+  applyModalDeltaToSelected, applyOrbitKeymap,
   cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, pickAt3dEvent, placePendingAt3dEvent,
   setBlenderCameraView, setEditMode, setSnapInvert, startModalTransform,
   updateModalGuidesAndHud,
@@ -92,7 +87,6 @@ export class ModelStudioPanel {
   private readonly ctx: StudioContext;
   private hoverRafId = 0;
   /** Canvas background colour the 3D scene was last drawn with. */
-  private shownBg = '';
   /** Removes this workspace's commands from `appCommands`. */
   private unregisterCommands: (() => void) | null = null;
   /** Centre split and folded side columns (studio-layout.ts). */
@@ -120,53 +114,18 @@ export class ModelStudioPanel {
     this.pendingHoverEvent = null;
   }
 
-  /** Applies the canvas background setting to the 3D scene; `redraw` asks for a frame when it changed. */
-  private syncCanvasBg(redraw: boolean): void {
-    const bg = canvasBgFromDocument();
-    if (bg === this.shownBg) return;
-    this.shownBg = bg;
-    (this.ctx.scene.background as THREE.Color | null)?.set?.(bg);
-    if (redraw) requestStudioRender(this.ctx);
-  }
-
-  private startRenderLoop(): void {
-    const ctx = this.ctx;
-    if (ctx.raf || !ctx.active || ctx.disposed || !ctx.mounted) return;
-    const tick = () => {
-      ctx.raf = 0;
-      if (!ctx.active || ctx.disposed) return;
-      // Follow the canvas background setting (Preferences > Appearance) without a reload.
-      this.syncCanvasBg(true);
-      const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
-      updateDoorTest(ctx);
-      if (ctx.autoRotate) ctx.orbit.update();
-      if (shouldStudioRenderFrame(ctx) || doorMovingBefore) {
-        ctx.renderer.render(ctx.scene, ctx.camera);
-        clearStudioRenderFlag(ctx);
-      }
-      if (ctx.active && !ctx.disposed) {
-        ctx.raf = requestAnimationFrame(tick);
-      }
-    };
-    ctx.raf = requestAnimationFrame(tick);
-  }
-
   setActive(visible: boolean): void {
     const ctx = this.ctx;
     if (ctx.disposed) return;
     ctx.active = visible;
     if (!visible) {
-      if (ctx.raf) {
-        cancelAnimationFrame(ctx.raf);
-        ctx.raf = 0;
-      }
+      ctx.viewportSvc?.stop();
       this.cancelHoverRaf();
       if (ctx.modalTransform.active) cancelModalTransform(ctx);
       return;
     }
     if (!ctx.mounted) {
       renderStudioShell(ctx);
-      initThreeViewport(ctx);
       this.bindAllEvents();
       attachSplitters(ctx);
       const main = ctx.root.querySelector<HTMLElement>('.st-main');
@@ -258,10 +217,8 @@ export class ModelStudioPanel {
     syncLayerButtons(ctx);
     resizeViewport(ctx);
     ctx.syncAll();
-    this.syncCanvasBg(false);
-    ctx.renderer.render(ctx.scene, ctx.camera);
-    clearStudioRenderFlag(ctx);
-    this.startRenderLoop();
+    ctx.viewportSvc?.renderNow();
+    ctx.viewportSvc?.start();
   }
 
   /** Switches the studio straight into texture painting mode (used by Mod IDE "Paint Texture"). */
@@ -449,6 +406,15 @@ export class ModelStudioPanel {
 
   private bindAllEvents(): void {
     const ctx = this.ctx;
+    // 3D view: a module panel in the centre; it creates the renderer, so it goes first.
+    const vpSlot = ctx.root.querySelector<HTMLElement>('#st-vp-wrap');
+    if (vpSlot) {
+      ctx.viewportPanel = mountPanel(
+        createStudioViewportPanel(ctx, { bindPointer: () => this.bindViewportCanvasPointer() }),
+        vpSlot,
+        (msg) => ctx.cb.onStatus(msg),
+      );
+    }
     // Texture & UV Editor: a module panel that builds and wires itself in its column.
     const teSlot = ctx.root.querySelector<HTMLElement>('#st-col-uv');
     if (teSlot) ctx.textureEditorPanel = mountPanel(createStudioTextureEditorPanel(ctx), teSlot, (msg) => ctx.cb.onStatus(msg));
@@ -464,9 +430,6 @@ export class ModelStudioPanel {
     const bpSlot = ctx.root.querySelector<HTMLElement>('#st-blockdef-box');
     if (bpSlot) ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), bpSlot, (msg) => ctx.cb.onStatus(msg));
     bindBlockExplorerAndIo(ctx);
-    bindViewportToolbarAndGizmos(ctx);
-    bindViewportPaintBar(ctx);
-    this.bindViewportCanvasPointer();
 
     q(ctx, '#st-undo').addEventListener('click', () => this.undo());
     q(ctx, '#st-redo').addEventListener('click', () => this.redo());
@@ -657,17 +620,12 @@ export class ModelStudioPanel {
     this.layout?.dispose();
     this.layout = null;
     ctx.active = false;
-    if (ctx.raf) {
-      cancelAnimationFrame(ctx.raf);
-      ctx.raf = 0;
-    }
+    ctx.viewportSvc?.stop();
     this.cancelHoverRaf();
     ctx.unsubStore?.();
     ctx.unsubStore = null;
     ctx.unsubKeymap?.();
     ctx.unsubKeymap = null;
-    ctx.resizeObs?.disconnect();
-    ctx.resizeObs = null;
     if (ctx.boundKeyDown) {
       window.removeEventListener('keydown', ctx.boundKeyDown);
       ctx.boundKeyDown = null;
@@ -684,6 +642,8 @@ export class ModelStudioPanel {
       window.removeEventListener('pointermove', ctx.boundPointerMove);
       ctx.boundPointerMove = null;
     }
-    disposeThreeViewport(ctx);
+    // Last: the 3D view panel disposes the renderer.
+    ctx.viewportPanel?.dispose();
+    ctx.viewportPanel = null;
   }
 }

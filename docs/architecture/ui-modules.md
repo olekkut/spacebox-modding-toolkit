@@ -291,4 +291,11 @@ Build order (each step also delivers part of the balanced layout):
       resize tracking) and unwires it on dispose. The Paint 3D quick bar and the mini view's Split button moved to
       `bindViewportPaintBar`, since they belong to the viewport.
     - [ ] Texture editor bindings take their host instead of looking ids up in the whole workspace.
-    - [ ] Viewport input and toolbars bound inside a host; then the viewport panel (render loop in the service).
+    - [x] 3D view panel: `src/ui/studio/panels/viewport-panel.ts` builds the bars and overlays in `#st-vp-wrap`;
+      `src/ui/studio/viewport.ts` creates the renderer, wires the bars, gizmos, Paint 3D quick bar and pointer input,
+      and disposes the renderer with the panel. Both editor panels use `src/ui/workspace/wired-panel.ts` (markup from
+      a view, behaviour wired by the workspace, everything taken down on dispose). The workspace template is now
+      only the header, empty slots and the New Block dialog.
+    - [x] Render loop in the viewport service: `start` / `stop` / `renderNow` (one frame queued at a time, a draw
+      only when something asked for one), and the canvas background setting is followed there too.
+    - [ ] Viewport bindings take their host; pointer input on the model moves out of `studio-panel.ts`.
