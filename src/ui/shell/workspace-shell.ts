@@ -276,7 +276,9 @@ export function createWorkspaceShell(opts: {
           modHubPanel = p;
           p.mount(sec);
           // Plugins read the Mod IDE as `env.mod` from now on (the hub lives as long as the app).
-          void import('../mod/mod-plugins').then(({ bindModPlugins }) => bindModPlugins(p, pluginHost));
+          void import('../mod/mod-plugins')
+            .then(({ bindModPlugins }) => bindModPlugins(p, pluginHost))
+            .catch((err) => console.warn('Mod IDE plugin API not available:', err));
           return p;
         })
         .catch((err) => {

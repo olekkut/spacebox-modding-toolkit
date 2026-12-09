@@ -16,17 +16,18 @@ export interface ModPluginHub {
   setSection(section: never): void;
 }
 
-function view<T extends object>(slice: Slice<T>): PluginStateView<T> {
+/** A view that reads the slice when it is used, so the API can be made before the hub's state is complete. */
+function view<T extends object>(slice: () => Slice<T>): PluginStateView<T> {
   return {
-    get: () => slice.get(),
-    on: (fn) => slice.on(fn),
+    get: () => slice().get(),
+    on: (fn) => slice().on(fn),
   };
 }
 
 export function createModPluginApi(hub: ModPluginHub): ModPluginApi {
   return {
-    section: view(hub.state.section),
-    selection: view(hub.state.selection),
+    section: view(() => hub.state.section),
+    selection: view(() => hub.state.selection),
     openSection(section) {
       if (!hub.hasSection(section)) return false;
       hub.setSection(section as never);
