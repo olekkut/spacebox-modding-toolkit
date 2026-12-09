@@ -58,6 +58,8 @@ export interface PluginRuntimeContext extends PluginEvalContext {
   error?: (msg: string) => void;
   /** The 3D Design workspace, once it has been opened (see `StudioPluginApi`). */
   studio?: StudioPluginApi;
+  /** The Mod IDE, once it has been opened (see `ModPluginApi`). */
+  mod?: ModPluginApi;
 }
 
 /** Read-only view of a piece of shared workspace state: its value now, and a listener for changes. */
@@ -111,6 +113,36 @@ export interface StudioPluginApi {
    * pixels, `block` for parts and block settings.
    */
   projectChanged(kind?: 'paint' | 'block'): void;
+}
+
+/** The open Mod IDE section (`overview`, `blocks`, `items`, `mobs`, `recipes`, ...). */
+export interface ModSectionSnapshot {
+  section: string;
+}
+
+/** The selected entry of the Mod IDE sections that share their selection. */
+export interface ModSelectionSnapshot {
+  /** Index of the selected block in the block list. */
+  blockIndex: number;
+  itemId: string | null;
+  mobId: string | null;
+  projectileId: string | null;
+}
+
+/**
+ * What a plugin can use in the Mod IDE: the open section and the shared selection the built-in sections use, a way to
+ * open a section, and the Mod IDE commands. Present on `PluginRuntimeContext.mod` once the Mod IDE has been opened.
+ * Plugins change mod data through `env.store` as before; the open section redraws itself on store changes.
+ */
+export interface ModPluginApi {
+  readonly section: PluginStateView<ModSectionSnapshot>;
+  readonly selection: PluginStateView<ModSelectionSnapshot>;
+  /** Opens a section by id. False when there is no such section. */
+  openSection(section: string): boolean;
+  /** Runs a Mod IDE command by id (`mod.entry.new`, `mod.file.save`, ...). False when unknown or disabled. */
+  runCommand(id: string): boolean;
+  /** Ids of the commands `runCommand` accepts. */
+  commandIds(): string[];
 }
 
 /** Toolbars a plugin command can add a button to. */

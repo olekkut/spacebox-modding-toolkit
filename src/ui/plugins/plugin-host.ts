@@ -10,6 +10,7 @@ import {
   type PluginRegistry,
   type PluginRuntimeContext,
   type RegisteredPluginPanel,
+  type ModPluginApi,
   type StudioPluginApi,
 } from '../../core/plugins';
 import { TEXTURE_HELPERS_PLUGIN } from './texture-helpers-plugin';
@@ -71,12 +72,15 @@ export function createPluginRuntimeContext(
     onError?: (msg: string) => void;
     /** The 3D Design API as it is when the plugin reads it (a panel mounted before 3D Design opened sees it later). */
     studio?: () => StudioPluginApi | null;
+    /** The Mod IDE API, read the same way. */
+    mod?: () => ModPluginApi | null;
   },
 ): PluginRuntimeContext {
   const reg = opts?.registry ?? globalPluginRegistry;
   const evalCtx = store ? syncRegistryWithStore(store, reg) : reg.getWorkspaceContext();
   const state = reg.getState(pluginId);
   const studio = opts?.studio;
+  const mod = opts?.mod;
   return {
     ...evalCtx,
     store,
@@ -85,6 +89,9 @@ export function createPluginRuntimeContext(
     error: opts?.onError,
     get studio() {
       return studio?.() ?? undefined;
+    },
+    get mod() {
+      return mod?.() ?? undefined;
     },
   };
 }
@@ -193,6 +200,7 @@ export class ToolkitPluginHost {
   private unsubRegistry: (() => void) | null = null;
   private mountedPanels = new Map<string, MountedPanelRecord>();
   private studioApi: StudioPluginApi | null = null;
+  private modApi: ModPluginApi | null = null;
 
   constructor(registry: PluginRegistry = globalPluginRegistry) {
     this.registry = ensureBuiltinPluginsRegistered(registry);
@@ -241,6 +249,16 @@ export class ToolkitPluginHost {
     return this.studioApi;
   }
 
+  /** Set by the Mod IDE when it opens; plugins read it as `env.mod`. */
+  setModApi(api: ModPluginApi | null): void {
+    this.modApi = api;
+  }
+
+  /** The Mod IDE API, or null before the Mod IDE has been opened. */
+  getModApi(): ModPluginApi | null {
+    return this.modApi;
+  }
+
   refreshPanels(): void {
     this.reconcilePanels();
   }
@@ -255,6 +273,7 @@ export class ToolkitPluginHost {
       onStatus: this.cb.onStatus,
       onError: this.cb.onError,
       studio: () => this.studioApi,
+      mod: () => this.modApi,
     });
     try {
       await cmd.run(runtimeCtx);
@@ -274,6 +293,7 @@ export class ToolkitPluginHost {
       onStatus: this.cb.onStatus,
       onError: this.cb.onError,
       studio: () => this.studioApi,
+      mod: () => this.modApi,
     });
     try {
       await exp.exportWorkspace(runtimeCtx);
@@ -338,6 +358,7 @@ export class ToolkitPluginHost {
         onStatus: this.cb.onStatus,
         onError: this.cb.onError,
         studio: () => this.studioApi,
+        mod: () => this.modApi,
       });
       try {
         const cleanup = this.cb.onMountPanel(panel, runtimeCtx);

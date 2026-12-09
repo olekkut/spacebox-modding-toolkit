@@ -275,6 +275,8 @@ export function createWorkspaceShell(opts: {
           });
           modHubPanel = p;
           p.mount(sec);
+          // Plugins read the Mod IDE as `env.mod` from now on (the hub lives as long as the app).
+          void import('../mod/mod-plugins').then(({ bindModPlugins }) => bindModPlugins(p, pluginHost));
           return p;
         })
         .catch((err) => {

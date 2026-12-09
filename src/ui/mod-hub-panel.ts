@@ -142,6 +142,11 @@ export class ModPackHubPanel {
     this.syncAll(true);
   }
 
+  /** Whether `section` is one of the Mod IDE's sections. */
+  hasSection(section: string): section is ModHubSection {
+    return this.sectionDefs.has(section as ModHubSection);
+  }
+
   setSection(sec: ModHubSection): void {
     this.section = sec;
     this.store.activeSection = sec;

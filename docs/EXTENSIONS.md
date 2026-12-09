@@ -314,6 +314,39 @@ activate(ctx) {
 Test it with `bindStudioPlugins(ctx, { host, layout })` from `src/ui/studio/studio-plugins.ts` on a studio context and
 a `ToolkitPluginHost` over a fresh `PluginRegistry` (see `tests/studio-plugins.test.ts`).
 
+### 4.7 Mod IDE: open section, shared selection and commands
+
+Once the Mod IDE has been opened, every runtime context has `env.mod` (`ModPluginApi`):
+
+| Member | What it gives |
+| --- | --- |
+| `section.get()` / `section.on(fn)` | The open section (`overview`, `blocks`, `items`, `mobs`, `projectiles`, `recipes`, `generation`, ...) |
+| `selection.get()` / `selection.on(fn)` | The selected block (`blockIndex`), item, mob and projectile |
+| `openSection(id)` | Opens a section; false when there is no such section |
+| `runCommand(id)` / `commandIds()` | The Mod IDE commands (`mod.entry.new`, `mod.entry.duplicate`, `mod.file.save`, ...); other ids are refused |
+
+`mod.entry.*` act on the list of the open section (or of its open tab: Generation, Recipes, Player), as the ribbon's
+New, Duplicate, Delete and Move Up / Down do. Change mod data through `env.store` as before; the open section redraws
+on store changes. `env.mod` is `undefined` until the Mod IDE has been opened, so check it.
+
+A panel that follows the selected item:
+
+```ts
+ctx.registerPanel({
+  id: 'my-plugin.item-notes', title: 'Item notes', workspace: 'mod', defaultZone: 'right',
+  mount: (container, env) => {
+    const el = container as HTMLElement;
+    if (!env.mod) return;
+    const draw = (sel: ModSelectionSnapshot) => { el.textContent = sel.itemId ?? 'No item selected'; };
+    draw(env.mod.selection.get());
+    return env.mod.selection.on(draw);
+  },
+});
+```
+
+Test it with `createModPluginApi(hub)` or `bindModPlugins(hub, host)` from `src/ui/mod/mod-plugins.ts` (see
+`tests/mod-plugins.test.ts`).
+
 ---
 
 ## 5. Plugin Lifecycle & Error Isolation

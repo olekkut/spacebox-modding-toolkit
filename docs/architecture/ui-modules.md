@@ -373,3 +373,8 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   - [ ] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
     own list actions.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
+  - [x] Plugin API (`src/ui/mod/mod-plugins.ts`, how-to in `docs/EXTENSIONS.md`, section 4.7): once the Mod IDE is
+    open, plugins get `env.mod` (`ModPluginApi`): read-only views of the `section` and `selection` slices,
+    `openSection`, and `runCommand` / `commandIds` for the `mod.*` commands. Plugin commands, menus and panels for the
+    Mod IDE already worked through the plugin host and the command search.
+  - [ ] Layout presets (section nav and inspector widths, folded nav) and a mode toolbar.
