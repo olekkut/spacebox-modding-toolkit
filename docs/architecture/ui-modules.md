@@ -286,5 +286,9 @@ Build order (each step also delivers part of the balanced layout):
       and `ctx.viewportSvc`. The 3D code no longer redraws the texture editor: the texture side of the linked
       highlight and the mini view follow `state.hover`, and each canvas watches its own size.
     - [ ] Callers use the services instead of `renderCanvas2d` / `requestStudioRender` / `raycastMain`.
-    - [ ] Texture editor input and toolbars bound inside a host; then the texture editor panel.
+    - [x] Texture editor panel: `src/ui/studio/panels/texture-editor-panel.ts` builds the editor in `#st-col-uv`,
+      `src/ui/studio/texture-editor.ts` wires it (controls, canvas input, command toolbar, the canvas service's
+      resize tracking) and unwires it on dispose. The Paint 3D quick bar and the mini view's Split button moved to
+      `bindViewportPaintBar`, since they belong to the viewport.
+    - [ ] Texture editor bindings take their host instead of looking ids up in the whole workspace.
     - [ ] Viewport input and toolbars bound inside a host; then the viewport panel (render loop in the service).

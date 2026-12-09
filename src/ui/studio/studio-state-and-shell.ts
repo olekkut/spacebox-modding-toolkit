@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
-  DEFAULT_GRID_STEPS, GRID_STEP_OPTIONS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS, STUDIO_TEX_SIZES,
+  DEFAULT_GRID_STEPS, GRID_STEP_OPTIONS, ROTATION_SNAP_DEG, STUDIO_BLOCK_TYPES, STUDIO_PRESETS,
   detectCubeMapping, gridStepLabel, isGridSteps, isUnitCubicBox,
   type CubeCrossLayout, type GridStepsPerBlock, type RGBA, type StudioBox, type StudioCylinder, type StudioElement, type StudioFaceName,
   type StudioMesh, type StudioProject, type StudioTexture, type TextureLayer, type UVRectPx, type V3,
@@ -26,7 +26,6 @@ import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
 import type { TextureCanvasService } from './services/texture-canvas-service';
 import type { ViewportService } from './services/viewport-service';
-import { textureEditorHtml } from './views/texture-editor-view';
 import { viewportHtml } from './views/viewport-view';
 import { bridgeStudioState, createStudioState, type StudioState } from './studio-state';
 
@@ -111,6 +110,8 @@ export interface StudioContext {
   blocksPanel: PanelInstance | null;
   /** Textures window, mounted into its slot in the left column. */
   texturesPanel: PanelInstance | null;
+  /** Texture & UV Editor window (panels/texture-editor-panel.ts), built in `#st-col-uv`. */
+  textureEditorPanel: PanelInstance | null;
   /** The texture editor's 2D renderer (services/texture-canvas-service.ts). */
   texCanvas: TextureCanvasService | null;
   /** The 3D view's renderer (services/viewport-service.ts). */
@@ -264,7 +265,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, texCanvas: null, viewportSvc: null,
+    inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, textureEditorPanel: null, texCanvas: null, viewportSvc: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -413,7 +414,6 @@ export function renderStudioShell(ctx: StudioContext): void {
   const typeOpts = getStudioAvailableBlockTypes(ctx)
     .map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
     .join('');
-  const sizeOpts = STUDIO_TEX_SIZES.map((s) => `<option value="${s}">${s}x${s}</option>`).join('');
   const swatches = QUICK_PALETTE.map((c) => `<button type="button" class="st-swatch" data-col="${c}" style="background:${c}" title="${c}"></button>`).join('');
   const starterCards = STUDIO_PRESETS.map((p) => `<button type="button" class="st-tplcard" data-tpl="${p.key}"><b>${escapeHtml(p.label)}</b><small>${escapeHtml(p.summary)}</small></button>`).join('')
     + `<button type="button" class="st-tplcard" data-tpl="__blank"><b>Blank 1x1 Cube</b><small>Clean cube ready for sculpting from scratch</small></button>`;
@@ -439,9 +439,7 @@ export function renderStudioShell(ctx: StudioContext): void {
         <!-- Textures: a module panel (panels/textures-panel.ts) builds itself in this slot. -->
         <div class="box module-panel" data-module-panel="st-textures" id="st-tex-box"></div>
       </aside>
-      <aside class="st-col" id="st-col-uv">
-        ${textureEditorHtml({ sizeOptionsHtml: sizeOpts, colorHex: ctx.colorHex })}
-      </aside>
+      <aside class="st-col" id="st-col-uv"></aside>
       ${viewportHtml({ snapOn: ctx.snapGrid, snapTitle: snapButtonTitle(ctx.snapGrid, ctx.gridSteps), gridStepOptionsHtml: GRID_STEP_OPTIONS.map((n) => `<option value="${n}"${n === ctx.gridSteps ? ' selected' : ''}>${gridStepLabel(n)}</option>`).join(''), stickOn: isStickToSurface(), swatchesHtml: swatches })}
       <aside class="st-col">
         <div class="st-rtabs rb-hook" id="st-rtabs">

@@ -215,12 +215,29 @@ export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THR
   q(ctx, '#st-px-readout').textContent = `3D Surface Px ${px}, ${py} (${ctx.store.activeLayer})`;
 }
 
-export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
+/**
+ * The 3D view's paint controls: the Paint 3D quick bar (size, opacity, swatches) and the mini texture view's way back
+ * to the split layout. Part of the viewport, not the texture editor.
+ */
+export function bindViewportPaintBar(ctx: StudioContext): void {
+  q(ctx, '#st-3d-back-split').addEventListener('click', () => setViewLayout(ctx, 'split'));
+  ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar .st-swatch').forEach((b) => {
+    b.addEventListener('click', () => setActiveColor(ctx, b.dataset.col!));
+  });
+  q(ctx, '#st-3d-quickbar').addEventListener('click', (e) => {
+    const sb = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qsize]');
+    if (sb) { setBrushSize(ctx, Number(sb.dataset.qsize) || 1); return; }
+    const ob = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qop]');
+    if (ob) setActiveColor(ctx, ctx.colorHex, Number(ob.dataset.qop) || 1);
+  });
+}
+
+/** The texture editor's controls and canvas input. Every element it binds lives inside the texture editor. */
+export function bindTextureEditorEvents(ctx: StudioContext): void {
   q(ctx, '#st-view-layout').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-view]');
     if (btn) setViewLayout(ctx, btn.dataset.view as ViewLayoutMode);
   });
-  q(ctx, '#st-3d-back-split').addEventListener('click', () => setViewLayout(ctx, 'split'));
 
   ctx.colorPicker = new CompactColorPicker({
     host: q(ctx, '#st-color-picker-host'),
@@ -311,9 +328,6 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
     if (btn) setDrawTool(ctx, btn.dataset.dtool as DrawTool);
   });
   q(ctx, '#st-color').addEventListener('input', (e) => setActiveColor(ctx, (e.target as HTMLInputElement).value));
-  ctx.root.querySelectorAll<HTMLButtonElement>('.st-swatch').forEach((b) => {
-    b.addEventListener('click', () => setActiveColor(ctx, b.dataset.col!));
-  });
   q(ctx, '#st-brush').addEventListener('change', (e) => setBrushSize(ctx, Number((e.target as HTMLSelectElement).value) || 1));
   q(ctx, '#st-brush-px').addEventListener('input', (e) => setBrushSize(ctx, Number((e.target as HTMLInputElement).value) || 1));
   q(ctx, '#st-opacity').addEventListener('input', (e) => {
@@ -357,12 +371,6 @@ export function bindPixelPainterAndCanvasEvents(ctx: StudioContext): void {
   compareBtn.addEventListener('pointerleave', endCompare);
   compareBtn.addEventListener('pointercancel', endCompare);
 
-  q(ctx, '#st-3d-quickbar').addEventListener('click', (e) => {
-    const sb = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qsize]');
-    if (sb) { setBrushSize(ctx, Number(sb.dataset.qsize) || 1); return; }
-    const ob = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-qop]');
-    if (ob) setActiveColor(ctx, ctx.colorHex, Number(ob.dataset.qop) || 1);
-  });
   q(ctx, '#st-zoom').addEventListener('change', (e) => {
     const v = (e.target as HTMLSelectElement).value;
     ctx.canvasZoom = v === 'fit' ? 'fit' : Number(v) || 3;

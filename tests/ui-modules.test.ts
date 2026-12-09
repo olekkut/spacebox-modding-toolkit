@@ -11,6 +11,7 @@ import { blockRowsHtml, createBlocksPanel, type BlocksView } from '../src/ui/stu
 import { commandToolbarHtml, mountCommandToolbar } from '../src/ui/commands/command-toolbar';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { textureToolbarFor } from '../src/ui/studio/studio-toolbars';
+import { createTextureEditorPanel } from '../src/ui/studio/panels/texture-editor-panel';
 import { applyPartAction } from '../src/ui/studio/part-actions';
 import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
@@ -499,5 +500,32 @@ describe('command toolbar', () => {
     expect(textureToolbarFor('paint')).toContain('studio.draw.pencil');
     expect(textureToolbarFor('edit')).toContain('studio.uv.auto');
     expect(textureToolbarFor('edit')).not.toContain('studio.draw.pencil');
+  });
+});
+
+describe('texture editor panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('builds its markup, wires it, refreshes when shown, and takes it all down on dispose', () => {
+    const calls: string[] = [];
+    const host = (globalThis as any).document.createElement('aside') as MockElement;
+    const def = createTextureEditorPanel({
+      html: () => '<div id="st-pane-uv"><canvas id="st-canvas"></canvas></div>',
+      wire: (h) => {
+        calls.push(`wire:${Boolean(h.querySelector('#st-canvas'))}`);
+        return () => calls.push('unwire');
+      },
+      refresh: () => calls.push('refresh'),
+    });
+    expect(def.id).toBe('st-uv');
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    expect(host.querySelector('#st-pane-uv')).toBeTruthy();
+    inst.onShow?.();
+    inst.dispose();
+    inst.dispose(); // twice is harmless
+    expect(calls).toEqual(['wire:true', 'refresh', 'unwire']);
+    expect(host.querySelector('#st-pane-uv')).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import {
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
-  bindPixelPainterAndCanvasEvents, paintAt3dEvent, setActiveLayer,
+  bindViewportPaintBar, paintAt3dEvent, setActiveLayer,
   setViewLayout,
 } from './studio/pixel-painter';
 import {
@@ -25,7 +25,7 @@ import {
   q, refreshActiveBlockThumb, renderStudioShell, selectedElement,
   syncLayerButtons, updateUndoButtons, type StudioCallbacks, type StudioContext,
 } from './studio/studio-state-and-shell';
-import { bindUvAndTextureSlotEvents, createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
+import { createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
   allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
   rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
@@ -37,11 +37,9 @@ import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
 import { mountModeLine } from './studio/panels/mode-line';
-import { mountCommandToolbar, type CommandToolbar } from './commands/command-toolbar';
+import { createStudioTextureEditorPanel } from './studio/texture-editor';
 import { createTextureCanvasService } from './studio/services/texture-canvas-service';
 import { createViewportService } from './studio/services/viewport-service';
-import { textureToolbarFor } from './studio/studio-toolbars';
-import { iconSvg, type StudioIconName } from './components/icons';
 import { gridStepLabel } from '../core/studio/grid-snap';
 import type { PanelInstance } from './workspace/panel';
 import { PRESET_COLORS } from './components/color-picker';
@@ -101,8 +99,6 @@ export class ModelStudioPanel {
   private layout: StudioLayoutController | null = null;
   /** Status line under the two canvases (studio/panels/mode-line.ts). */
   private modeLine: PanelInstance | null = null;
-  private texToolbar: CommandToolbar | null = null;
-  private detachTexCanvas: (() => void) | null = null;
   /** Shared-state listeners added on mount; removed on destroy. */
   private stateOffs: Array<() => void> = [];
   private hoverRafQueued = false;
@@ -180,8 +176,7 @@ export class ModelStudioPanel {
           requestStudioRender(ctx);
           ctx.texCanvas?.resize();
         });
-        const canvasWrap = ctx.root.querySelector<HTMLElement>('#st-canvas-wrap');
-        if (canvasWrap && ctx.texCanvas) this.detachTexCanvas = ctx.texCanvas.attach(canvasWrap);
+
         // Mode-scoped controls: brush settings are hidden in Edit mode (index.html, .tp-paint-only).
         ctx.root.dataset.studioMode = ctx.editMode;
         // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
@@ -255,23 +250,8 @@ export class ModelStudioPanel {
       this.unregisterCommands = appCommands.register(
         createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo(), layout: () => this.layout }),
       );
-      const tbHost = ctx.root.querySelector<HTMLElement>('#st-tex-toolbar');
-      if (tbHost) {
-        this.texToolbar = mountCommandToolbar(tbHost, {
-          registry: appCommands,
-          label: 'Texture tools',
-          items: () => textureToolbarFor(ctx.editMode),
-          icon: (name) => iconSvg(name as StudioIconName, 13),
-          changes: [(fn) => ctx.store.subscribe(fn), (fn) => ctx.state.selection.on(fn)],
-        });
-        // The rail and layer pills it replaces stay in the page (hidden) for the code that still reads them.
-        q(ctx, '#st-pane-uv').classList.add('has-cmd-toolbar');
-        this.stateOffs.push(ctx.state.tool.on((next, prev) => {
-          if (next.editMode !== prev.editMode || next.drawTool !== prev.drawTool || next.layer !== prev.layer) {
-            this.texToolbar?.refresh();
-          }
-        }));
-      }
+      // The texture toolbar lists commands: draw it again now that they are registered.
+      ctx.textureEditorPanel?.onShow?.();
       captureCompareSnap(ctx);
     }
     allocateGpuTextures(ctx);
@@ -469,7 +449,9 @@ export class ModelStudioPanel {
 
   private bindAllEvents(): void {
     const ctx = this.ctx;
-    bindUvAndTextureSlotEvents(ctx);
+    // Texture & UV Editor: a module panel that builds and wires itself in its column.
+    const teSlot = ctx.root.querySelector<HTMLElement>('#st-col-uv');
+    if (teSlot) ctx.textureEditorPanel = mountPanel(createStudioTextureEditorPanel(ctx), teSlot, (msg) => ctx.cb.onStatus(msg));
     // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
     const blSlot = ctx.root.querySelector<HTMLElement>('#st-blocks-box');
     if (blSlot) ctx.blocksPanel = mountPanel(createStudioBlocksPanel(ctx), blSlot, (msg) => ctx.cb.onStatus(msg));
@@ -483,7 +465,7 @@ export class ModelStudioPanel {
     if (bpSlot) ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), bpSlot, (msg) => ctx.cb.onStatus(msg));
     bindBlockExplorerAndIo(ctx);
     bindViewportToolbarAndGizmos(ctx);
-    bindPixelPainterAndCanvasEvents(ctx);
+    bindViewportPaintBar(ctx);
     this.bindViewportCanvasPointer();
 
     q(ctx, '#st-undo').addEventListener('click', () => this.undo());
@@ -667,10 +649,8 @@ export class ModelStudioPanel {
     this.ctx.transformPanel = null;
     this.ctx.texturesPanel?.dispose();
     this.ctx.texturesPanel = null;
-    this.texToolbar?.dispose();
-    this.texToolbar = null;
-    this.detachTexCanvas?.();
-    this.detachTexCanvas = null;
+    this.ctx.textureEditorPanel?.dispose();
+    this.ctx.textureEditorPanel = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();
