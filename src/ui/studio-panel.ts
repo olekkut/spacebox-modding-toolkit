@@ -35,6 +35,10 @@ import { formatTexelPoint } from './studio/texel-readout';
 import { canvasBackgroundColor } from '../core/preferences';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
+import { PRESET_COLORS } from './components/color-picker';
+import type { PanelDef } from './workspace/panel';
+import { createPalettePanel } from './studio/panels/palette-panel';
+import { setActiveColor } from './studio/pixel-painter';
 
 /** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
 function canvasBgFromDocument(): string {
@@ -154,6 +158,8 @@ export class ModelStudioPanel {
       attachNumericScrubbing(ctx.root);
       ctx.unsubStore = ctx.store.subscribe((kind) => {
         if (ctx.selfNotifying || !ctx.active || !ctx.mounted || ctx.disposed || kind === 'saved') return;
+        // The store switches layers itself (block or tab change); keep the shared state in step.
+        ctx.state.tool.set({ layer: ctx.store.activeLayer as TextureLayer });
         if (kind === 'workspace') blockThumbCache.invalidate();
         else if (kind === 'meta' || kind === 'paint') blockThumbCache.invalidate(ctx.store.project.meta.blockId);
         allocateGpuTextures(ctx);
@@ -177,6 +183,20 @@ export class ModelStudioPanel {
   }
 
   /** Switches the studio straight into texture painting mode (used by Mod IDE "Paint Texture"). */
+  /** 3D Design windows built as modules (docs/architecture/ui-modules.md); the shell docks them. */
+  modulePanels(): PanelDef[] {
+    const ctx = this.ctx;
+    return [
+      createPalettePanel({
+        state: ctx.state,
+        store: ctx.store,
+        textureRgba: () => getCurrentPaletteRgba(ctx),
+        setColor: (hex) => setActiveColor(ctx, hex),
+        presets: PRESET_COLORS,
+      }),
+    ];
+  }
+
   public enterPaintMode(layer?: TextureLayer): void {
     if (layer) setActiveLayer(this.ctx, layer);
     setEditMode(this.ctx, 'paint');

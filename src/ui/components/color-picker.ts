@@ -1,7 +1,7 @@
 // Docked inline HSV Color Picker + Hex/RGB/HSL + Contextual ("This Texture / Recent / Presets") swatches.
 import { extractTexturePalette, hsvToRgb, rgbToHsv } from '../../core/pixel-paint';
 
-const PRESET_COLORS: readonly string[] = [
+export const PRESET_COLORS: readonly string[] = [
   '#1b1e26', '#2b303a', '#434a57', '#677182', '#94a0b2', '#cfd8e3', '#f2f5fa', '#7a4b31',
   '#b86f43', '#e8a321', '#f5d24c', '#d95b2b', '#e04850', '#5ec27a', '#68f848', '#30e0ff',
   '#2f7fd1', '#7866e8', '#c66bf2', '#ff8c24', '#0e4f66', '#4a2323', '#3b4a26', '#ffffff',

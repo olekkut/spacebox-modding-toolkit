@@ -9,6 +9,7 @@ import type { Viewer } from '../../viewer/viewer';
 import type { StudioStore, WorkspaceTabId } from '../studio-store';
 import type { ModHubSection, ModPackHubPanel } from '../mod-hub-panel';
 import type { ModelStudioPanel } from '../studio-panel';
+import { mountPanel } from '../workspace/panel';
 import { showInfoModal } from '../components/menu-bar';
 import type { Ribbon } from '../components/ribbon';
 import { NavBar, type NavBarPrefs } from '../components/nav-bar';
@@ -415,6 +416,19 @@ export function createWorkspaceShell(opts: {
     reg('st-transform', 'Transform', [box('#st-el-props')]);
     reg('st-blockdef', 'Spacebox Block', [box('#st-form-fields')]);
     dm.setDefaultTab('st-blockdef', 'st-transform');
+    // Windows built as modules: each gets an empty box in its default column and builds itself inside it.
+    const zoneEls = { left: cols[0], right: cols[cols.length - 1], bottom };
+    for (const def of studioPanel?.modulePanels() ?? []) {
+      const zoneEl = zoneEls[def.defaultZone ?? 'right'];
+      if (!zoneEl) continue;
+      const boxEl = document.createElement('div');
+      boxEl.className = 'box module-panel';
+      boxEl.dataset.modulePanel = def.id;
+      zoneEl.appendChild(boxEl);
+      if (!mountPanel(def, boxEl, fail)) continue;
+      dm.register(def.id, def.title, [boxEl]);
+      if (def.defaultTabWith) dm.setDefaultTab(def.id, def.defaultTabWith);
+    }
     root.addEventListener('st:focus-panel', (e) => dm.focus((e as CustomEvent<string>).detail));
     dm.restore();
     applyWmPrefsToDock(dm, currentWmPrefs);

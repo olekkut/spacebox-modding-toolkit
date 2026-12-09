@@ -85,35 +85,44 @@ interface Command {              // src/ui/commands/registry.ts
 | `hover` | texel under the cursor, hovered face | viewport, texture canvas |
 
 ```ts
-interface Slice<T> {
+interface Slice<T> {                     // src/ui/state/slice.ts
   get(): Readonly<T>;
-  set(patch: Partial<T>): void;          // notifies once per animation frame
+  set(patch: Partial<T>): void;          // notifies once, and only if a value changed
   on(fn: (next: T, prev: T) => void): () => void;
 }
 ```
 
+- 3D Design: `src/ui/studio/studio-state.ts` has the `tool` slice (mode, viewport tool, draw tool, brush size, colour,
+  layer). During the migration `bridgeField()` turns the matching `StudioContext` fields into accessors for the slice,
+  so old code writing `ctx.colorHex` notifies the slice's listeners without being changed.
+
 - The mod data itself stays in `StudioStore`, with its existing change events and undo.
 - Drag state in progress and Three.js objects are private to the panel that owns them (the viewport owns the
   renderer, camera, gizmos and meshes).
-- Notifications are coalesced per animation frame, so a brush stroke does not redraw every window per pixel.
+- Notifications are synchronous. A window whose redraw is expensive coalesces it to one per animation frame itself
+  (the palette does this for its texture colours), so a brush stroke does not redraw every window per pixel.
 - This replaces `syncAll()`: each panel redraws only when the slices it reads change.
 
 ### 3.3 Panel (tool window)
 
 ```ts
-interface PanelDef<C = WorkspaceCtx> {
+interface PanelDef {             // src/ui/workspace/panel.ts
   id: string;                    // 'studio.palette'; existing dock ids ('st-uv', 'st-outliner') are kept
   title: string;
-  icon: StudioIconName;
-  minSize?: { w: number; h: number };
-  mount(host: HTMLElement, ctx: C): PanelInstance;
+  icon?: string;
+  defaultZone?: 'left' | 'right' | 'bottom';
+  defaultTabWith?: string;       // dock id to share tabs with by default
+  mount(host: HTMLElement): PanelInstance;   // the workspace binds its state in a closure, as for commands
 }
 interface PanelInstance {
   dispose(): void;
-  onResize?(w: number, h: number): void;
   onShow?(): void;               // panel became visible (tab switch, expanded)
 }
 ```
+
+- 3D Design lists its module panels in `ModelStudioPanel.modulePanels()`; the shell gives each an empty box in its
+  default column and registers it with the dock manager. First module: the palette strip
+  (`src/ui/studio/panels/palette-panel.ts`).
 
 - A panel builds its own DOM inside `host`, reads shared state and the store, and calls commands. It does not import
   other panels.
@@ -207,7 +216,8 @@ Build order (each step also delivers part of the balanced layout):
 - [x] 2. Command registry for 3D Design (section 5, step 1). 56 commands; every 3D Design ribbon button and
   single-key shortcut goes through them. 29 still drive the panel's own button or select box until their panel
   becomes a module. The Blender-style modal keys (G/R/S with axes) stay in the panel for now.
-- [ ] 3. Shared state slices and the panel contract; the palette strip as the first panel.
+- [x] 3. Shared state slices and the panel contract; the palette strip as the first panel (a Palette window in the
+  right column: current colour and hex field, the texture's own colours, presets).
 - [ ] 4. Layout presets: classic, balanced, compact.
 - [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
 - [ ] 6. Remaining panels moved into modules; the big template removed.

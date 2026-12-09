@@ -136,6 +136,7 @@ export function setDrawTool(ctx: StudioContext, tool: DrawTool): void {
 
 export function setActiveLayer(ctx: StudioContext, layer: TextureLayer): void {
   ctx.store.activeLayer = layer;
+  ctx.state.tool.set({ layer });
   syncLayerButtons(ctx);
   ctx.colorPicker?.setCurrentTexture(getCurrentPaletteRgba(ctx));
   renderCanvas2d(ctx);

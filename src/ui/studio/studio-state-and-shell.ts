@@ -25,6 +25,7 @@ import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { isStickToSurface } from './surface-placement';
 import { setPressed } from './pressed';
+import { bridgeStudioState, createStudioState, type StudioState } from './studio-state';
 
 export interface StudioCallbacks {
   onOpenModPack: (section?: ModHubSection) => void;
@@ -208,6 +209,8 @@ export interface StudioContext {
   boundKeyUp: ((e: KeyboardEvent) => void) | null;
   boundPointerUp: (() => void) | null;
   boundPointerMove: ((e: PointerEvent) => void) | null;
+  /** Shared state windows listen to; some fields above are bridged to it (studio-state.ts). */
+  state: StudioState;
 }
 
 const SNAP_PREFS_KEY = 'sbx.studio.snap.v1';
@@ -239,7 +242,8 @@ export function snapButtonTitle(on: boolean, steps: number): string {
 
 export function createStudioContext(root: HTMLElement, store: StudioStore, cb: StudioCallbacks): StudioContext {
   const snapPrefs = loadSnapPrefs();
-  return {
+  const ctx: StudioContext = {
+    state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
     inspectorTab: 'parts', showRawJson: false, blockFilter: '', unitMode: 'px',
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
@@ -285,6 +289,8 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
     unsubKeymap: null, unsubStore: null, disposed: false,
     boundKeyDown: null, boundKeyUp: null, boundPointerUp: null, boundPointerMove: null,
   };
+  bridgeStudioState(ctx, ctx.state);
+  return ctx;
 }
 
 export function q<T extends HTMLElement>(ctx: StudioContext, sel: string): T {
