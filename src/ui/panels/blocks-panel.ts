@@ -1108,7 +1108,7 @@ export class BlocksPanel {
    * New, Duplicate, Move Up / Down and Delete for the block list. The section's buttons and the Mod IDE commands
    * (`mod.entry.*`, src/ui/mod/mod-commands.ts) both run these.
    */
-  entryActions(): EntryActions {
+  entryActions(): Required<EntryActions> {
     const projects = () => this.store.workspace.projects;
     const selected = () => projects()[this.selectedIndex] ?? this.store.project;
     return {

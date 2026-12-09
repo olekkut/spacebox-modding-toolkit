@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createPresetProject } from '../src/core/model-studio';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
-import { createModCommands } from '../src/ui/mod/mod-commands';
+import { NO_ENTRY_ACTION, createModCommands } from '../src/ui/mod/mod-commands';
 import type { EntryActionKind } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
@@ -62,5 +62,56 @@ describe('Mod IDE shared state', () => {
     hub.setSection('overview');
     expect(hub.entryActions()).toBeNull();
     expect(reg.isEnabled('mod.entry.duplicate')).toBe(false);
+  });
+
+  const commandsFor = (hub: ModPackHubPanel, sectionHasLabels = false) => {
+    const reg = new CommandRegistry();
+    reg.register(createModCommands({
+      action: () => {},
+      scope: () => (sectionHasLabels ? (root as unknown as HTMLElement) : null),
+      doc: () => ({ querySelector: () => null }),
+      entryAction: (k: EntryActionKind) => {
+        const acts = hub.entryActions();
+        return acts ? acts[k] ?? NO_ENTRY_ACTION : null;
+      },
+    }));
+    return reg;
+  };
+
+  it('Items list actions run directly and keep order.json and the selection in step', () => {
+    const e = store.entities;
+    for (const id of ['plate', 'rod', 'gear']) {
+      e.items.set(id, { ID: id, Name: id, Type: 'item', Category: 'Materials' } as any);
+      e.itemOrder.push(id);
+    }
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('items');
+    hub.state.selection.set({ itemId: 'rod' });
+    const reg = commandsFor(hub);
+    expect(reg.isEnabled('mod.entry.moveUp')).toBe(true);
+    reg.run('mod.entry.moveUp');
+    expect(e.itemOrder.slice(0, 3)).toEqual(['rod', 'plate', 'gear']);
+    expect(reg.isEnabled('mod.entry.moveUp')).toBe(false); // now first
+    reg.run('mod.entry.duplicate');
+    const copy = hub.state.selection.get().itemId!;
+    expect(copy).toMatch(/^rod_copy/);
+    expect(e.items.has(copy)).toBe(true);
+    reg.run('mod.entry.delete');
+    expect(e.items.has(copy)).toBe(false);
+  });
+
+  it('Mobs offer New, Duplicate and Delete; Move Up / Down are greyed out there', () => {
+    store.entities.mobs.set('slug', { Id: 'slug', Name: 'Slug' } as any);
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('mobs');
+    hub.state.selection.set({ mobId: 'slug' });
+    // Even with section buttons around, a section that offers list actions is not searched by label.
+    const reg = commandsFor(hub, true);
+    expect(reg.isEnabled('mod.entry.moveUp')).toBe(false);
+    expect(reg.isEnabled('mod.entry.duplicate')).toBe(true);
+    reg.run('mod.entry.new');
+    const created = hub.state.selection.get().mobId!;
+    expect(created).toMatch(/^new_mob/);
+    expect(store.entities.mobs.has(created)).toBe(true);
   });
 });

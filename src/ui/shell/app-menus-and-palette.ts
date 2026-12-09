@@ -57,7 +57,7 @@ import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 import type { WorkspaceShell } from './workspace-shell';
 import { appCommands } from '../commands/registry';
-import { MOD_COMMAND_ACTIONS, createModCommands } from '../mod/mod-commands';
+import { MOD_COMMAND_ACTIONS, NO_ENTRY_ACTION, createModCommands } from '../mod/mod-commands';
 
 const MENU_GROUP_LABELS = ['File', 'Edit', 'View', 'Window', 'Tools', 'Help'] as const;
 
@@ -499,7 +499,12 @@ export function mountAppMenusAndPalette(opts: {
       action: (a) => triggerMenuAction(a as MenuActionId),
       scope: () => document.getElementById('ws-mod'),
       doc: () => document,
-      entryAction: (kind) => (shell.getActiveWs() === 'mod' ? shell.getModHub?.()?.entryActions()?.[kind] ?? null : null),
+      entryAction: (kind) => {
+        if (shell.getActiveWs() !== 'mod') return null;
+        const acts = shell.getModHub?.()?.entryActions();
+        // A section that offers list actions but leaves one out: that command is greyed out, not looked up by label.
+        return acts ? acts[kind] ?? NO_ENTRY_ACTION : null;
+      },
     }));
     shell.setRibbon(ribbon);
     ribbon.setWorkspace(shell.getActiveWs());

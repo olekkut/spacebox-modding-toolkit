@@ -47,6 +47,9 @@ export const MOD_SECTION_CONTROLS: ReadonlyArray<readonly [string, string, RegEx
   ['mod.preview.doorTest', 'Test Door', /^Test Open \/ Close$/i],
 ];
 
+/** A list action that is never available (a section that offers list actions but not this one). */
+export const NO_ENTRY_ACTION: EntryAction = Object.freeze({ enabled: () => false, run: () => {} });
+
 /** Section list commands and the `EntryActions` member they run when the section offers one. */
 const ENTRY_KINDS: Readonly<Record<string, EntryActionKind>> = {
   'mod.entry.new': 'new',

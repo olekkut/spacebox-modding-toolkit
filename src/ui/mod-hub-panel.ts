@@ -181,6 +181,8 @@ export class ModPackHubPanel {
   entryActions(): EntryActions | null {
     if (!this.active || !this.mounted) return null;
     if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
+    if (this.section === 'items') return this.itemsPanel?.entryActions() ?? null;
+    if (this.section === 'mobs') return this.mobsPanel?.entryActions() ?? null;
     return null;
   }
 

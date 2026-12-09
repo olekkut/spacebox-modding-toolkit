@@ -36,13 +36,16 @@ export interface EntryAction {
   run(): void;
 }
 
-/** The list actions a section offers to the Mod IDE commands (New, Duplicate, Delete, Move Up / Down). */
+/**
+ * The list actions a section offers to the Mod IDE commands (New, Duplicate, Delete, Move Up / Down). One the section
+ * leaves out is greyed out in the ribbon while that section is open.
+ */
 export interface EntryActions {
-  new: EntryAction;
-  duplicate: EntryAction;
-  delete: EntryAction;
-  moveUp: EntryAction;
-  moveDown: EntryAction;
+  new?: EntryAction;
+  duplicate?: EntryAction;
+  delete?: EntryAction;
+  moveUp?: EntryAction;
+  moveDown?: EntryAction;
 }
 
 export type EntryActionKind = keyof EntryActions;

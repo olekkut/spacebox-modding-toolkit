@@ -1,3 +1,4 @@
+import type { EntryActions } from '../mod/mod-state';
 import { describeItemUses, findItemUses } from '../../core/item-uses';
 import type {
   ItemJSON,
@@ -1109,6 +1110,140 @@ export class ItemsPanel {
     this.dynamicParams.mount();
   }
 
+  /**
+   * The list actions of this section (items). The section's buttons and the Mod IDE commands (`mod.entry.*`,
+   * src/ui/mod/mod-commands.ts) both run these.
+   */
+  entryActions(): EntryActions {
+    /** Position of the selected item in order.json, or -1. */
+    const at = () => (this.selectedId ? this.store.entities.itemOrder.indexOf(this.selectedId) : -1);
+    const selected = () => Boolean(this.selectedId && this.store.entities.items.has(this.selectedId));
+    return {
+      new: {
+        enabled: () => true,
+        run: () => {
+          let baseId = 'new_item';
+          let id = baseId;
+          let counter = 2;
+          while (this.store.entities.items.has(id)) {
+            id = `${baseId}_${counter++}`;
+          }
+          const newItem: ItemJSON = {
+            ID: id,
+            Name: 'New Item',
+            Type: 'item',
+            Category: 'Materials',
+            MaxStack: 64,
+            ModelDepth: 1.0,
+          };
+          this.store.entities.items.set(id, newItem);
+          this.store.entities.itemOrder.unshift(id); // new entries appear at the very top
+          this.selectedId = id;
+          const filePath = `Items/${newItem.Category ?? 'Materials'}/${id}/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'item',
+            entityId: id,
+            filePath,
+            description: `Create item ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(newItem)) as ItemJSON,
+          });
+        },
+      },
+      moveUp: {
+        enabled: () => at() > 0,
+        run: () => {
+          if (!this.selectedId) return;
+          const order = this.store.entities.itemOrder;
+          const idx = order.indexOf(this.selectedId);
+          if (idx > 0) {
+            const prev = order[idx - 1]!;
+            order[idx - 1] = order[idx]!;
+            order[idx] = prev;
+            this.saveOrderChanges(`Move item ${this.selectedId} up`);
+          }
+        },
+      },
+      moveDown: {
+        enabled: () => at() >= 0 && at() < this.store.entities.itemOrder.length - 1,
+        run: () => {
+          if (!this.selectedId) return;
+          const order = this.store.entities.itemOrder;
+          const idx = order.indexOf(this.selectedId);
+          if (idx >= 0 && idx < order.length - 1) {
+            const next = order[idx + 1]!;
+            order[idx + 1] = order[idx]!;
+            order[idx] = next;
+            this.saveOrderChanges(`Move item ${this.selectedId} down`);
+          }
+        },
+      },
+      duplicate: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const original = this.store.entities.items.get(this.selectedId);
+          if (!original) return;
+          const cloned: ItemJSON = JSON.parse(JSON.stringify(original));
+          let id = `${original.ID}_copy`;
+          let counter = 2;
+          while (this.store.entities.items.has(id)) {
+            id = `${original.ID}_copy_${counter++}`;
+          }
+          cloned.ID = id;
+          cloned.Name = `${original.Name} (Copy)`;
+          this.store.entities.items.set(id, cloned);
+          this.store.entities.itemOrder.push(id);
+          this.selectedId = id;
+          const filePath = `Items/${cloned.Category ?? 'Materials'}/${id}/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'item',
+            entityId: id,
+            filePath,
+            description: `Duplicate item ${original.ID} to ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(cloned)) as ItemJSON,
+          });
+        },
+      },
+      delete: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const id = this.selectedId;
+          const deleted = this.store.entities.items.get(id);
+          if (!deleted) return;
+          const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ItemJSON;
+          const filePath = `Items/${deleted.Category ?? 'Materials'}/${id}/${id}.json`;
+          this.store.entities.items.delete(id);
+          const idx = this.store.entities.itemOrder.indexOf(id);
+          if (idx >= 0) {
+            this.store.entities.itemOrder.splice(idx, 1);
+          }
+          this.selectedId = this.store.entities.itemOrder[0] ?? null;
+          this.store.pushEntityChange({
+            kind: 'item',
+            entityId: id,
+            filePath,
+            description: `Delete item ${id}`,
+            before: beforeSnap,
+            after: null,
+          });
+          // Deleting is undoable, so it is not blocked; but say what still names the item, since nothing else does.
+          const e = this.store.entities;
+          const uses = findItemUses({
+            blueprints: e.blueprints, machineRecipes: e.machineRecipes, disassemblyItems: e.disassemblyItems,
+            lootTables: e.lootTables, mobs: e.mobs, tutorials: e.tutorials, projectiles: e.projectiles,
+            blocks: this.store.workspace.projects.map((p) => p.meta),
+          }, id);
+          this.cb.onStatus(uses.length
+            ? `Deleted item ${id}. Still named by ${describeItemUses(uses)}: fix those or press Ctrl+Z to undo`
+            : `Deleted item ${id}`);
+        },
+      },
+    };
+  }
+
   private bindEvents(): void {
     // Search & Filter
     const searchIn = this.container.querySelector('#it-search-in') as HTMLInputElement | null;
@@ -1128,126 +1263,20 @@ export class ItemsPanel {
     this.bindListClicks();
 
     // List Actions: + New Item
-    const newBtn = this.container.querySelector('#it-new-item-btn') as HTMLElement | null;
-    newBtn?.addEventListener('click', () => {
-      let baseId = 'new_item';
-      let id = baseId;
-      let counter = 2;
-      while (this.store.entities.items.has(id)) {
-        id = `${baseId}_${counter++}`;
-      }
-      const newItem: ItemJSON = {
-        ID: id,
-        Name: 'New Item',
-        Type: 'item',
-        Category: 'Materials',
-        MaxStack: 64,
-        ModelDepth: 1.0,
-      };
-      this.store.entities.items.set(id, newItem);
-      this.store.entities.itemOrder.unshift(id); // new entries appear at the very top
-      this.selectedId = id;
-      const filePath = `Items/${newItem.Category ?? 'Materials'}/${id}/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'item',
-        entityId: id,
-        filePath,
-        description: `Create item ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(newItem)) as ItemJSON,
-      });
-    });
+    const entry = this.entryActions();
+    this.container.querySelector<HTMLElement>('#it-new-item-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Move Up
-    const upBtn = this.container.querySelector('#it-move-up-btn') as HTMLElement | null;
-    upBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const order = this.store.entities.itemOrder;
-      const idx = order.indexOf(this.selectedId);
-      if (idx > 0) {
-        const prev = order[idx - 1]!;
-        order[idx - 1] = order[idx]!;
-        order[idx] = prev;
-        this.saveOrderChanges(`Move item ${this.selectedId} up`);
-      }
-    });
+    this.container.querySelector<HTMLElement>('#it-move-up-btn')?.addEventListener('click', () => entry.moveUp?.run());
 
     // Move Down
-    const downBtn = this.container.querySelector('#it-move-down-btn') as HTMLElement | null;
-    downBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const order = this.store.entities.itemOrder;
-      const idx = order.indexOf(this.selectedId);
-      if (idx >= 0 && idx < order.length - 1) {
-        const next = order[idx + 1]!;
-        order[idx + 1] = order[idx]!;
-        order[idx] = next;
-        this.saveOrderChanges(`Move item ${this.selectedId} down`);
-      }
-    });
+    this.container.querySelector<HTMLElement>('#it-move-down-btn')?.addEventListener('click', () => entry.moveDown?.run());
 
     // Duplicate Item
-    const dupBtn = this.container.querySelector('#it-dup-item-btn') as HTMLElement | null;
-    dupBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const original = this.store.entities.items.get(this.selectedId);
-      if (!original) return;
-      const cloned: ItemJSON = JSON.parse(JSON.stringify(original));
-      let id = `${original.ID}_copy`;
-      let counter = 2;
-      while (this.store.entities.items.has(id)) {
-        id = `${original.ID}_copy_${counter++}`;
-      }
-      cloned.ID = id;
-      cloned.Name = `${original.Name} (Copy)`;
-      this.store.entities.items.set(id, cloned);
-      this.store.entities.itemOrder.push(id);
-      this.selectedId = id;
-      const filePath = `Items/${cloned.Category ?? 'Materials'}/${id}/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'item',
-        entityId: id,
-        filePath,
-        description: `Duplicate item ${original.ID} to ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(cloned)) as ItemJSON,
-      });
-    });
+    this.container.querySelector<HTMLElement>('#it-dup-item-btn')?.addEventListener('click', () => entry.duplicate?.run());
 
     // Delete Item
-    const delBtn = this.container.querySelector('#it-del-item-btn') as HTMLElement | null;
-    delBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const id = this.selectedId;
-      const deleted = this.store.entities.items.get(id);
-      if (!deleted) return;
-      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as ItemJSON;
-      const filePath = `Items/${deleted.Category ?? 'Materials'}/${id}/${id}.json`;
-      this.store.entities.items.delete(id);
-      const idx = this.store.entities.itemOrder.indexOf(id);
-      if (idx >= 0) {
-        this.store.entities.itemOrder.splice(idx, 1);
-      }
-      this.selectedId = this.store.entities.itemOrder[0] ?? null;
-      this.store.pushEntityChange({
-        kind: 'item',
-        entityId: id,
-        filePath,
-        description: `Delete item ${id}`,
-        before: beforeSnap,
-        after: null,
-      });
-      // Deleting is undoable, so it is not blocked; but say what still names the item, since nothing else does.
-      const e = this.store.entities;
-      const uses = findItemUses({
-        blueprints: e.blueprints, machineRecipes: e.machineRecipes, disassemblyItems: e.disassemblyItems,
-        lootTables: e.lootTables, mobs: e.mobs, tutorials: e.tutorials, projectiles: e.projectiles,
-        blocks: this.store.workspace.projects.map((p) => p.meta),
-      }, id);
-      this.cb.onStatus(uses.length
-        ? `Deleted item ${id}. Still named by ${describeItemUses(uses)}: fix those or press Ctrl+Z to undo`
-        : `Deleted item ${id}`);
-    });
+    this.container.querySelector<HTMLElement>('#it-del-item-btn')?.addEventListener('click', () => entry.delete?.run());
 
     // Raw JSON Modal
     const rawBtn = this.container.querySelector('#it-raw-json-btn') as HTMLElement | null;

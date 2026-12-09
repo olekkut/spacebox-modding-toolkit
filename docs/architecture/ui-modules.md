@@ -339,9 +339,14 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   block, item and mob as slices. The hub's `section` and the sections' own selection fields (`selectedIndex`,
   `selectedId`) are accessors over them (`bridgeField`), so no write site changed; the section nav follows the slice.
   Sections can offer their list actions as `EntryActions` (`enabled` / `run` for New, Duplicate, Delete, Move Up /
-  Down); the `mod.entry.*` commands run those directly and only fall back to finding the button by its label. Blocks
-  offers them (its buttons run the same methods); the other sections still use the fallback.
-  - [ ] Items, Mobs and the other list sections offer `EntryActions`; then the label search goes away for them.
+  Down); the `mod.entry.*` commands run those directly and only fall back to finding the button by its label. A
+  section that offers list actions but leaves one out has that command greyed out (Mobs have no order, so no Move Up /
+  Down).
+  - [x] Blocks, Items and Mobs offer `EntryActions` (`entryActions()` on each panel; their own buttons run the same
+    code). Move Up / Down and Duplicate / Delete are greyed out when they cannot run (first or last entry, nothing
+    selected).
+  - [ ] The other list sections (Projectiles, Recipes, Tutorials, Sounds, ...) the same way; then the label search
+    goes away.
   - [ ] Inspector and preview commands (Raw JSON, Wiki, Reset, Edit 3D Mesh, Wireframe, ...) the same way.
 - [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.
