@@ -353,4 +353,13 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   - [ ] Inspector and preview commands (Raw JSON, Wiki, Reset, Edit 3D Mesh, Wireframe, ...) the same way.
 - [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.
+  - [x] `src/ui/mod/section-panels.ts`: a section is a `SectionPanelDef` (a `PanelDef` with its section). The hub mounts
+    it into the section's frame on the first visit (`mountPanel`, so a failing section reports an error instead of
+    breaking the workspace), calls `refresh` on later visits (which reuses the kept DOM on a tab switch when the section
+    can), takes its list actions from it, and disposes it with the workspace. `sectionPanel(meta, create, firstDraw)`
+    wraps a section that is still one class. Sounds, Loot and Disassembly are mounted this way; the hub no longer
+    knows their classes.
+  - [ ] The other sections the same way, then the hub's per-section fields and branches go.
+  - [ ] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
+    own list actions.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.

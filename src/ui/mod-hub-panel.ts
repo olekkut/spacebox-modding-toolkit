@@ -1,6 +1,8 @@
 // Workspace 1: Spacebox-style Mod Pack & Atlas Hub
 // Modeled cleanly after Spacebox's built-in GameSet & Texture Pack Editor (Overview, Blocks, Atlases, All Files),
 // directly connected to the shared StudioStore (3D Model & Paint + Ship Builder).
+import { modSectionPanels, type SectionPanelDef, type SectionPanelInstance } from './mod/section-panels';
+import { mountPanel } from './workspace/panel';
 import { createModState, type EntryActions, type ModState } from './mod/mod-state';
 import { bridgeField } from './state/slice';
 import {
@@ -34,12 +36,9 @@ import { ItemsPanel } from './panels/items-panel';
 import { ProjectilesPanel } from './panels/projectiles-panel';
 import { MobsPanel } from './panels/mobs-panel';
 import { RecipesPanel } from './panels/recipes-panel';
-import { DisassemblyPanel } from './panels/disassembly-panel';
-import { LootPanel } from './panels/loot-panel';
 import { TutorialsPanel } from './panels/tutorials-panel';
 import { GenerationPanel } from './panels/generation-panel';
 import { ShipsConfigPanel } from './panels/ships-config-panel';
-import { SoundsPanel } from './panels/sounds-panel';
 import { OverviewPanel } from './panels/overview-panel';
 import { BlocksPanel } from './panels/blocks-panel';
 import { AtlasesPanel } from './panels/atlases-panel';
@@ -62,6 +61,9 @@ export class ModPackHubPanel {
   private section: ModHubSection = 'overview';
   /** Open section and selected entries, shared with the ribbon commands and plugins (src/ui/mod/mod-state.ts). */
   readonly state: ModState = createModState();
+  /** Sections that are module panels (src/ui/mod/section-panels.ts), and the ones mounted so far. */
+  private sectionDefs = new Map<ModHubSection, SectionPanelDef>();
+  private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
 
   // Milestone 2 panels
   private playerPanel: PlayerPanel | null = null;
@@ -71,8 +73,6 @@ export class ModPackHubPanel {
 
   // Milestone 3 panels
   private recipesPanel: RecipesPanel | null = null;
-  private disassemblyPanel: DisassemblyPanel | null = null;
-  private lootPanel: LootPanel | null = null;
   private tutorialsPanel: TutorialsPanel | null = null;
 
   // Milestone 4 panels
@@ -80,7 +80,6 @@ export class ModPackHubPanel {
   private blocksPanel: BlocksPanel | null = null;
   private shipsConfigPanel: ShipsConfigPanel | null = null;
   private generationPanel: GenerationPanel | null = null;
-  private soundsPanel: SoundsPanel | null = null;
   private atlasesPanel: AtlasesPanel | null = null;
   private allFilesPanel: AllFilesPanel | null = null;
   private texturePackPanel: TexturePackPanel | null = null;
@@ -105,6 +104,7 @@ export class ModPackHubPanel {
   private unsub: (() => void) | null = null;
 
   constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {
+    for (const def of modSectionPanels(store, cb)) this.sectionDefs.set(def.section, def);
     // `section` reads and writes the shared slice; the nav and the section frames follow it.
     bridgeField(this, 'section', this.state.section, 'section');
     this.state.section.on(() => {
@@ -177,9 +177,16 @@ export class ModPackHubPanel {
     this.syncAll(true, true);
   }
 
+  /** A section mounted as a module panel, or null (not a panel yet, or not visited yet). */
+  sectionPanel(section: ModHubSection): SectionPanelInstance | null {
+    return this.sectionPanels.get(section) ?? null;
+  }
+
   /** The open section's list actions, for the Mod IDE commands; null when the section has none (yet). */
   entryActions(): EntryActions | null {
     if (!this.active || !this.mounted) return null;
+    const panel = this.sectionPanels.get(this.section);
+    if (panel) return panel.entryActions();
     if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
     if (this.section === 'items') return this.itemsPanel?.entryActions() ?? null;
     if (this.section === 'mobs') return this.mobsPanel?.entryActions() ?? null;
@@ -581,7 +588,17 @@ export class ModPackHubPanel {
     this.renderHeader();
     let reusedCachedDom = false;
 
-    if (this.section === 'overview') {
+    const def = this.sectionDefs.get(this.section);
+    if (def) {
+      const mounted = this.sectionPanels.get(this.section);
+      if (mounted) {
+        if (mounted.refresh(fromTabSwitch)) reusedCachedDom = true;
+      } else {
+        const host = this.sectionEls.get(this.section) ?? this.q<HTMLElement>(`#mh-sec-${this.section}`);
+        const inst = host ? mountPanel(def, host, this.cb.onError) : null;
+        if (inst) this.sectionPanels.set(this.section, inst as SectionPanelInstance);
+      }
+    } else if (this.section === 'overview') {
       if (!this.overviewPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-overview');
         this.overviewPanel = new OverviewPanel(wrap, this.store, this.cb);
@@ -661,24 +678,6 @@ export class ModPackHubPanel {
       } else {
         this.recipesPanel.render();
       }
-    } else if (this.section === 'disassembly') {
-      if (!this.disassemblyPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-disassembly');
-        this.disassemblyPanel = new DisassemblyPanel(wrap, this.store, this.cb);
-        preserveRender(this.disassemblyPanel as never, wrap);
-        this.disassemblyPanel.mount();
-      } else {
-        this.disassemblyPanel.render();
-      }
-    } else if (this.section === 'loot') {
-      if (!this.lootPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-loot');
-        this.lootPanel = new LootPanel(wrap, this.store, this.cb);
-        preserveRender(this.lootPanel as never, wrap);
-        this.lootPanel.mount();
-      } else {
-        this.lootPanel.render();
-      }
     } else if (this.section === 'generation') {
       if (!this.generationPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-generation');
@@ -699,13 +698,6 @@ export class ModPackHubPanel {
       } else {
         this.tutorialsPanel.render();
       }
-    } else if (this.section === 'sounds') {
-      if (!this.soundsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-sounds');
-        this.soundsPanel = new SoundsPanel(wrap, this.store, this.cb);
-        preserveRender(this.soundsPanel as never, wrap);
-      }
-      this.soundsPanel.render();
     } else if (this.section === 'atlases') {
       if (!this.atlasesPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-atlases');
@@ -877,16 +869,15 @@ export class ModPackHubPanel {
     this.mobsPanel?.destroy();
     this.shipsConfigPanel?.destroy();
     this.recipesPanel?.destroy();
-    this.disassemblyPanel?.destroy();
-    this.lootPanel?.destroy();
     this.generationPanel?.destroy();
     this.tutorialsPanel?.destroy();
-    this.soundsPanel?.destroy();
     this.overviewPanel?.destroy();
     this.blocksPanel?.destroy();
     this.atlasesPanel?.destroy();
     this.allFilesPanel?.destroy();
     this.texturePackPanel?.destroy();
+    for (const p of this.sectionPanels.values()) p.dispose();
+    this.sectionPanels.clear();
     this.texturePackPanel = null;
   }
 }
