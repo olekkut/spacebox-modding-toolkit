@@ -106,6 +106,8 @@ export interface StudioContext {
   /** Spacebox Block window, mounted into its slot in the right column. */
   blockPropsPanel: PanelInstance | null;
   blockFilter: string;
+  /** Textures window, mounted into its slot in the left column. */
+  texturesPanel: PanelInstance | null;
   /** Transform window, mounted into its slot in the right column. */
   transformPanel: PanelInstance | null;
   vpTool: ViewportTool;
@@ -255,7 +257,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
   const ctx: StudioContext = {
     state: createStudioState(store.activeLayer as TextureLayer),
     root, store, cb, syncAll: () => {},
-    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', transformPanel: null,
+    inspectorTab: 'parts', blockPropsPanel: null, blockFilter: '', transformPanel: null, texturesPanel: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
     autoRotate: false, showCellBounds: true, showMeshWire: false,
@@ -436,21 +438,8 @@ export function renderStudioShell(ctx: StudioContext): void {
           <div class="st-bsearch"><input id="st-block-filter" type="text" placeholder="Search blocks..." /></div>
         </div>
         <div id="st-blocks" class="st-blocks"></div>
-        <div class="box" id="st-tex-box">
-          <div class="st-rowhead">
-            <h2>Textures</h2>
-            <span>
-              <button id="st-tex-add" type="button" style="padding:2px 6px;font-size:10px" title="Add an empty texture file to this model">+ Add Texture</button>
-              <button id="st-tex-import" type="button" style="padding:2px 6px;font-size:10px" title="Add a PNG as a new texture at its own size">Import PNG</button>
-            </span>
-            <input id="st-tex-in" type="file" accept=".png" hidden />
-          </div>
-          <div id="st-tex-list" class="dcc-outliner"></div>
-          <div class="chips" style="margin-top:4px;">
-            <button id="st-tex-assign" type="button" title="Map the selected texture onto the selected surface">Use for face</button>
-            <button id="st-tex-assign-all" type="button" title="Map the selected texture onto every surface of the selected part">Use for all</button>
-          </div>
-        </div>
+        <!-- Textures: a module panel (panels/textures-panel.ts) builds itself in this slot. -->
+        <div class="box module-panel" data-module-panel="st-textures" id="st-tex-box"></div>
       </aside>
       <aside class="st-col" id="st-col-uv">
         <div id="st-pane-uv" style="display:flex;flex-direction:column;flex:1;min-height:0">

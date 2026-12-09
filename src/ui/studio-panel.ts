@@ -25,7 +25,7 @@ import {
   q, refreshActiveBlockThumb, renderStudioShell, selectedElement,
   syncLayerButtons, updateUndoButtons, type StudioCallbacks, type StudioContext,
 } from './studio/studio-state-and-shell';
-import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
+import { bindUvAndTextureSlotEvents, createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
 import {
   allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
   rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
@@ -439,6 +439,8 @@ export class ModelStudioPanel {
     // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
     const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
     if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
+    const txSlot = ctx.root.querySelector<HTMLElement>('#st-tex-box');
+    if (txSlot) ctx.texturesPanel = mountPanel(createStudioTexturesPanel(ctx), txSlot, (msg) => ctx.cb.onStatus(msg));
     const trSlot = ctx.root.querySelector<HTMLElement>('#st-transform-box');
     if (trSlot) ctx.transformPanel = mountPanel(createStudioTransformPanel(ctx), trSlot, (msg) => ctx.cb.onStatus(msg));
     const bpSlot = ctx.root.querySelector<HTMLElement>('#st-blockdef-box');
@@ -625,6 +627,8 @@ export class ModelStudioPanel {
     this.ctx.blockPropsPanel = null;
     this.ctx.transformPanel?.dispose();
     this.ctx.transformPanel = null;
+    this.ctx.texturesPanel?.dispose();
+    this.ctx.texturesPanel = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

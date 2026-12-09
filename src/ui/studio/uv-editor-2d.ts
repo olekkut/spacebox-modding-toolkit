@@ -66,41 +66,47 @@ import {
   type StudioContext,
 } from './studio-state-and-shell';
 import { allocateGpuTextures, rebuildMeshOnly } from './viewport-3d';
+import type { PanelDef } from '../workspace/panel';
+import { createTexturesPanel, type TexturesView } from './panels/textures-panel';
 
+/** Redraws the Textures window (a module panel, see panels/textures-panel.ts) when it is mounted. */
 export function renderTextureList(ctx: StudioContext): void {
-  const host = ctx.root.querySelector<HTMLElement>('#st-tex-list');
-  if (!host) return;
+  ctx.texturesPanel?.onShow?.();
+}
+
+/** What the Textures window shows, read from the open block. */
+export function texturesView(ctx: StudioContext): TexturesView {
   const proj = ctx.store.project;
   const slots: StudioTextureSlot[] = proj.textures?.length
     ? proj.textures
     : [{ ...(proj.texture as StudioTextureSlot), id: '', name: `${proj.meta.texName || proj.meta.blockId}.png` }];
-  const active = activeTextureSlotId(proj);
   const slotted = Boolean(proj.textures?.length);
-  host.innerHTML = slots
-    .map((s) => {
-      const used = slotted ? describeSlotUses(ctx, s.id) : '';
-      const name = escapeHtml(s.name);
-      const rowTitle = (!slotted ? `Edit ${s.name}` : used ? `Edit ${s.name}. Used by ${used}` : `Edit ${s.name}. Not used by any face`) +
-        (slotted ? '. F2 renames' : '');
-      const delTitle = used
-        ? `Used by ${used}. Give those faces another texture first`
-        : slots.length < 2 ? 'A model needs at least one texture' : `Delete ${s.name} (not used by any face)`;
-      return `
-      <div class="dcc-outliner-row st-tex-row${s.id === active ? ' sel' : ''}" data-slot="${escapeHtml(s.id)}" tabindex="0"${s.id === active ? ' aria-current="true"' : ''} title="${escapeHtml(rowTitle)}" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-        <img src="${slotThumbUrl(ctx, s)}" alt="" width="24" height="24" style="image-rendering:pixelated;flex:none;border:1px solid var(--line2);background:var(--bg);" />
-        <span class="st-tex-name"${slotted ? ` data-slot-rename="${escapeHtml(s.id)}" title="${escapeHtml(`${s.name}. Double-click to rename`)}"` : ''} style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}</span>
-        ${slotted && !used ? '<small style="color:#d9822b">unused</small>' : ''}
-        <small class="muted mono">${s.width}x${s.height}px</small>
-        ${slotted ? `<button type="button" class="st-tex-del" data-slot-del="${escapeHtml(s.id)}"${used || slots.length < 2 ? ' disabled' : ''} title="${escapeHtml(delTitle)}" aria-label="Delete texture ${name}" style="flex:none;padding:0 5px;line-height:16px;">&times;</button>` : ''}
-      </div>`;
-    })
-    .join('');
   const el = selectedElement(ctx);
-  const hasSlots = Boolean(proj.textures?.length);
-  const assign = ctx.root.querySelector<HTMLButtonElement>('#st-tex-assign');
-  if (assign) assign.disabled = !hasSlots || !el || (el.kind === 'box' && !ctx.selectedFace);
-  const assignAll = ctx.root.querySelector<HTMLButtonElement>('#st-tex-assign-all');
-  if (assignAll) assignAll.disabled = !hasSlots || !el;
+  return {
+    rows: slots.map((s) => ({
+      id: s.id, name: s.name, width: s.width, height: s.height,
+      thumb: slotThumbUrl(ctx, s),
+      usedBy: slotted ? describeSlotUses(ctx, s.id) : '',
+    })),
+    active: activeTextureSlotId(proj),
+    slotted,
+    canAssign: slotted && Boolean(el) && !(el!.kind === 'box' && !ctx.selectedFace),
+    canAssignAll: slotted && Boolean(el),
+  };
+}
+
+/** The Textures window bound to this studio. */
+export function createStudioTexturesPanel(ctx: StudioContext): PanelDef {
+  return createTexturesPanel({
+    view: () => texturesView(ctx),
+    select: (id) => selectTextureSlot(ctx, id),
+    remove: (id) => deleteTextureSlot(ctx, id),
+    rename: (id, name) => renameSlot(ctx, id, name),
+    add: () => addEmptySlot(ctx),
+    importPng: (f) => void importPngSlot(ctx, f),
+    assign: () => assignSlotToFace(ctx),
+    assignAll: () => assignSlotToPart(ctx),
+  });
 }
 
 export function syncUvEditBar(ctx: StudioContext): void {
@@ -387,47 +393,22 @@ function deleteTextureSlot(ctx: StudioContext, id: string): void {
   ctx.cb.onStatus(`Deleted ${slot.name}`);
 }
 
-function startTextureRename(ctx: StudioContext, span: HTMLElement, id: string): void {
+function renameSlot(ctx: StudioContext, id: string, name: string): void {
   const proj = ctx.store.project;
   const slot = proj.textures?.find((t) => t.id === id);
-  if (!slot) return;
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.value = slot.name;
-  input.className = 'st-tex-rename';
-  input.setAttribute('aria-label', `Rename ${slot.name}`);
-  input.style.cssText = 'flex:1;min-width:0;font:inherit;padding:0 3px;';
-  span.replaceWith(input);
-  input.focus();
-  input.select();
-  let done = false;
-  const finish = (apply: boolean) => {
-    if (done) return;
-    done = true;
-    const before = slot.name;
-    if (apply && input.value.trim() && input.value.trim() !== before) {
-      const next = renameTextureSlot(proj, id, input.value);
-      if (next && next !== before) {
-        // Undo needs the snapshot from before the rename.
-        slot.name = before;
-        pushStudioUndo(ctx);
-        slot.name = next;
-        emitStoreChange(ctx, 'paint');
-        ctx.cb.onStatus(`Renamed ${before} to ${next}`);
-      } else if (!next) {
-        ctx.cb.onStatus('A texture needs a name');
-      }
-    }
-    renderTextureList(ctx);
-  };
-  input.addEventListener('keydown', (ev) => {
-    ev.stopPropagation();
-    // Enter and Esc hand focus back to the texture's row, so the list can be used on from the keyboard.
-    const refocus = () => [...(ctx.root.querySelectorAll<HTMLElement>('#st-tex-list .st-tex-row'))].find((r) => r.dataset.slot === id)?.focus();
-    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); refocus(); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); refocus(); }
-  });
-  input.addEventListener('blur', () => finish(true));
+  if (!slot || !name.trim() || name.trim() === slot.name) return;
+  const before = slot.name;
+  const next = renameTextureSlot(proj, id, name);
+  if (next && next !== before) {
+    // Undo needs the snapshot from before the rename.
+    slot.name = before;
+    pushStudioUndo(ctx);
+    slot.name = next;
+    emitStoreChange(ctx, 'paint');
+    ctx.cb.onStatus(`Renamed ${before} to ${next}`);
+  } else if (!next) {
+    ctx.cb.onStatus('A texture needs a name');
+  }
 }
 
 /** Drops a stored 1-Face / 6-Face mode after an edit that may have changed the layout, so the bar shows what the UVs are now. */
@@ -532,137 +513,91 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext): void {
     ctx.showAllUvs = (e.target as HTMLInputElement).checked;
     renderCanvas2d(ctx);
   });
+}
 
-  q(ctx, '#st-tex-list').addEventListener('click', (e) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('.st-tex-rename')) return;
-    const del = target.closest<HTMLButtonElement>('[data-slot-del]');
-    if (del) {
-      if (!del.disabled && del.dataset.slotDel) deleteTextureSlot(ctx, del.dataset.slotDel);
-      return;
-    }
-    const row = target.closest<HTMLElement>('[data-slot]');
-    if (row && row.dataset.slot) selectTextureSlot(ctx, row.dataset.slot);
-  });
-  q(ctx, '#st-tex-list').addEventListener('dblclick', (e) => {
-    const span = (e.target as HTMLElement).closest<HTMLElement>('[data-slot-rename]');
-    if (span && span.dataset.slotRename) startTextureRename(ctx, span, span.dataset.slotRename);
-  });
-  // Keyboard: Enter / Space edits the focused texture, F2 renames it, Delete removes an unused one, Up / Down move.
-  // Handled keys stop here so the 3D Design shortcuts (Delete removes a part, Space pans) do not also run.
-  q(ctx, '#st-tex-list').addEventListener('keydown', (e) => {
-    const list = q<HTMLElement>(ctx, '#st-tex-list');
-    const row = e.target as HTMLElement;
-    if (!row.classList?.contains('st-tex-row')) return;
-    const id = row.dataset.slot ?? '';
-    const refocus = (slotId: string) => {
-      [...list.querySelectorAll<HTMLElement>('.st-tex-row')].find((r) => r.dataset.slot === slotId)?.focus();
-    };
-    if (e.key === 'Enter' || e.key === ' ') {
-      selectTextureSlot(ctx, id);
-      refocus(id);
-    } else if (e.key === 'F2') {
-      const span = row.querySelector<HTMLElement>('[data-slot-rename]');
-      if (!span) return;
-      startTextureRename(ctx, span, id);
-    } else if (e.key === 'Delete') {
-      if (!id) return;
-      const rows = [...list.querySelectorAll<HTMLElement>('.st-tex-row')];
-      const next = rows[rows.indexOf(row) + 1] ?? rows[rows.indexOf(row) - 1];
-      deleteTextureSlot(ctx, id);
-      refocus(ctx.store.project.textures?.some((t) => t.id === id) ? id : next?.dataset.slot ?? '');
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const rows = [...list.querySelectorAll<HTMLElement>('.st-tex-row')];
-      rows[rows.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
-    } else {
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  q(ctx, '#st-tex-add').addEventListener('click', () => {
+function addEmptySlot(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  pushStudioUndo(ctx);
+  const n = (proj.textures?.length ?? 1) + 1;
+  const size = proj.texture.width;
+  const added = addTextureSlot(proj, `texture_${n}.png`, size, proj.texture.height);
+  selectTextureSlot(ctx, activeTextureSlotId(proj));
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus(`Added ${added.name} (${added.width}x${added.height}); use "Use for face" to assign it`);
+}
+
+async function importPngSlot(ctx: StudioContext, f: File): Promise<void> {
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const info = decodePng(bytes);
     const proj = ctx.store.project;
     pushStudioUndo(ctx);
-    const n = (proj.textures?.length ?? 1) + 1;
-    const size = proj.texture.width;
-    const added = addTextureSlot(proj, `texture_${n}.png`, size, proj.texture.height);
+    const added = addTextureSlot(proj, f.name, info.width, info.height, decodePngToRgba(bytes, info.width, info.height));
     selectTextureSlot(ctx, activeTextureSlotId(proj));
     emitStoreChange(ctx, 'paint');
-    ctx.cb.onStatus(`Added ${added.name} (${added.width}x${added.height}); use "Use for face" to assign it`);
-  });
-  q(ctx, '#st-tex-import').addEventListener('click', () => q<HTMLInputElement>(ctx, '#st-tex-in').click());
-  q<HTMLInputElement>(ctx, '#st-tex-in').addEventListener('change', async (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0];
-    (e.target as HTMLInputElement).value = '';
-    if (!f) return;
-    try {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const info = decodePng(bytes);
-      const proj = ctx.store.project;
-      pushStudioUndo(ctx);
-      const added = addTextureSlot(proj, f.name, info.width, info.height, decodePngToRgba(bytes, info.width, info.height));
-      selectTextureSlot(ctx, activeTextureSlotId(proj));
-      emitStoreChange(ctx, 'paint');
-      ctx.cb.onStatus(`Imported ${f.name} (${info.width}x${info.height}) as ${added.name === f.name ? 'a texture' : added.name}`);
-    } catch (err) {
-      ctx.cb.onError(err instanceof Error ? err.message : String(err));
+    ctx.cb.onStatus(`Imported ${f.name} (${info.width}x${info.height}) as ${added.name === f.name ? 'a texture' : added.name}`);
+  } catch (err) {
+    ctx.cb.onError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** The active texture onto the selected face (or cylinder surface, or mesh). */
+function assignSlotToFace(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  const el = selectedElement(ctx);
+  if (!el || !proj.textures?.length) return;
+  if (el.kind === 'box' && !ctx.selectedFace) {
+    ctx.cb.onStatus('Pick a face first (the face buttons, or click a face on the cross)');
+    return;
+  }
+  const slot = proj.texture as StudioTextureSlot;
+  pushStudioUndo(ctx);
+  if (el.kind === 'box' && ctx.selectedFace) {
+    const face = el.faces[ctx.selectedFace];
+    face.textureId = slot.id;
+    face.uv = [0, 0, slot.width, slot.height];
+    delete face.repeat;
+    ctx.cb.onStatus(`${SPACEBOX_FACE_SHORT[ctx.selectedFace]} face now uses ${slot.name}`);
+    redetectCubeMapping(ctx);
+  } else if (el.kind === 'cylinder') {
+    el.textureId = slot.id;
+    el.uv[ctx.selectedCylSurface] = [0, 0, slot.width, slot.height];
+    ctx.cb.onStatus(`Cylinder ${ctx.selectedCylSurface} now uses ${slot.name}`);
+  } else if (el.kind === 'mesh') {
+    el.textureId = slot.id;
+    ctx.cb.onStatus(`Mesh "${el.name}" now uses ${slot.name}`);
+  }
+  rebuildMeshOnly(ctx);
+  renderCanvas2d(ctx);
+  syncUvEditBar(ctx);
+  emitStoreChange(ctx, 'paint');
+}
+
+/** The active texture onto every surface of the selected part. */
+function assignSlotToPart(ctx: StudioContext): void {
+  const proj = ctx.store.project;
+  const el = selectedElement(ctx);
+  if (!el || !proj.textures?.length) return;
+  const slot = proj.texture as StudioTextureSlot;
+  pushStudioUndo(ctx);
+  if (el.kind === 'box') {
+    for (const f of UV_FACES) {
+      el.faces[f].textureId = slot.id;
+      el.faces[f].uv = [0, 0, slot.width, slot.height];
+      delete el.faces[f].repeat;
     }
-  });
-  q(ctx, '#st-tex-assign').addEventListener('click', () => {
-    const proj = ctx.store.project;
-    const el = selectedElement(ctx);
-    if (!el || !proj.textures?.length) return;
-    if (el.kind === 'box' && !ctx.selectedFace) {
-      ctx.cb.onStatus('Pick a face first (the face buttons, or click a face on the cross)');
-      return;
-    }
-    const slot = proj.texture as StudioTextureSlot;
-    pushStudioUndo(ctx);
-    if (el.kind === 'box' && ctx.selectedFace) {
-      const face = el.faces[ctx.selectedFace];
-      face.textureId = slot.id;
-      face.uv = [0, 0, slot.width, slot.height];
-      delete face.repeat;
-      ctx.cb.onStatus(`${SPACEBOX_FACE_SHORT[ctx.selectedFace]} face now uses ${slot.name}`);
-      redetectCubeMapping(ctx);
-    } else if (el.kind === 'cylinder') {
-      el.textureId = slot.id;
-      el.uv[ctx.selectedCylSurface] = [0, 0, slot.width, slot.height];
-      ctx.cb.onStatus(`Cylinder ${ctx.selectedCylSurface} now uses ${slot.name}`);
-    } else if (el.kind === 'mesh') {
-      el.textureId = slot.id;
-      ctx.cb.onStatus(`Mesh "${el.name}" now uses ${slot.name}`);
-    }
-    rebuildMeshOnly(ctx);
-    renderCanvas2d(ctx);
-    syncUvEditBar(ctx);
-    emitStoreChange(ctx, 'paint');
-  });
-  q(ctx, '#st-tex-assign-all').addEventListener('click', () => {
-    const proj = ctx.store.project;
-    const el = selectedElement(ctx);
-    if (!el || !proj.textures?.length) return;
-    const slot = proj.texture as StudioTextureSlot;
-    pushStudioUndo(ctx);
-    if (el.kind === 'box') {
-      for (const f of UV_FACES) {
-        el.faces[f].textureId = slot.id;
-        el.faces[f].uv = [0, 0, slot.width, slot.height];
-        delete el.faces[f].repeat;
-      }
-    } else if (el.kind === 'cylinder') {
-      el.textureId = slot.id;
-      el.uv.side = [0, 0, slot.width, slot.height];
-      el.uv.top = [0, 0, slot.width, slot.height];
-      el.uv.bottom = [0, 0, slot.width, slot.height];
-    } else {
-      el.textureId = slot.id;
-    }
-    if (el.kind === 'box') redetectCubeMapping(ctx);
-    rebuildMeshOnly(ctx);
-    renderCanvas2d(ctx);
-    syncUvEditBar(ctx);
-    emitStoreChange(ctx, 'paint');
-    ctx.cb.onStatus(`All surfaces of "${el.name}" now use ${slot.name}`);
-  });
+  } else if (el.kind === 'cylinder') {
+    el.textureId = slot.id;
+    el.uv.side = [0, 0, slot.width, slot.height];
+    el.uv.top = [0, 0, slot.width, slot.height];
+    el.uv.bottom = [0, 0, slot.width, slot.height];
+  } else {
+    el.textureId = slot.id;
+  }
+  if (el.kind === 'box') redetectCubeMapping(ctx);
+  rebuildMeshOnly(ctx);
+  renderCanvas2d(ctx);
+  syncUvEditBar(ctx);
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus(`All surfaces of "${el.name}" now use ${slot.name}`);
 }

@@ -6,6 +6,7 @@ import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/his
 import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src/ui/studio/panels/outliner-panel';
 import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/panels/block-props-panel';
 import { createTransformPanel } from '../src/ui/studio/panels/transform-panel';
+import { createTexturesPanel, textureRowsHtml, type TexturesView } from '../src/ui/studio/panels/textures-panel';
 import { applyPartAction } from '../src/ui/studio/part-actions';
 import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
@@ -348,5 +349,54 @@ describe('transform panel', () => {
     expect(el.rotation[1]).toBe(90);
     applyPartAction(el, 'rot-zero', 16);
     expect(el.rotation).toEqual([0, 0, 0]);
+  });
+});
+
+describe('textures panel', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('lists textures, guards deletes and assigns, and runs its actions', () => {
+    const v: TexturesView = {
+      rows: [
+        { id: 'a', name: 'body.png', width: 32, height: 32, thumb: 'data:,', usedBy: 'Up, Down' },
+        { id: 'b', name: 'spare.png', width: 16, height: 16, thumb: 'data:,', usedBy: '' },
+      ],
+      active: 'a', slotted: true, canAssign: false, canAssignAll: true,
+    };
+    const html = textureRowsHtml(v);
+    expect(html).toMatch(/data-slot-del="a" disabled/); // in use
+    expect(html).not.toMatch(/data-slot-del="b" disabled/);
+    expect(html).toContain('unused');
+    const calls: string[] = [];
+    const def = createTexturesPanel({
+      view: () => v,
+      select: (id) => { calls.push(`select ${id}`); v.active = id; },
+      remove: (id) => calls.push(`remove ${id}`),
+      rename: (id, n) => calls.push(`rename ${id} ${n}`),
+      add: () => calls.push('add'),
+      importPng: (f) => calls.push(`import ${f.name}`),
+      assign: () => calls.push('assign'),
+      assignAll: () => calls.push('assignAll'),
+    });
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const inst = mountPanel(def, host as unknown as HTMLElement)!;
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+    expect(host.id).toBe('st-tex-box');
+    expect(q('#st-tex-assign').disabled).toBe(true);
+    q('#st-tex-list .st-tex-row[data-slot="b"]').click();
+    expect(q('#st-tex-list .st-tex-row[data-slot="b"]').className).toContain('sel');
+    q('#st-tex-list button[data-slot-del="b"]').click();
+    q('#st-tex-list button[data-slot-del="a"]').click(); // disabled: nothing happens
+    q('#st-tex-add').click();
+    q('#st-tex-assign-all').click();
+    const span = q('#st-tex-list [data-slot-rename="b"]');
+    span.dispatchEvent({ type: 'dblclick', target: span });
+    const inp = q('#st-tex-list input.st-tex-rename');
+    inp.value = 'lid.png';
+    inp.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {}, stopPropagation() {} });
+    expect(calls).toEqual(['select b', 'remove b', 'add', 'assignAll', 'rename b lid.png']);
+    inst.dispose();
   });
 });

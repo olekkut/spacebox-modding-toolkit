@@ -266,4 +266,7 @@ Build order (each step also delivers part of the balanced layout):
     typing) or `commit` (a button). The units switch and size anchor are the panel's own. The quick actions (centre,
     floor, snap, pivot, rotation, mirror) are plain geometry in `src/ui/studio/part-actions.ts`, so the Mirror, Floor
     and Bake commands call them directly instead of pressing the panel's buttons.
-  - [ ] Textures, the texture canvas and the viewport (the template's parts).
+  - [x] Textures (`src/ui/studio/panels/textures-panel.ts`): rows, rename, keyboard and the PNG file picker are the
+    panel's; add, import, delete, rename and "use for face / for all" are functions in `uv-editor-2d.ts` handed to it
+    by `createStudioTexturesPanel`.
+  - [ ] Project Blocks, the texture canvas and the viewport (the template's parts).
