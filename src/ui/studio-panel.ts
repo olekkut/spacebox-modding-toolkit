@@ -18,7 +18,7 @@ import {
 } from './studio/outliner-and-inspector';
 import {
   bindPixelPainterAndCanvasEvents, paintAt3dEvent, setActiveLayer,
-  setBrushSize, setDrawTool, setViewLayout,
+  setViewLayout,
 } from './studio/pixel-painter';
 import {
   createStudioContext, emitStoreChange, hasBlockingModalOpen, pushStudioUndo,
@@ -33,6 +33,8 @@ import {
 } from './studio/viewport-3d';
 import { formatTexelPoint } from './studio/texel-readout';
 import { canvasBackgroundColor } from '../core/preferences';
+import { appCommands } from './commands/registry';
+import { createStudioCommands } from './studio/studio-commands';
 
 /** The canvas background set by Preferences > Appearance (`--canvas-bg` on the root element), grey by default. */
 function canvasBgFromDocument(): string {
@@ -42,7 +44,7 @@ function canvasBgFromDocument(): string {
 import {
   applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
   cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, pickAt3dEvent, placePendingAt3dEvent,
-  setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
+  setBlenderCameraView, setEditMode, setSnapInvert, startModalTransform,
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
@@ -80,6 +82,8 @@ export class ModelStudioPanel {
   private hoverRafId = 0;
   /** Canvas background colour the 3D scene was last drawn with. */
   private shownBg = '';
+  /** Removes this workspace's commands from `appCommands`. */
+  private unregisterCommands: (() => void) | null = null;
   private hoverRafQueued = false;
   private pendingHoverEvent: PointerEvent | null = null;
 
@@ -97,6 +101,15 @@ export class ModelStudioPanel {
     this.pendingHoverEvent = null;
   }
 
+  /** Applies the canvas background setting to the 3D scene; `redraw` asks for a frame when it changed. */
+  private syncCanvasBg(redraw: boolean): void {
+    const bg = canvasBgFromDocument();
+    if (bg === this.shownBg) return;
+    this.shownBg = bg;
+    (this.ctx.scene.background as THREE.Color | null)?.set?.(bg);
+    if (redraw) requestStudioRender(this.ctx);
+  }
+
   private startRenderLoop(): void {
     const ctx = this.ctx;
     if (ctx.raf || !ctx.active || ctx.disposed || !ctx.mounted) return;
@@ -104,12 +117,7 @@ export class ModelStudioPanel {
       ctx.raf = 0;
       if (!ctx.active || ctx.disposed) return;
       // Follow the canvas background setting (Preferences > Appearance) without a reload.
-      const bg = canvasBgFromDocument();
-      if (bg !== this.shownBg) {
-        this.shownBg = bg;
-        (ctx.scene.background as THREE.Color | null)?.set?.(bg);
-        ctx.renderer.render(ctx.scene, ctx.camera);
-      }
+      this.syncCanvasBg(true);
       const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
       updateDoorTest(ctx);
       if (ctx.autoRotate) ctx.orbit.update();
@@ -153,12 +161,16 @@ export class ModelStudioPanel {
         ctx.syncAll();
       });
       ctx.mounted = true;
+      this.unregisterCommands = appCommands.register(
+        createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo() }),
+      );
       captureCompareSnap(ctx);
     }
     allocateGpuTextures(ctx);
     syncLayerButtons(ctx);
     resizeViewport(ctx);
     ctx.syncAll();
+    this.syncCanvasBg(false);
     ctx.renderer.render(ctx.scene, ctx.camera);
     clearStudioRenderFlag(ctx);
     this.startRenderLoop();
@@ -419,37 +431,12 @@ export class ModelStudioPanel {
         }
       }
       if (ctx.modalTransform.active) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) this.redo();
-        else this.undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        this.redo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        duplicateSelected(ctx);
-      } else if (e.key === '1') setViewportTool(ctx, 'translate');
-      else if (e.key === '2') setViewportTool(ctx, 'scale');
-      else if (e.key === '3') setViewportTool(ctx, 'rotate');
-      else if (e.key === '4') setViewportTool(ctx, 'pivot');
-      else if (e.key === '5') setViewportTool(ctx, 'paint3d');
-      else if (e.key.toLowerCase() === 'x') toggleGizmoSpace(ctx);
-      else if (e.key === 'Delete' && ctx.editMode === 'edit') deleteSelectedPart(ctx);
-      else if (e.key.toLowerCase() === 't') {
-        q<HTMLButtonElement>(ctx, '#st-prev-state').click();
-      } else if (e.key.toLowerCase() === 'b') setDrawTool(ctx, 'pencil');
-      else if (e.key.toLowerCase() === 'g') setDrawTool(ctx, 'glow');
-      else if (e.key.toLowerCase() === 'e') setDrawTool(ctx, 'eraser');
-      else if (e.key.toLowerCase() === 'f') setDrawTool(ctx, 'fill');
-      else if (e.key.toLowerCase() === 'l') setDrawTool(ctx, 'line');
-      else if (e.key.toLowerCase() === 'r') setDrawTool(ctx, 'rect');
-      else if (e.key.toLowerCase() === 'o') setDrawTool(ctx, 'circle');
-      else if (e.key.toLowerCase() === 's') setDrawTool(ctx, 'shade');
-      else if (e.key.toLowerCase() === 'n') setDrawTool(ctx, 'noise');
-      else if (e.key.toLowerCase() === 'i') setDrawTool(ctx, 'eyedropper');
-      else if (e.key === '[') setBrushSize(ctx, ctx.brushSize - 1);
-      else if (e.key === ']') setBrushSize(ctx, ctx.brushSize + 1);
+      // Every other shortcut is a 3D Design command (studio-commands.ts).
+      const cmd = appCommands.findByShortcut(e, 'studio.');
+      if (cmd) {
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+        appCommands.runCommand(cmd);
+      }
     };
     window.addEventListener('keydown', ctx.boundKeyDown);
 
@@ -528,6 +515,8 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (ctx.disposed) return;
     ctx.disposed = true;
+    this.unregisterCommands?.();
+    this.unregisterCommands = null;
     ctx.active = false;
     if (ctx.raf) {
       cancelAnimationFrame(ctx.raf);

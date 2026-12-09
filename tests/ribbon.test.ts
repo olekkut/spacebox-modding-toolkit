@@ -3,6 +3,7 @@ import { installMockDom } from './helpers/mock-dom';
 import { DEFAULT_RIBBON_PREFS, RIBBON_GROUPS, RIBBON_TABS, Ribbon, type RibbonPrefs } from '../src/ui/components/ribbon';
 import { searchCommands } from '../src/ui/components/command-palette';
 import { RIBBON_ICON_NAMES } from '../src/ui/components/icons';
+import { CommandRegistry } from '../src/ui/commands/registry';
 
 describe('ribbon', () => {
   let cleanup: () => void;
@@ -19,14 +20,25 @@ describe('ribbon', () => {
     const byId = (id: string) => page.querySelector(`#${id}`);
     const fakeDoc = { querySelector: (sel: string) => page.querySelector(sel) };
     const seen: string[] = [];
+    // 3D Design ribbon buttons run commands; these stand in for the ones the workspace registers when it mounts.
+    const commands = new CommandRegistry();
+    let tool = 'translate';
+    commands.register([
+      { id: 'studio.part.addBox', label: '+ Cube', run: () => byId('st-add-box').click() },
+      { id: 'studio.uv.auto', label: 'Auto-UV', enabled: () => !byId('st-unwrap').disabled, run: () => byId('st-unwrap').click() },
+      ...['translate', 'scale', 'rotate', 'pivot'].map((t) => ({
+        id: `studio.tool.${t}`, label: t, checked: () => tool === t, run: () => { tool = t; },
+      })),
+    ]);
     const ribbon = new Ribbon(host, {
+      commands,
       prefs: { ...DEFAULT_RIBBON_PREFS, hiddenGroups: [], hiddenButtons: [] },
       onWorkspace: (ws) => seen.push(`ws:${ws}`),
       onAction: (a) => seen.push(`action:${a}`),
       doc: fakeDoc as any,
       scopeFor: (ws) => byId(`ws-${ws}`),
     });
-    return { ribbon, host, page, byId, seen };
+    return { ribbon, host, page, byId, seen, commands, tool: () => tool };
   };
 
   it('renders the workspace tile and the groups of the active workspace', () => {

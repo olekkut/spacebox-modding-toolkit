@@ -56,6 +56,7 @@ import {
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 import type { WorkspaceShell } from './workspace-shell';
+import { appCommands } from '../commands/registry';
 
 const MENU_GROUP_LABELS = ['File', 'Edit', 'View', 'Window', 'Tools', 'Help'] as const;
 
@@ -497,6 +498,8 @@ export function mountAppMenusAndPalette(opts: {
     document.getElementById('ws-stage')?.addEventListener('click', () => shell.refreshChrome(), true);
     document.getElementById('ws-stage')?.addEventListener('change', () => shell.refreshChrome(), true);
     studioStore.subscribe(() => shell.refreshChrome());
+    // Keyboard shortcuts run commands without a click on the page: relight the ribbon after each one.
+    appCommands.onRun(() => shell.refreshChrome());
     // Panels enable controls after async work (a ship finished loading, a file was read): keep the ribbon in step.
     const stage = document.getElementById('ws-stage');
     if (stage && typeof MutationObserver !== 'undefined') {

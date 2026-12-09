@@ -52,22 +52,26 @@ Five small contracts. Names are provisional; the shapes are what matters.
 ### 3.1 Command
 
 ```ts
-interface Command<C = WorkspaceCtx> {
+interface Command {              // src/ui/commands/registry.ts
   id: string;                    // 'studio.part.addBox'
   label: string;                 // '+ Cube'
-  icon?: StudioIconName;
-  title?: string;                // tooltip; the shortcut is appended automatically
-  shortcut?: string;             // 'Ctrl+D'
-  enabled?(ctx: C): boolean;     // greyed out when false
-  checked?(ctx: C): boolean;     // lit state for toggles and tools
-  run(ctx: C): void | Promise<void>;
+  icon?: string;
+  title?: string;
+  shortcut?: string | string[];  // 'Ctrl+D', '1', '['; modifiers must match exactly
+  enabled?(): boolean;           // greyed out when false
+  checked?(): boolean;           // lit state for toggles and tools
+  keyWhen?(): boolean;           // extra condition for the shortcut only
+  run(): void;
 }
 ```
 
-- One registry per workspace (`commands.get(id)`, `commands.run(id)`), plus plugin commands.
-- The ribbon target becomes `{ command: 'studio.part.addBox' }`. The ribbon, toolbars, menus, palette and
-  shortcut table all read `label`, `icon`, `enabled` and `checked` from the command, never from the DOM.
-- One shortcut table maps keys to command ids, and the Preferences shortcut editor edits that table.
+- A workspace creates its commands when it mounts, as closures over its own state, and registers them in
+  `appCommands` (`register()` returns the remover used on dispose). 3D Design: `src/ui/studio/studio-commands.ts`.
+- The ribbon target `{ command: 'studio.part.addBox' }` runs the command and reads `enabled` and `checked` from it,
+  never from the DOM. Keyboard shortcuts are found with `appCommands.findByShortcut(e, 'studio.')`.
+- `appCommands.onRun()` lets the ribbon relight after a shortcut.
+- Still to do: the command palette and menus listing these commands, and the Preferences shortcut editor editing
+  their shortcuts; plugin commands joining the same registry (step 6).
 
 ### 3.2 Shared workspace state
 
@@ -200,7 +204,9 @@ Later, the same steps for the Mod IDE and the Ship Builder.
 Build order (each step also delivers part of the balanced layout):
 
 - [x] 1. Mid-grey canvas backgrounds (Preferences > Appearance > 3D Design canvas background: Grey or Dark). Zoom to fit already existed for both views.
-- [ ] 2. Command registry for 3D Design (section 5, step 1).
+- [x] 2. Command registry for 3D Design (section 5, step 1). 56 commands; every 3D Design ribbon button and
+  single-key shortcut goes through them. 29 still drive the panel's own button or select box until their panel
+  becomes a module. The Blender-style modal keys (G/R/S with axes) stay in the panel for now.
 - [ ] 3. Shared state slices and the panel contract; the palette strip as the first panel.
 - [ ] 4. Layout presets: classic, balanced, compact.
 - [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
