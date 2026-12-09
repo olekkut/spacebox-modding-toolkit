@@ -66,4 +66,22 @@ describe('Mod IDE sections as module panels', () => {
     expect([...defs].sort()).toEqual([...navSections].sort());
     hub.destroy();
   });
+
+  it('a section whose first draw changes the store is mounted once', () => {
+    const root = (globalThis as any).document.createElement('div') as MockElement;
+    const store = new StudioStore();
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('overview');
+    let mounts = 0;
+    // Like Blocks filling in its initial data: the store change syncs the hub again before the panel is recorded.
+    (hub as any).sectionDefs.set('loot', sectionPanel({ section: 'loot', title: 'Loot' }, () => ({
+      mount: () => { mounts++; store.notify('block'); },
+      render: () => {},
+      destroy: () => {},
+    }), 'mount'));
+    hub.setSection('loot');
+    expect(mounts).toBe(1);
+    expect(hub.sectionPanel('loot')).not.toBeNull();
+    hub.destroy();
+  });
 });

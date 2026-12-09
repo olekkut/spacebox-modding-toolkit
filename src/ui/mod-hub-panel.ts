@@ -50,6 +50,7 @@ export class ModPackHubPanel {
   /** Sections that are module panels (src/ui/mod/section-panels.ts), and the ones mounted so far. */
   private sectionDefs = new Map<ModHubSection, SectionPanelDef>();
   private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
+  private mountingSections = new Set<ModHubSection>();
 
   // Milestone 2 panels
 
@@ -559,10 +560,18 @@ export class ModPackHubPanel {
       const mounted = this.sectionPanels.get(this.section);
       if (mounted) {
         if (mounted.refresh(fromTabSwitch)) reusedCachedDom = true;
-      } else {
-        const host = this.sectionEls.get(this.section) ?? this.q<HTMLElement>(`#mh-sec-${this.section}`);
-        const inst = host ? mountPanel(def, host, this.cb.onError) : null;
-        if (inst) this.sectionPanels.set(this.section, inst as SectionPanelInstance);
+      } else if (!this.mountingSections.has(this.section)) {
+        // A first draw can change the store (Blocks fills in its initial data), which syncs the hub again before
+        // the panel is recorded; without this guard that sync would mount a second copy into the same frame.
+        const section = this.section;
+        const host = this.sectionEls.get(section) ?? this.q<HTMLElement>(`#mh-sec-${section}`);
+        this.mountingSections.add(section);
+        try {
+          const inst = host ? mountPanel(def, host, this.cb.onError) : null;
+          if (inst) this.sectionPanels.set(section, inst as SectionPanelInstance);
+        } finally {
+          this.mountingSections.delete(section);
+        }
       }
       // Sections that count something (All Files) keep their nav badge current.
       const count = this.sectionPanels.get(this.section)?.count?.();
