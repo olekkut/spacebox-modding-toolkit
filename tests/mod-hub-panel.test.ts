@@ -67,7 +67,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount('atlases');
 
     // Atlases panel should be mounted
-    expect((hub as any).atlasesPanel).not.toBeNull();
+    expect(hub.sectionPanel('atlases')).not.toBeNull();
     const atlRecompile = root.querySelector('#atl-recompile-btn');
     expect(atlRecompile).toBeDefined();
 
@@ -170,7 +170,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     expect((hub as any).blocksPanel).not.toBeNull();
 
     hub.setSection('generation');
-    expect((hub as any).generationPanel).not.toBeNull();
+    expect(hub.sectionPanel('generation')).not.toBeNull();
 
     hub.setSection('ships');
     expect(root.querySelector('#ships-cfg-create-btn')).not.toBeNull();
@@ -179,7 +179,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     expect(hub.sectionPanel('sounds')).not.toBeNull();
 
     hub.setSection('atlases');
-    expect((hub as any).atlasesPanel).not.toBeNull();
+    expect(hub.sectionPanel('atlases')).not.toBeNull();
 
     hub.setSection('files');
     expect((hub as any).allFilesPanel).not.toBeNull();

@@ -31,19 +31,11 @@ import { installRefDecorations } from './components/autocomplete';
 import { installFieldMenus } from './components/field-menu';
 import { installFieldTooltips } from './components/field-help-tooltip';
 import type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
-import { PlayerPanel } from './panels/player-panel';
 import { ItemsPanel } from './panels/items-panel';
-import { ProjectilesPanel } from './panels/projectiles-panel';
 import { MobsPanel } from './panels/mobs-panel';
-import { RecipesPanel } from './panels/recipes-panel';
-import { TutorialsPanel } from './panels/tutorials-panel';
-import { GenerationPanel } from './panels/generation-panel';
-import { ShipsConfigPanel } from './panels/ships-config-panel';
 import { OverviewPanel } from './panels/overview-panel';
 import { BlocksPanel } from './panels/blocks-panel';
-import { AtlasesPanel } from './panels/atlases-panel';
 import { AllFilesPanel } from './panels/all-files-panel';
-import { TexturePackPanel } from './panels/texture-pack-panel';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 
 export type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
@@ -66,23 +58,15 @@ export class ModPackHubPanel {
   private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
 
   // Milestone 2 panels
-  private playerPanel: PlayerPanel | null = null;
   private itemsPanel: ItemsPanel | null = null;
-  private projectilesPanel: ProjectilesPanel | null = null;
   private mobsPanel: MobsPanel | null = null;
 
   // Milestone 3 panels
-  private recipesPanel: RecipesPanel | null = null;
-  private tutorialsPanel: TutorialsPanel | null = null;
 
   // Milestone 4 panels
   private overviewPanel: OverviewPanel | null = null;
   private blocksPanel: BlocksPanel | null = null;
-  private shipsConfigPanel: ShipsConfigPanel | null = null;
-  private generationPanel: GenerationPanel | null = null;
-  private atlasesPanel: AtlasesPanel | null = null;
   private allFilesPanel: AllFilesPanel | null = null;
-  private texturePackPanel: TexturePackPanel | null = null;
 
   private cachedEntries: WorkspaceFileEntry[] | null = null;
   private workspaceRev = 0;
@@ -104,7 +88,7 @@ export class ModPackHubPanel {
   private unsub: (() => void) | null = null;
 
   constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {
-    for (const def of modSectionPanels(store, cb)) this.sectionDefs.set(def.section, def);
+    for (const def of modSectionPanels(store, cb, this.state)) this.sectionDefs.set(def.section, def);
     // `section` reads and writes the shared slice; the nav and the section frames follow it.
     bridgeField(this, 'section', this.state.section, 'section');
     this.state.section.on(() => {
@@ -190,7 +174,6 @@ export class ModPackHubPanel {
     if (this.section === 'blocks') return this.blocksPanel?.entryActions() ?? null;
     if (this.section === 'items') return this.itemsPanel?.entryActions() ?? null;
     if (this.section === 'mobs') return this.mobsPanel?.entryActions() ?? null;
-    if (this.section === 'projectiles') return this.projectilesPanel?.entryActions() ?? null;
     return null;
   }
 
@@ -605,15 +588,6 @@ export class ModPackHubPanel {
         preserveRender(this.overviewPanel as never, wrap);
       }
       this.overviewPanel.render();
-    } else if (this.section === 'player') {
-      if (!this.playerPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-player');
-        this.playerPanel = new PlayerPanel(wrap, this.store, this.cb);
-        preserveRender(this.playerPanel as never, wrap);
-        this.playerPanel.mount();
-      } else {
-        this.playerPanel.render();
-      }
     } else if (this.section === 'blocks') {
       if (!this.blocksPanel) {
         const wrap = this.sectionEls.get('blocks') ?? this.q<HTMLElement>('#mh-sec-blocks');
@@ -638,16 +612,6 @@ export class ModPackHubPanel {
       } else {
         this.itemsPanel.render();
       }
-    } else if (this.section === 'projectiles') {
-      if (!this.projectilesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-projectiles');
-        this.projectilesPanel = new ProjectilesPanel(wrap, this.store, this.cb);
-        bridgeField(this.projectilesPanel, 'selectedId', this.state.selection, 'projectileId');
-        preserveRender(this.projectilesPanel as never, wrap);
-        this.projectilesPanel.mount();
-      } else {
-        this.projectilesPanel.render();
-      }
     } else if (this.section === 'mobs') {
       if (!this.mobsPanel) {
         const wrap = this.q<HTMLElement>('#mh-sec-mobs');
@@ -657,57 +621,6 @@ export class ModPackHubPanel {
         this.mobsPanel.mount();
       } else {
         this.mobsPanel.render();
-      }
-    } else if (this.section === 'ships') {
-      if (!this.shipsConfigPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-ships');
-        this.shipsConfigPanel = new ShipsConfigPanel(wrap, this.store, this.cb);
-        preserveRender(this.shipsConfigPanel as never, wrap);
-        this.shipsConfigPanel.mount();
-      } else {
-        this.shipsConfigPanel.render();
-      }
-    } else if (this.section === 'recipes') {
-      if (!this.recipesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-recipes');
-        this.recipesPanel = new RecipesPanel(wrap, this.store, this.cb);
-        preserveRender(this.recipesPanel as never, wrap);
-        this.recipesPanel.mount();
-      } else if (fromTabSwitch && this.recipesPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.recipesPanel.render();
-      }
-    } else if (this.section === 'generation') {
-      if (!this.generationPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-generation');
-        this.generationPanel = new GenerationPanel(wrap, this.store, this.cb);
-        preserveRender(this.generationPanel as never, wrap);
-        this.generationPanel.render();
-      } else if (fromTabSwitch && this.generationPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.generationPanel.render();
-      }
-    } else if (this.section === 'tutorials') {
-      if (!this.tutorialsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-tutorials');
-        this.tutorialsPanel = new TutorialsPanel(wrap, this.store, this.cb);
-        preserveRender(this.tutorialsPanel as never, wrap);
-        this.tutorialsPanel.mount();
-      } else {
-        this.tutorialsPanel.render();
-      }
-    } else if (this.section === 'atlases') {
-      if (!this.atlasesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-atlases');
-        this.atlasesPanel = new AtlasesPanel(wrap, this.store, this.cb);
-        preserveRender(this.atlasesPanel as never, wrap);
-        this.atlasesPanel.render();
-      } else if (fromTabSwitch && this.atlasesPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.atlasesPanel.render();
       }
     } else if (this.section === 'files') {
       const filesBadge = this.navBadges.get('mh-nav-files');
@@ -724,13 +637,6 @@ export class ModPackHubPanel {
         this.allFilesPanel.render();
         if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
       }
-    } else if (this.section === 'pack') {
-      if (!this.texturePackPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-pack');
-        this.texturePackPanel = new TexturePackPanel(wrap, this.store, this.cb);
-        preserveRender(this.texturePackPanel as never, wrap);
-      }
-      this.texturePackPanel.render();
     }
 
     if (reusedCachedDom) {
@@ -863,22 +769,13 @@ export class ModPackHubPanel {
     this.lastIconBytes = null;
     this.lastIconSig = 0;
     MobPreview.setDefaultAssetResolver(null);
-    this.playerPanel?.destroy();
     this.itemsPanel?.destroy();
-    this.projectilesPanel?.destroy();
     this.mobsPanel?.destroy();
-    this.shipsConfigPanel?.destroy();
-    this.recipesPanel?.destroy();
-    this.generationPanel?.destroy();
-    this.tutorialsPanel?.destroy();
     this.overviewPanel?.destroy();
     this.blocksPanel?.destroy();
-    this.atlasesPanel?.destroy();
     this.allFilesPanel?.destroy();
-    this.texturePackPanel?.destroy();
     for (const p of this.sectionPanels.values()) p.dispose();
     this.sectionPanels.clear();
-    this.texturePackPanel = null;
   }
 }
 

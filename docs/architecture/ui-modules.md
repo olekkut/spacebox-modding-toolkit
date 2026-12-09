@@ -357,9 +357,12 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     it into the section's frame on the first visit (`mountPanel`, so a failing section reports an error instead of
     breaking the workspace), calls `refresh` on later visits (which reuses the kept DOM on a tab switch when the section
     can), takes its list actions from it, and disposes it with the workspace. `sectionPanel(meta, create, firstDraw)`
-    wraps a section that is still one class. Sounds, Loot and Disassembly are mounted this way; the hub no longer
-    knows their classes.
-  - [ ] The other sections the same way, then the hub's per-section fields and branches go.
+    wraps a section that is still one class. Player, Projectiles, Ships, Recipes, Disassembly, Loot, Generation,
+    Tutorials, Sounds, Atlases and Texture Pack are mounted this way (Projectiles' definition also shares its
+    selection); the hub no longer knows their classes.
+  - [ ] Overview, Blocks, Items, Mobs and All Files the same way (they still have hub-side extras: the Blocks typing
+    guard, the shared selection of Blocks / Items / Mobs, the All Files badge); then the hub's per-section fields and
+    branches are gone.
   - [ ] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
     own list actions.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.

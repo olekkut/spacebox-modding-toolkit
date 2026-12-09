@@ -3,14 +3,23 @@
 // disposes it with the workspace. Sections still built as one class (src/ui/panels/*) are wrapped by `sectionPanel`;
 // as a section is split up, its definition is what changes, not the hub.
 
+import { AtlasesPanel } from '../panels/atlases-panel';
 import { DisassemblyPanel } from '../panels/disassembly-panel';
+import { GenerationPanel } from '../panels/generation-panel';
 import { LootPanel } from '../panels/loot-panel';
+import { PlayerPanel } from '../panels/player-panel';
+import { ProjectilesPanel } from '../panels/projectiles-panel';
+import { RecipesPanel } from '../panels/recipes-panel';
+import { ShipsConfigPanel } from '../panels/ships-config-panel';
 import { SoundsPanel } from '../panels/sounds-panel';
+import { TexturePackPanel } from '../panels/texture-pack-panel';
+import { TutorialsPanel } from '../panels/tutorials-panel';
+import { bridgeField } from '../state/slice';
 import { preserveRender } from '../components/render-preserve';
 import type { ModHubCallbacks, ModHubSection } from '../mod-hub-types';
 import type { StudioStore } from '../studio-store';
 import type { PanelDef, PanelInstance } from '../workspace/panel';
-import type { EntryActions } from './mod-state';
+import type { EntryActions, ModState } from './mod-state';
 
 /** What a section class offers today (`src/ui/panels/*`). */
 export interface SectionObject {
@@ -64,11 +73,24 @@ export function sectionPanel(
   };
 }
 
-/** Sections already mounted as panels. The others are still created by the hub directly. */
-export function modSectionPanels(store: StudioStore, cb: ModHubCallbacks): SectionPanelDef[] {
+/** Sections mounted as panels. The others (Overview, Blocks, Items, Mobs, All Files) are still created by the hub. */
+export function modSectionPanels(store: StudioStore, cb: ModHubCallbacks, state: ModState): SectionPanelDef[] {
   return [
+    sectionPanel({ section: 'player', title: 'Player' }, (host) => new PlayerPanel(host, store, cb), 'mount'),
+    sectionPanel({ section: 'projectiles', title: 'Projectiles' }, (host) => {
+      const panel = new ProjectilesPanel(host, store, cb);
+      // Its selection is shared state (selection.projectileId).
+      bridgeField(panel, 'selectedId', state.selection, 'projectileId');
+      return panel;
+    }, 'mount'),
+    sectionPanel({ section: 'ships', title: 'Ships' }, (host) => new ShipsConfigPanel(host, store, cb), 'mount'),
+    sectionPanel({ section: 'recipes', title: 'Recipes' }, (host) => new RecipesPanel(host, store, cb), 'mount'),
     sectionPanel({ section: 'disassembly', title: 'Disassembly' }, (host) => new DisassemblyPanel(host, store, cb), 'mount'),
     sectionPanel({ section: 'loot', title: 'Loot' }, (host) => new LootPanel(host, store, cb), 'mount'),
+    sectionPanel({ section: 'generation', title: 'Generation' }, (host) => new GenerationPanel(host, store, cb), 'render'),
+    sectionPanel({ section: 'tutorials', title: 'Tutorials' }, (host) => new TutorialsPanel(host, store, cb), 'mount'),
     sectionPanel({ section: 'sounds', title: 'Sounds' }, (host) => new SoundsPanel(host, store, cb), 'render'),
+    sectionPanel({ section: 'atlases', title: 'Atlases' }, (host) => new AtlasesPanel(host, store, cb), 'render'),
+    sectionPanel({ section: 'pack', title: 'Texture Pack' }, (host) => new TexturePackPanel(host, store, cb), 'render'),
   ];
 }
