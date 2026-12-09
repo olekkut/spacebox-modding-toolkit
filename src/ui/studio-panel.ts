@@ -37,6 +37,9 @@ import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
 import { mountModeLine } from './studio/panels/mode-line';
+import { mountCommandToolbar, type CommandToolbar } from './commands/command-toolbar';
+import { textureToolbarFor } from './studio/studio-toolbars';
+import { iconSvg, type StudioIconName } from './components/icons';
 import { gridStepLabel } from '../core/studio/grid-snap';
 import type { PanelInstance } from './workspace/panel';
 import { PRESET_COLORS } from './components/color-picker';
@@ -96,6 +99,7 @@ export class ModelStudioPanel {
   private layout: StudioLayoutController | null = null;
   /** Status line under the two canvases (studio/panels/mode-line.ts). */
   private modeLine: PanelInstance | null = null;
+  private texToolbar: CommandToolbar | null = null;
   /** Shared-state listeners added on mount; removed on destroy. */
   private stateOffs: Array<() => void> = [];
   private hoverRafQueued = false;
@@ -237,6 +241,23 @@ export class ModelStudioPanel {
       this.unregisterCommands = appCommands.register(
         createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo(), layout: () => this.layout }),
       );
+      const tbHost = ctx.root.querySelector<HTMLElement>('#st-tex-toolbar');
+      if (tbHost) {
+        this.texToolbar = mountCommandToolbar(tbHost, {
+          registry: appCommands,
+          label: 'Texture tools',
+          items: () => textureToolbarFor(ctx.editMode),
+          icon: (name) => iconSvg(name as StudioIconName, 13),
+          changes: [(fn) => ctx.store.subscribe(fn), (fn) => ctx.state.selection.on(fn)],
+        });
+        // The rail and layer pills it replaces stay in the page (hidden) for the code that still reads them.
+        q(ctx, '#st-pane-uv').classList.add('has-cmd-toolbar');
+        this.stateOffs.push(ctx.state.tool.on((next, prev) => {
+          if (next.editMode !== prev.editMode || next.drawTool !== prev.drawTool || next.layer !== prev.layer) {
+            this.texToolbar?.refresh();
+          }
+        }));
+      }
       captureCompareSnap(ctx);
     }
     allocateGpuTextures(ctx);
@@ -632,6 +653,8 @@ export class ModelStudioPanel {
     this.ctx.transformPanel = null;
     this.ctx.texturesPanel?.dispose();
     this.ctx.texturesPanel = null;
+    this.texToolbar?.dispose();
+    this.texToolbar = null;
     this.modeLine?.dispose();
     this.modeLine = null;
     for (const off of this.stateOffs.splice(0)) off();

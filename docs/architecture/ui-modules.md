@@ -233,15 +233,17 @@ Build order (each step also delivers part of the balanced layout):
   right column: current colour and hex field, the texture's own colours, presets).
 - [x] 4. Layout presets: classic, balanced, compact (as settings on the existing columns, see 3.4; the layout tree
   comes with step 6). Also fixed the app being at least ~1250 px wide however small the window was.
-- [ ] 5. One-row toolbar per mode, mode line, linked face highlight.
+- [x] 5. One-row toolbar per mode, mode line, linked face highlight.
   - [x] Mode line under the two canvases (`src/ui/studio/panels/mode-line.ts`): mode, tool, part, face, texture and
     size, texel under the pointer (face and texel in the 6-face cross), grid and snap. It reads the new `selection`
     slice (part and face, bridged from `store.selectedPartId` and `ctx.selectedFace`) and `hover` slice (bridged
     from `ctx.hover2dPx` and `ctx.hover3dTexel`).
-  - [ ] One-row texture toolbar per mode from command lists, with a More menu. Done so far: the brush settings
-    (size, opacity, symmetry, lock alpha, clip face) are hidden in Edit mode (`.tp-paint-only`, keyed on the
-    `data-studio-mode` attribute that follows the `tool` slice), so Edit mode's options take one row instead of three.
-    The command-list toolbar comes with the texture panel's move to a module in step 6.
+  - [x] One-row texture toolbar per mode from command lists, with a More menu. `src/ui/commands/command-toolbar.ts`
+    builds a row from command ids (icon or label, lit and greyed from the command, `|` separators) and moves what does
+    not fit into More; `src/ui/studio/studio-toolbars.ts` holds the Paint and Edit lists (draw tools, layers, brush
+    size, stamps; Auto-UV, Box Net, layers, stamps). It replaces the vertical tool rail and the layer pills, which stay
+    in the page hidden for the code that still reads them. Brush settings are hidden in Edit mode (`.tp-paint-only`).
+    Value controls (size, opacity, symmetry) are still the options row, not commands.
   - [x] Linked highlight, model side: in Edit mode the selected face is filled with the accent colour on the model
     (`syncSelectedFaceOverlay`, driven by the `selection` slice), matching its outline on the texture. The face under
     the pointer in 3D gets a dashed outline on the texture; the 3D hover is now tracked for every tool, with the brush

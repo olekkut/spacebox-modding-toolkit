@@ -8,6 +8,9 @@ import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/pan
 import { createTransformPanel } from '../src/ui/studio/panels/transform-panel';
 import { createTexturesPanel, textureRowsHtml, type TexturesView } from '../src/ui/studio/panels/textures-panel';
 import { blockRowsHtml, createBlocksPanel, type BlocksView } from '../src/ui/studio/panels/blocks-panel';
+import { commandToolbarHtml, mountCommandToolbar } from '../src/ui/commands/command-toolbar';
+import { CommandRegistry } from '../src/ui/commands/registry';
+import { textureToolbarFor } from '../src/ui/studio/studio-toolbars';
 import { applyPartAction } from '../src/ui/studio/part-actions';
 import { createBoxElement, getElementBounds, type StudioProject } from '../src/core/model-studio';
 import { mountPanel } from '../src/ui/workspace/panel';
@@ -443,5 +446,58 @@ describe('project blocks panel', () => {
     for (const a of ['new', 'import', 'obj', 'bb']) q(`button[data-blk-act="${a}"]`).click();
     expect(calls).toEqual(['select 1', 'remove 0', 'new', 'import', 'obj', 'bb']);
     inst.dispose();
+  });
+});
+
+describe('command toolbar', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  function registry() {
+    const reg = new CommandRegistry();
+    let tool = 'pencil';
+    const ran: string[] = [];
+    reg.register([
+      { id: 't.pencil', label: 'Pencil', icon: 'brush', shortcut: 'B', checked: () => tool === 'pencil', run: () => { tool = 'pencil'; ran.push('pencil'); } },
+      { id: 't.eraser', label: 'Eraser', checked: () => tool === 'eraser', run: () => { tool = 'eraser'; ran.push('eraser'); } },
+      { id: 't.off', label: 'Off', enabled: () => false, run: () => ran.push('off') },
+      { id: 't.stamp', label: 'Stamp <b>', run: () => ran.push('stamp') },
+    ]);
+    return { reg, ran };
+  }
+
+  it('builds the row from command ids, drops unknown ids and stray separators, and puts the rest in More', () => {
+    const { reg } = registry();
+    const opts = { registry: reg, label: 'Tools', items: () => ['|', 't.pencil', 'nope', '|', '|', 't.eraser', '|', 't.off', 't.stamp', '|'], icon: (n: string) => `<svg data-i="${n}"></svg>` };
+    const all = commandToolbarHtml(opts);
+    expect(all.match(/cmd-tb-sep/g)).toHaveLength(2);
+    expect(all).toContain('data-i="brush"'); // icon instead of the label
+    expect(all).toContain('title="Pencil [B]"');
+    expect(all).toMatch(/data-cmd="t.off"[^>]*disabled/);
+    expect(all).toContain('Stamp &lt;b&gt;');
+    expect(all).not.toContain('cmd-tb-more');
+    const cut = commandToolbarHtml(opts, 2);
+    expect(cut).toContain('cmd-tb-more');
+    expect(cut.split('cmd-tb-menu')[1]).toContain('data-cmd="t.eraser"');
+  });
+
+  it('runs commands from the row and the menu and relights after a run', () => {
+    const { reg, ran } = registry();
+    const host = (globalThis as any).document.createElement('div') as MockElement;
+    const tb = mountCommandToolbar(host as unknown as HTMLElement, { registry: reg, label: 'Tools', items: () => ['t.pencil', 't.eraser', 't.off'] });
+    expect(host.getAttribute('role')).toBe('toolbar');
+    host.querySelector<MockElement>('[data-cmd="t.eraser"]')!.click();
+    host.querySelector<MockElement>('[data-cmd="t.off"]')!.click(); // disabled: not run
+    expect(ran).toEqual(['eraser']);
+    expect(host.querySelector<MockElement>('[data-cmd="t.eraser"]')!.className).toContain('on');
+    expect(host.querySelector<MockElement>('[data-cmd="t.pencil"]')!.className).not.toContain('on');
+    tb.dispose();
+  });
+
+  it('gives each mode its own toolbar of studio commands', () => {
+    expect(textureToolbarFor('paint')).toContain('studio.draw.pencil');
+    expect(textureToolbarFor('edit')).toContain('studio.uv.auto');
+    expect(textureToolbarFor('edit')).not.toContain('studio.draw.pencil');
   });
 });

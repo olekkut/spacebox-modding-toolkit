@@ -488,6 +488,8 @@ export function renderStudioShell(ctx: StudioContext): void {
               <span id="st-uv-face-info" class="muted mono" style="font-size:10px;"></span>
             </div>
           </div>
+          <!-- One-row toolbar for the mode, built from command lists (studio-toolbars.ts). -->
+          <div id="st-tex-toolbar"></div>
           <div class="tp-opts" id="st-paint-opts">
             <label class="tp-paint-only">Px
               <select id="st-brush" style="display:none"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="8">8</option></select>

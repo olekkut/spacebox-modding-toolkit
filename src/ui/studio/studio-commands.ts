@@ -73,17 +73,19 @@ const VIEWPORT_TOOLS: ReadonlyArray<[ViewportTool, string, string]> = [
   ['paint3d', 'Paint on model', '5'],
 ];
 
-const DRAW_TOOLS: ReadonlyArray<[DrawTool, string, string]> = [
-  ['pencil', 'Pencil', 'B'],
-  ['glow', 'Glow', 'G'],
-  ['eraser', 'Eraser', 'E'],
-  ['fill', 'Fill', 'F'],
-  ['line', 'Line', 'L'],
-  ['rect', 'Rectangle', 'R'],
-  ['circle', 'Circle', 'O'],
-  ['shade', 'Shade', 'S'],
-  ['noise', 'Noise', 'N'],
-  ['eyedropper', 'Eyedropper', 'I'],
+/** Tool, label, shortcut (empty for none) and icon. */
+const DRAW_TOOLS: ReadonlyArray<[DrawTool, string, string, string]> = [
+  ['pencil', 'Pencil', 'B', 'brush'],
+  ['glow', 'Glow', 'G', 'glow'],
+  ['eraser', 'Eraser', 'E', 'eraser'],
+  ['fill', 'Fill', 'F', 'fill'],
+  ['line', 'Line', 'L', 'lineTool'],
+  ['rect', 'Rectangle', 'R', 'rectTool'],
+  ['circle', 'Circle', 'O', 'circleTool'],
+  ['shade', 'Shade', 'S', 'shade'],
+  ['noise', 'Noise', 'N', 'noise'],
+  ['eyedropper', 'Eyedropper', 'I', 'eyedropper'],
+  ['shift', 'Shift pixels', '', 'shift'],
 ];
 
 const LAYERS: ReadonlyArray<[TextureLayer, string, string]> = [
@@ -198,10 +200,11 @@ export function createStudioCommands(ctx: StudioContext, hooks: StudioCommandHoo
     legacy(ctx, 'studio.export.modZip', 'Export Mod .zip', `${S}btn-packzip`),
 
     // Painting
-    ...DRAW_TOOLS.map(([tool, label, key]): Command => ({
+    ...DRAW_TOOLS.map(([tool, label, key, icon]): Command => ({
       id: `studio.draw.${tool}`,
       label,
-      shortcut: key,
+      icon,
+      ...(key ? { shortcut: key } : {}),
       checked: () => ctx.drawTool === tool,
       run: () => setDrawTool(ctx, tool),
     })),
