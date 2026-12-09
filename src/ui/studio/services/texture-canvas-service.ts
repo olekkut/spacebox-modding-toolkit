@@ -67,3 +67,8 @@ export function createTextureCanvasService(ctx: StudioContext): TextureCanvasSer
   };
   return svc;
 }
+
+/** The workspace's texture canvas service, created on first use (lightweight test contexts have none up front). */
+export function texCanvasOf(ctx: StudioContext): TextureCanvasService {
+  return (ctx.texCanvas ??= createTextureCanvasService(ctx));
+}

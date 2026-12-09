@@ -251,7 +251,7 @@ Build order (each step also delivers part of the balanced layout):
   - [x] Linked highlight, texture side: the face under the pointer on the texture (its cell in the 6-face cross, or
     its UV rectangle) gets a dashed outline on the model, in both modes (`faceAtTexturePx`, `syncHoverFaceOverlay`,
     driven by the `hover` slice).
-- [ ] 6. Remaining panels moved into modules; the big template removed.
+- [x] 6. Remaining panels moved into modules; the big template removed.
   - [x] History (`src/ui/studio/panels/history-panel.ts`), out of the workspace shell. A module window that shares
     tabs with another (`defaultTabWith`) now starts right after it in the column.
   - [x] Parts Outliner (`src/ui/studio/panels/outliner-panel.ts`). The panel builds its header, buttons and tree,
@@ -276,7 +276,7 @@ Build order (each step also delivers part of the balanced layout):
   - [x] The big template is gone: every window but two builds its own DOM, and the texture editor and 3D viewport
     markup moved to `src/ui/studio/views/texture-editor-view.ts` and `viewport-view.ts`. `renderStudioShell` is now the
     toolbar, the four column slots and the New Block dialog (66 lines, was about 230).
-  - [ ] Texture editor and 3D viewport as full module panels. Their markup has its own files, but their behaviour is
+  - [x] Texture editor and 3D viewport as full module panels. Their markup has its own files, but their behaviour is
     still wired by `uv-editor-2d.ts`, `pixel-painter.ts`, `canvas-2d-renderer.ts`, `viewport-gizmos.ts` and
     `viewport-3d.ts` through the shared context. They need the 2D and 3D renderers as services the panels call
     (render, hit test, overlays) before they can mount and unmount like the other windows.
@@ -285,7 +285,10 @@ Build order (each step also delivers part of the balanced layout):
       face / floor, hover, overlays, mesh and texture upload, camera framing), kept on the context as `ctx.texCanvas`
       and `ctx.viewportSvc`. The 3D code no longer redraws the texture editor: the texture side of the linked
       highlight and the mini view follow `state.hover`, and each canvas watches its own size.
-    - [ ] Callers use the services instead of `renderCanvas2d` / `requestStudioRender` / `raycastMain`.
+    - [x] Code outside a renderer's own files reaches it through its service (`texCanvasOf(ctx)`,
+      `viewportOf(ctx)`, created on first use): the workspace, Outliner, Transform, block I/O, the texture editor's
+      3D calls and the viewport's 2D calls. The renderers' own files (2D: `canvas-2d-renderer.ts`, `pixel-painter.ts`,
+      `uv-editor-2d.ts`; 3D: `viewport-3d.ts`, `viewport-gizmos.ts`, `viewport-input.ts`) still call their internals.
     - [x] Texture editor panel: `src/ui/studio/panels/texture-editor-panel.ts` builds the editor in `#st-col-uv`,
       `src/ui/studio/texture-editor.ts` wires it (controls, canvas input, command toolbar, the canvas service's
       resize tracking) and unwires it on dispose. The Paint 3D quick bar and the mini view's Split button moved to
@@ -302,6 +305,6 @@ Build order (each step also delivers part of the balanced layout):
       position readout). The viewport panel binds it and removes every listener on dispose; hiding the workspace drops
       a waiting hover through the panel's new `onHide`.
     - [x] Texture editor and viewport bindings take their host (`qIn(host, ...)`) instead of looking ids up in the
-      whole workspace; a test binds both from detached hosts with an empty workspace root. One lookup still crosses
-      panels on purpose: the opacity slider lights the Paint 3D bar's opacity buttons, until opacity is shared tool
-      state the bar listens to.
+      whole workspace; a test binds both from detached hosts with an empty workspace root. Brush size and opacity are
+      shared tool state (`state.tool.brushSize`, `state.tool.opacity`); each window shows them with
+      `syncBrushControls(ctx, host)`, so the texture editor and the Paint 3D bar no longer touch each other's DOM.

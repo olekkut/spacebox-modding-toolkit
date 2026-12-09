@@ -5,7 +5,7 @@
 import { GRID_STEP_OPTIONS, gridStepLabel } from '../../core/model-studio';
 import type { PanelDef } from '../workspace/panel';
 import { createViewportPanel } from './panels/viewport-panel';
-import { bindViewportPaintBar } from './pixel-painter';
+import { bindViewportPaintBar, syncBrushControls } from './pixel-painter';
 import { QUICK_PALETTE, snapButtonTitle, type StudioContext } from './studio-state-and-shell';
 import { isStickToSurface } from './surface-placement';
 import { disposeThreeViewport, initThreeViewport, requestStudioRender, resizeViewport } from './viewport-3d';
@@ -31,8 +31,10 @@ export function createStudioViewportPanel(ctx: StudioContext): PanelDef {
       initThreeViewport(ctx);
       bindViewportToolbarAndGizmos(ctx, host);
       bindViewportPaintBar(ctx, host);
+      const offBrush = syncBrushControls(ctx, host);
       input = bindViewportPointer(ctx, host);
       return () => {
+        offBrush();
         input?.dispose();
         input = null;
         ctx.resizeObs?.disconnect();

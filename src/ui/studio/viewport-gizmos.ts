@@ -27,7 +27,6 @@ import {
   type ElementTransformSnapshot,
   type ModalTransformDelta,
 } from '../../studio/keymap';
-import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
 import { renderElementProps, renderOutliner } from './outliner-and-inspector';
 import {
   cloneElement,
@@ -54,6 +53,7 @@ import { maybeShowSnapHint } from './snap-hint';
 import { isStickToSurface, normalAxis, pendingPlacement, setPendingPlacement, setStickToSurface, surfacePlacementCenter } from './surface-placement';
 import { setPressed } from './pressed';
 
+import { texCanvasOf } from './services/texture-canvas-service';
 export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   if (!ctx.orbit) return;
   if (ctx.modalTransform.active) {
@@ -101,8 +101,8 @@ export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
   ctx.uvDrag = null;
   ctx.activeCrossSession = null;
   syncUvEditBar(ctx);
-  renderCanvas2d(ctx);
-  renderMini3dCanvas(ctx);
+  texCanvasOf(ctx).render();
+  texCanvasOf(ctx).renderMini();
   ctx.cb.onStatus(mode === 'edit' ? 'Edit mode: drag UV rectangles, click faces' : 'Paint mode: brush on the texture or the 3D model');
 }
 
@@ -460,7 +460,7 @@ export function placePendingAt3dEvent(ctx: StudioContext, e: PointerEvent): bool
   syncTransformGizmo(ctx);
   renderOutliner(ctx);
   renderElementProps(ctx);
-  renderCanvas2d(ctx);
+  texCanvasOf(ctx).render();
   emitStoreChange(ctx, 'paint');
   ctx.cb.onStatus(`Placed "${el.name}" on the surface`);
   return true;
@@ -486,17 +486,17 @@ export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
     renderElementProps(ctx);
     rebuildMeshOnly(ctx);
     syncTransformGizmo(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   }
   if (el?.kind === 'cylinder' && (face === 'side' || face === 'top' || face === 'bottom')) {
     ctx.selectedCylSurface = face;
     syncUvEditBar(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   } else if (face && el?.kind === 'box') {
     selectFace(ctx, face as StudioFaceName);
   } else if (el?.kind === 'mesh') {
     syncUvEditBar(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   }
 }
 
@@ -534,7 +534,7 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext, host: ParentNod
       ctx.transformProxy.scale.set(1, 1, 1);
       syncTransformGizmo(ctx);
       renderElementProps(ctx);
-      renderCanvas2d(ctx);
+      texCanvasOf(ctx).render();
       if (moved) emitStoreChange(ctx, 'paint');
       requestStudioRender(ctx);
     }

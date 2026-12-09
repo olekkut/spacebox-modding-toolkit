@@ -17,7 +17,7 @@ import { createTransformPanel } from './panels/transform-panel';
 import { applyPartAction, type PartAction } from './part-actions';
 import { loadGraphicsPrefs } from '../components/graphics-prefs';
 import { Splitter } from '../components/splitter';
-import { renderCanvas2d, slotThumbUrl } from './canvas-2d-renderer';
+import { slotThumbUrl } from './canvas-2d-renderer';
 import {
   emitStoreChange,
   pushStudioUndo,
@@ -26,8 +26,9 @@ import {
 } from './studio-state-and-shell';
 import { isStickToSurface, setPendingPlacement } from './surface-placement';
 import { redetectCubeMapping, selectTextureSlot } from './uv-editor-2d';
-import { allocateGpuTextures, rebuildMeshOnly, resizeViewport, syncTransformGizmo } from './viewport-3d';
 
+import { texCanvasOf } from './services/texture-canvas-service';
+import { viewportOf } from './services/viewport-service';
 export function deleteSelectedPart(ctx: StudioContext): void {
   const proj = ctx.store.project;
   const sel = selectedElement(ctx);
@@ -56,7 +57,7 @@ export function duplicateSelected(ctx: StudioContext): void {
   proj.elements.push(copy);
   ctx.store.selectedPartId = copy.id;
   allocateElementUv(proj, copy);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
   ctx.cb.onStatus(`Duplicated "${sel.name}"`);
 }
@@ -94,9 +95,9 @@ export function createStudioOutlinerPanel(ctx: StudioContext): PanelDef {
     selectPart: (id) => {
       ctx.store.selectedPartId = id;
       renderElementProps(ctx);
-      rebuildMeshOnly(ctx);
-      syncTransformGizmo(ctx);
-      renderCanvas2d(ctx);
+      viewportOf(ctx).rebuildMesh();
+      viewportOf(ctx).syncSelection();
+      texCanvasOf(ctx).render();
     },
     selectSlot: (id) => selectTextureSlot(ctx, id),
     openBlockProps: () => ctx.root.querySelector<HTMLButtonElement>('#st-rtabs button[data-rtab="block"]')?.click(),
@@ -117,7 +118,7 @@ export function createStudioOutlinerPanel(ctx: StudioContext): PanelDef {
       pushStudioUndo(ctx);
       el.locked = !el.locked;
       renderElementProps(ctx);
-      syncTransformGizmo(ctx);
+      viewportOf(ctx).syncSelection();
       ctx.cb.onStatus(`${el.name} ${el.locked ? 'locked' : 'unlocked'}`);
     },
     renamePart: (id, name) => {
@@ -148,9 +149,9 @@ export function createStudioTransformPanel(ctx: StudioContext): PanelDef {
     grid: () => ({ steps: ctx.gridSteps, snap: ctx.snapGrid }),
     undoPoint: () => pushStudioUndo(ctx),
     live: () => {
-      rebuildMeshOnly(ctx);
-      syncTransformGizmo(ctx);
-      renderCanvas2d(ctx);
+      viewportOf(ctx).rebuildMesh();
+      viewportOf(ctx).syncSelection();
+      texCanvasOf(ctx).render();
     },
     commit: () => {
       ctx.syncAll();
@@ -188,7 +189,7 @@ export function attachSplitters(ctx: StudioContext): void {
       minPx: 140,
       maxPx: 380,
       direction: 'left',
-      onResize: () => resizeViewport(ctx),
+      onResize: () => viewportOf(ctx).resize(),
     });
   }
   if (col2 && !col2.querySelector('.ui-splitter[data-splitter-id="studio-col2"]')) {
@@ -201,7 +202,7 @@ export function attachSplitters(ctx: StudioContext): void {
       minPx: 180,
       maxPx: 1400,
       direction: 'left',
-      onResize: () => resizeViewport(ctx),
+      onResize: () => viewportOf(ctx).resize(),
     });
   }
   if (col4 && !col4.querySelector('.ui-splitter[data-splitter-id="studio-col4"]')) {
@@ -214,7 +215,7 @@ export function attachSplitters(ctx: StudioContext): void {
       minPx: 190,
       maxPx: 500,
       direction: 'right',
-      onResize: () => resizeViewport(ctx),
+      onResize: () => viewportOf(ctx).resize(),
     });
   }
 }
@@ -234,7 +235,7 @@ export function addBoxPart(ctx: StudioContext): void {
   proj.elements.push(b);
   ctx.store.selectedPartId = b.id;
   allocateElementUv(proj, b);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
   armSurfacePlacement(ctx, b);
 }
@@ -249,7 +250,7 @@ export function addCylinderPart(ctx: StudioContext): void {
   proj.elements.push(c);
   ctx.store.selectedPartId = c.id;
   allocateElementUv(proj, c);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
   armSurfacePlacement(ctx, c);
 }
@@ -259,7 +260,7 @@ export function autoUvParts(ctx: StudioContext): void {
   pushStudioUndo(ctx);
   autoUnwrapProject(ctx.store.project, { preservePixels: true });
   redetectCubeMapping(ctx);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
   emitStoreChange(ctx, 'paint');
   ctx.cb.onStatus('Auto-unwrapped: each part has its own UV island, pixels preserved');

@@ -15,7 +15,9 @@ import { createTextureEditorPanel } from '../src/ui/studio/panels/texture-editor
 import { createViewportPanel } from '../src/ui/studio/panels/viewport-panel';
 import { StudioStore } from '../src/ui/studio-store';
 import { createStudioContext } from '../src/ui/studio/studio-state-and-shell';
-import { bindTextureEditorEvents, bindViewportPaintBar } from '../src/ui/studio/pixel-painter';
+import {
+  bindTextureEditorEvents, bindViewportPaintBar, setActiveColor, setBrushSize, syncBrushControls,
+} from '../src/ui/studio/pixel-painter';
 import { bindUvAndTextureSlotEvents } from '../src/ui/studio/uv-editor-2d';
 import { bindViewportToolbarAndGizmos } from '../src/ui/studio/viewport-gizmos';
 import { textureEditorHtml } from '../src/ui/studio/views/texture-editor-view';
@@ -580,5 +582,36 @@ describe('editor bindings stay inside their panel', () => {
     }).not.toThrow();
     expect(root.querySelector('#st-canvas')).toBeNull();
     ctx.colorPicker?.destroy();
+  });
+});
+
+describe('brush size and opacity are shared tool state', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('shows a change made in one window in the other, each touching only its own controls', () => {
+    const doc = (globalThis as any).document;
+    const store = new StudioStore();
+    store.workspace.projects = [createPresetProject()];
+    const ctx = createStudioContext(doc.createElement('div'), store, {
+      onOpenModPack: () => {}, onAddToPalette: () => {}, onStatus: () => {}, onError: () => {}, onClose: () => {},
+    });
+    const tex = doc.createElement('aside') as MockElement;
+    tex.innerHTML = textureEditorHtml({ sizeOptionsHtml: '<option value="1">1</option><option value="3">3</option>', colorHex: '#e8a321' });
+    const vp = doc.createElement('div') as MockElement;
+    vp.innerHTML = viewportHtml({ snapOn: true, snapTitle: 'Snap', gridStepOptionsHtml: '', stickOn: false, swatchesHtml: '' });
+    const offs = [syncBrushControls(ctx, tex as unknown as ParentNode), syncBrushControls(ctx, vp as unknown as ParentNode)];
+    setActiveColor(ctx, ctx.colorHex, 0.5); // as the Paint 3D bar's 50% button does
+    expect(ctx.state.tool.get().opacity).toBe(0.5);
+    expect(tex.querySelector<MockElement>('#st-opacity-val')!.textContent).toBe('50%');
+    expect(vp.querySelector<MockElement>('[data-qop="0.5"]')!.className).toContain('on');
+    expect(vp.querySelector<MockElement>('[data-qop="1"]')!.className).not.toContain('on');
+    setBrushSize(ctx, 3);
+    expect((tex.querySelector('#st-brush-px') as unknown as { value: string }).value).toBe('3');
+    expect(vp.querySelector<MockElement>('[data-qsize="3"]')!.className).toContain('on');
+    for (const off of offs) off();
+    setBrushSize(ctx, 5);
+    expect(vp.querySelector<MockElement>('[data-qsize="3"]')!.className).toContain('on'); // no longer listening
   });
 });

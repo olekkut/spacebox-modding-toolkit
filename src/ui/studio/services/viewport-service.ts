@@ -148,3 +148,8 @@ export function createViewportService(ctx: StudioContext): ViewportService {
   };
   return svc;
 }
+
+/** The workspace's viewport service, created on first use (lightweight test contexts have none up front). */
+export function viewportOf(ctx: StudioContext): ViewportService {
+  return (ctx.viewportSvc ??= createViewportService(ctx));
+}

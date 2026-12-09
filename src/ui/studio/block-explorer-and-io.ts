@@ -30,7 +30,7 @@ import { UV_FACES } from '../../core/uv-edit';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
 import { downloadBlob } from '../components/render-preserve';
-import { captureCompareSnap, renderCanvas2d, syncTexSizeSelect } from './canvas-2d-renderer';
+import { captureCompareSnap, syncTexSizeSelect } from './canvas-2d-renderer';
 import {
   effectiveStudioBlockType,
   emitStoreChange,
@@ -43,12 +43,13 @@ import {
   type InspectorTab,
   type StudioContext,
 } from './studio-state-and-shell';
-import { allocateGpuTextures, syncGpuTextures } from './viewport-3d';
 import { setPressed } from './pressed';
 import type { PanelDef } from '../workspace/panel';
 import { createBlockPropsPanel, type BlockPropsView } from './panels/block-props-panel';
 import { createBlocksPanel, type BlocksView } from './panels/blocks-panel';
 
+import { texCanvasOf } from './services/texture-canvas-service';
+import { viewportOf } from './services/viewport-service';
 export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
   if (idx < 0 || idx >= ws.projects.length || idx === ctx.store.activeBlockIndex) return;
@@ -62,7 +63,7 @@ export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   ctx.compareSnap = null;
   ctx.compareCrossTex = null;
   captureCompareSnap(ctx, true);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
 }
 
@@ -143,7 +144,7 @@ export function removeWorkspaceBlock(ctx: StudioContext, idx: number): void {
   }
   if (!ok) return;
   blockThumbCache.invalidate();
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
   emitStoreChange(ctx, 'workspace');
   ctx.cb.onStatus(`Removed "${removedName}" from pack`);
@@ -330,7 +331,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
       ctx.selfNotifying = false;
     }
     captureCompareSnap(ctx, true);
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     emitStoreChange(ctx, 'workspace');
     ctx.cb.onStatus(`Created "${ctx.store.project.meta.name}"`);
@@ -358,8 +359,8 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
             proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, W, H);
             ctx.activeCrossSession = null;
             blockThumbCache.invalidate(proj.meta.blockId);
-            syncGpuTextures(ctx);
-            renderCanvas2d(ctx);
+            viewportOf(ctx).syncTextures();
+            texCanvasOf(ctx).render();
             refreshActiveBlockThumb(ctx);
             emitStoreChange(ctx, 'paint');
             reporter.update(100, 'Imported');
@@ -392,7 +393,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
             ctx.store.selectedPartId = imported.elements[0]?.id ?? null;
             blockThumbCache.invalidate();
             reporter.update(85, 'Uploading GPU textures...');
-            allocateGpuTextures(ctx);
+            viewportOf(ctx).syncTextures(true);
             ctx.syncAll();
             reporter.update(100, 'Imported');
             ctx.cb.onStatus(`Imported Blockbench model "${imported.meta.name}"`);

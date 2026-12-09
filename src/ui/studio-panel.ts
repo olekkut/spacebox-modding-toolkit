@@ -8,8 +8,7 @@ import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/spl
 import { StudioStore } from './studio-store';
 import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, createStudioBlocksPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
-  captureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
-  renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
+  captureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
   attachSplitters, createStudioOutlinerPanel, createStudioTransformPanel, deleteSelectedPart,
@@ -25,9 +24,7 @@ import {
   syncLayerButtons, updateUndoButtons, type StudioCallbacks, type StudioContext,
 } from './studio/studio-state-and-shell';
 import { createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
-import {
-  allocateGpuTextures, rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport,
-  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, } from './studio/viewport-3d';
+import { refreshDoorGizmo } from './studio/viewport-3d';
 import { appCommands } from './commands/registry';
 import { createStudioCommands } from './studio/studio-commands';
 import { StudioLayoutController } from './studio/studio-layout';
@@ -50,6 +47,8 @@ import {
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
+import { texCanvasOf } from './studio/services/texture-canvas-service';
+import { viewportOf } from './studio/services/viewport-service';
 export type { StudioCallbacks } from './studio/studio-state-and-shell';
 
 /** Block last framed per studio, so opening another block frames it once (undo and edits never move the camera). */
@@ -60,18 +59,18 @@ function syncStudioAll(ctx: StudioContext): void {
   renderOutliner(ctx);
   renderElementProps(ctx);
   renderMeta(ctx);
-  rebuildMeshOnly(ctx);
+  viewportOf(ctx).rebuildMesh();
   const blockKey = `${ctx.store.activeBlockIndex}:${ctx.store.project.meta.blockId}`;
   if (ctx.renderer && ctx.orbit && lastFramedBlock.get(ctx) !== blockKey) {
     lastFramedBlock.set(ctx, blockKey);
     frameWholeModel(ctx);
   }
-  syncTransformGizmo(ctx);
-  syncGpuTextures(ctx);
+  viewportOf(ctx).syncSelection();
+  viewportOf(ctx).syncTextures();
   syncCubeMapBar(ctx);
   ctx.colorPicker?.setCurrentTexture(getCurrentPaletteRgba(ctx));
-  renderCanvas2d(ctx);
-  renderMini3dCanvas(ctx);
+  texCanvasOf(ctx).render();
+  texCanvasOf(ctx).renderMini();
   updateUndoButtons(ctx);
   refreshDoorGizmo(ctx);
   renderTextureList(ctx);
@@ -114,8 +113,8 @@ export class ModelStudioPanel {
       const main = ctx.root.querySelector<HTMLElement>('.st-main');
       if (main) {
         this.layout = new StudioLayoutController(main, () => {
-          resizeViewport(ctx);
-          requestStudioRender(ctx);
+          viewportOf(ctx).resize();
+          viewportOf(ctx).requestRender();
           ctx.texCanvas?.resize();
         });
 
@@ -123,16 +122,16 @@ export class ModelStudioPanel {
         ctx.root.dataset.studioMode = ctx.editMode;
         // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
         this.stateOffs.push(
-          ctx.state.selection.on(() => syncSelectedFaceOverlay(ctx)),
+          ctx.state.selection.on(() => viewportOf(ctx).syncSelection()),
           ctx.state.tool.on((next, prev) => {
             if (next.editMode === prev.editMode) return;
-            syncSelectedFaceOverlay(ctx);
+            viewportOf(ctx).syncSelection();
             ctx.root.dataset.studioMode = next.editMode;
           }),
           // ... and the face under the pointer on the texture gets a dashed outline on the model.
           ctx.state.hover.on((next, prev) => {
             if (next.texel2d !== prev.texel2d) {
-              syncHoverFaceOverlay(ctx, next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
+              viewportOf(ctx).setHoverFace(next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
             }
             // ... and the texel under the pointer on the model shows on the texture: the mini view follows every texel,
             // the texture editor outlines the face and redraws only when that face changes.
@@ -184,7 +183,7 @@ export class ModelStudioPanel {
         ctx.state.tool.set({ layer: ctx.store.activeLayer as TextureLayer });
         if (kind === 'workspace') blockThumbCache.invalidate();
         else if (kind === 'meta' || kind === 'paint') blockThumbCache.invalidate(ctx.store.project.meta.blockId);
-        allocateGpuTextures(ctx);
+        viewportOf(ctx).syncTextures(true);
         syncLayerButtons(ctx);
         ctx.syncAll();
       });
@@ -196,9 +195,9 @@ export class ModelStudioPanel {
       ctx.textureEditorPanel?.onShow?.();
       captureCompareSnap(ctx);
     }
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     syncLayerButtons(ctx);
-    resizeViewport(ctx);
+    viewportOf(ctx).resize();
     ctx.syncAll();
     ctx.viewportSvc?.renderNow();
     ctx.viewportSvc?.start();
@@ -246,7 +245,7 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (!ctx.store.undo('studio')) return;
     blockThumbCache.invalidate();
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     refreshActiveBlockThumb(ctx);
     emitStoreChange(ctx, 'workspace');
@@ -256,7 +255,7 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (!ctx.store.redo('studio')) return;
     blockThumbCache.invalidate();
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     refreshActiveBlockThumb(ctx);
     emitStoreChange(ctx, 'workspace');
@@ -293,7 +292,7 @@ export class ModelStudioPanel {
     q(ctx, '#st-redo').addEventListener('click', () => this.redo());
     ctx.root.addEventListener('click', (e) => {
       if ((e.target as HTMLElement | null)?.closest?.('[data-ol-origin]')) {
-        requestStudioRender(ctx);
+        viewportOf(ctx).requestRender();
       }
     });
 
@@ -438,7 +437,7 @@ export class ModelStudioPanel {
         blockThumbCache.invalidate(ctx.store.project.meta.blockId);
         refreshActiveBlockThumb(ctx);
         renderTextureList(ctx);
-        renderMini3dCanvas(ctx);
+        texCanvasOf(ctx).renderMini();
       }
       ctx.painting3d = false;
       ctx.painting2d = false;
@@ -448,7 +447,7 @@ export class ModelStudioPanel {
       ctx.shapeStartPx = null;
       ctx.lastPaintPx = null;
       ctx.last3dPx = null;
-      if (hadPaintStroke || hadUvDrag || hadPan) renderCanvas2d(ctx);
+      if (hadPaintStroke || hadUvDrag || hadPan) texCanvasOf(ctx).render();
       if (painted) emitStoreChange(ctx, 'paint');
     };
     window.addEventListener('pointerup', ctx.boundPointerUp);

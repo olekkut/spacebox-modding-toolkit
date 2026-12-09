@@ -65,10 +65,10 @@ import {
   selectedElement,
   type StudioContext,
 } from './studio-state-and-shell';
-import { allocateGpuTextures, rebuildMeshOnly } from './viewport-3d';
 import type { PanelDef } from '../workspace/panel';
 import { createTexturesPanel, type TexturesView } from './panels/textures-panel';
 
+import { viewportOf } from './services/viewport-service';
 /** Redraws the Textures window (a module panel, see panels/textures-panel.ts) when it is mounted. */
 export function renderTextureList(ctx: StudioContext): void {
   ctx.texturesPanel?.onShow?.();
@@ -201,8 +201,8 @@ export function selectTextureSlot(ctx: StudioContext, id: string): void {
   ctx.compareSnap = null;
   ctx.compareCrossTex = null;
   captureCompareSnap(ctx, true);
-  allocateGpuTextures(ctx);
-  rebuildMeshOnly(ctx);
+  viewportOf(ctx).syncTextures(true);
+  viewportOf(ctx).rebuildMesh();
   renderMeta(ctx);
   ctx.colorPicker?.setCurrentTexture(getCurrentPaletteRgba(ctx));
   renderCanvas2d(ctx);
@@ -321,7 +321,7 @@ export function uvPointerMove(ctx: StudioContext, e: PointerEvent): void {
   } else if (d.kind === 'mesh' && el.kind === 'mesh') {
     applyMeshUvDrag(el, d.startEl, d.handle, dx, dy, w, h);
   }
-  rebuildMeshOnly(ctx);
+  viewportOf(ctx).rebuildMesh();
   renderCanvas2d(ctx);
   syncUvEditBar(ctx);
 }
@@ -455,7 +455,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext, host: ParentNode)
       else if (act === 'flipu') flipFaceUv(el, ctx.selectedFace, 'u');
       else if (act === 'flipv') flipFaceUv(el, ctx.selectedFace, 'v');
     }
-    rebuildMeshOnly(ctx);
+    viewportOf(ctx).rebuildMesh();
     renderCanvas2d(ctx);
     syncUvEditBar(ctx);
     emitStoreChange(ctx, 'paint');
@@ -478,7 +478,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext, host: ParentNode)
         const slot = findTextureSlot(ctx.store.project, el.textureId);
         remapMeshUvToRect(el, cloneElement(el) as StudioMesh, [x, y, x + w, y + h], slot.width, slot.height);
       }
-      rebuildMeshOnly(ctx);
+      viewportOf(ctx).rebuildMesh();
       renderCanvas2d(ctx);
       syncUvEditBar(ctx);
       emitStoreChange(ctx, 'paint');
@@ -495,7 +495,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext, host: ParentNode)
     if (toBox) {
       const w = proj.texture.width, h = proj.texture.height;
       applyBoxNetUnwrap(proj, box.id);
-      if (w !== proj.texture.width || h !== proj.texture.height) allocateGpuTextures(ctx);
+      if (w !== proj.texture.width || h !== proj.texture.height) viewportOf(ctx).syncTextures(true);
       blockThumbCache.invalidate(proj.meta.blockId);
       ctx.syncAll();
     } else {
@@ -503,7 +503,7 @@ export function bindUvAndTextureSlotEvents(ctx: StudioContext, host: ParentNode)
     }
     // A Box UV net is a custom layout: the 1-Face / 6-Face label must not stay on.
     redetectCubeMapping(ctx);
-    rebuildMeshOnly(ctx);
+    viewportOf(ctx).rebuildMesh();
     renderCanvas2d(ctx);
     syncUvEditBar(ctx);
     emitStoreChange(ctx, 'paint');
@@ -567,7 +567,7 @@ function assignSlotToFace(ctx: StudioContext): void {
     el.textureId = slot.id;
     ctx.cb.onStatus(`Mesh "${el.name}" now uses ${slot.name}`);
   }
-  rebuildMeshOnly(ctx);
+  viewportOf(ctx).rebuildMesh();
   renderCanvas2d(ctx);
   syncUvEditBar(ctx);
   emitStoreChange(ctx, 'paint');
@@ -595,7 +595,7 @@ function assignSlotToPart(ctx: StudioContext): void {
     el.textureId = slot.id;
   }
   if (el.kind === 'box') redetectCubeMapping(ctx);
-  rebuildMeshOnly(ctx);
+  viewportOf(ctx).rebuildMesh();
   renderCanvas2d(ctx);
   syncUvEditBar(ctx);
   emitStoreChange(ctx, 'paint');

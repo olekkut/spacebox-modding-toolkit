@@ -8,7 +8,7 @@ import { mountCommandToolbar, type CommandToolbar } from '../commands/command-to
 import { iconSvg, type StudioIconName } from '../components/icons';
 import type { PanelDef } from '../workspace/panel';
 import { createTextureEditorPanel } from './panels/texture-editor-panel';
-import { bindTextureEditorEvents } from './pixel-painter';
+import { bindTextureEditorEvents, syncBrushControls } from './pixel-painter';
 import type { StudioContext } from './studio-state-and-shell';
 import { textureToolbarFor } from './studio-toolbars';
 import { bindUvAndTextureSlotEvents } from './uv-editor-2d';
@@ -24,7 +24,7 @@ export function createStudioTextureEditorPanel(ctx: StudioContext): PanelDef {
     wire(host) {
       bindUvAndTextureSlotEvents(ctx, host);
       bindTextureEditorEvents(ctx, host);
-      const offs: Array<() => void> = [];
+      const offs: Array<() => void> = [syncBrushControls(ctx, host)];
       const tbHost = host.querySelector<HTMLElement>('#st-tex-toolbar');
       if (tbHost) {
         toolbar = mountCommandToolbar(tbHost, {

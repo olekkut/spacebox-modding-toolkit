@@ -12,6 +12,8 @@ export interface StudioToolState {
   vpTool: ViewportTool;
   drawTool: DrawTool;
   brushSize: number;
+  /** Brush opacity, 0.05 to 1 (mirrors `ctx.brushOpacity`). */
+  opacity: number;
   colorHex: string;
   /** Texture layer being painted (mirrors `store.activeLayer`). */
   layer: TextureLayer;
@@ -45,6 +47,7 @@ export function createStudioState(layer: TextureLayer = 'on'): StudioState {
       vpTool: 'translate',
       drawTool: 'pencil',
       brushSize: 1,
+      opacity: 1,
       colorHex: '#e8a321',
       layer,
     }),
@@ -58,6 +61,7 @@ const BRIDGED: ReadonlyArray<keyof StudioToolState> = ['editMode', 'vpTool', 'dr
 
 export function bridgeStudioState(ctx: { store?: object }, state: StudioState): void {
   for (const f of BRIDGED) bridgeField(ctx, f, state.tool, f);
+  bridgeField(ctx, 'brushOpacity', state.tool, 'opacity');
   bridgeField(ctx, 'selectedFace', state.selection, 'face');
   bridgeField(ctx, 'hover2dPx', state.hover, 'texel2d');
   bridgeField(ctx, 'hover3dTexel', state.hover, 'texel3d');

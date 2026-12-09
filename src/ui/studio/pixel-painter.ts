@@ -25,10 +25,10 @@ import {
   type DrawTool, type StudioContext, type ViewLayoutMode,
 } from './studio-state-and-shell';
 import { selectTextureSlot, uvHoverCursor, uvPointerDown, uvPointerMove, uvPointerUp } from './uv-editor-2d';
-import { allocateGpuTextures, raycastMain, resizeViewport, syncGpuTextures } from './viewport-3d';
 import { setEditMode } from './viewport-gizmos';
 import { setPressed } from './pressed';
 
+import { viewportOf } from './services/viewport-service';
 /** Edit mode that was on before the 3D layout switched to Paint, restored when leaving it. */
 const EDIT_MODE_BEFORE_3D = new WeakMap<StudioContext, 'edit' | 'paint'>();
 
@@ -52,7 +52,7 @@ export function setViewLayout(ctx: StudioContext, mode: ViewLayoutMode): void {
     EDIT_MODE_BEFORE_3D.delete(ctx);
     if (before && before !== ctx.editMode) setEditMode(ctx, before);
   }
-  resizeViewport(ctx);
+  viewportOf(ctx).resize();
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);
 }
@@ -71,29 +71,49 @@ export function setActiveColor(ctx: StudioContext, hex: string, opacity?: number
   const colIn = ctx.root.querySelector<HTMLInputElement>('#st-color');
   if (colIn) colIn.value = hex;
   ctx.colorPicker?.setColor(hex, opacity, true);
-  if (opacity !== undefined) {
-    ctx.brushOpacity = Math.max(0.05, Math.min(1, opacity));
-    const opPct = String(Math.round(ctx.brushOpacity * 100));
-    const opRange = ctx.root.querySelector<HTMLInputElement>('#st-opacity');
-    if (opRange) opRange.value = opPct;
-    const opLbl = ctx.root.querySelector<HTMLElement>('#st-opacity-val');
-    if (opLbl) opLbl.textContent = `${opPct}%`;
-    ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
-      setPressed(b, Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
-    );
-  }
+  // Opacity is shared tool state: the texture editor's slider and the Paint 3D bar follow it (syncBrushControls).
+  if (opacity !== undefined) ctx.brushOpacity = Math.max(0.05, Math.min(1, opacity));
 }
 
 export function setBrushSize(ctx: StudioContext, sz: number): void {
-  const next = Math.max(1, Math.min(16, Math.round(sz) || 1));
-  ctx.brushSize = next;
-  const pxIn = ctx.root.querySelector<HTMLInputElement>('#st-brush-px');
-  if (pxIn) pxIn.value = String(next);
-  const sel = ctx.root.querySelector<HTMLSelectElement>('#st-brush');
-  if (sel) sel.value = String(next);
-  ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qsize]').forEach((b) =>
-    setPressed(b, Number(b.dataset.qsize) === next),
-  );
+  // Brush size is shared tool state: the texture editor's inputs and the Paint 3D bar follow it (syncBrushControls).
+  ctx.brushSize = Math.max(1, Math.min(16, Math.round(sz) || 1));
+}
+
+/**
+ * Keeps one window's brush size and opacity controls in step with the shared tool state. `host` is the window; only
+ * the controls it holds are touched (texture editor: size inputs, opacity slider and colour picker; 3D view: the
+ * Paint 3D bar's size and opacity buttons). Returns the remover.
+ */
+export function syncBrushControls(ctx: StudioContext, host: ParentNode): () => void {
+  const apply = (size: number, opacity: number, changed: { size: boolean; opacity: boolean }) => {
+    if (changed.size) {
+      const pxIn = host.querySelector<HTMLInputElement>('#st-brush-px');
+      if (pxIn) pxIn.value = String(size);
+      const sel = host.querySelector<HTMLSelectElement>('#st-brush');
+      if (sel) sel.value = String(size);
+      host.querySelectorAll<HTMLButtonElement>('button[data-qsize]').forEach((b) => setPressed(b, Number(b.dataset.qsize) === size));
+    }
+    if (changed.opacity) {
+      const pct = String(Math.round(opacity * 100));
+      const range = host.querySelector<HTMLInputElement>('#st-opacity');
+      if (range) {
+        range.value = pct;
+        ctx.colorPicker?.setOpacity(opacity, true);
+      }
+      const lbl = host.querySelector<HTMLElement>('#st-opacity-val');
+      if (lbl) lbl.textContent = `${pct}%`;
+      host.querySelectorAll<HTMLButtonElement>('button[data-qop]').forEach((b) =>
+        setPressed(b, Math.abs(Number(b.dataset.qop) - opacity) < 0.03),
+      );
+    }
+  };
+  const now = ctx.state.tool.get();
+  apply(now.brushSize, now.opacity, { size: true, opacity: true });
+  return ctx.state.tool.on((next, prev) => {
+    const changed = { size: next.brushSize !== prev.brushSize, opacity: next.opacity !== prev.opacity };
+    if (changed.size || changed.opacity) apply(next.brushSize, next.opacity, changed);
+  });
 }
 
 export function paintOptsFor(
@@ -171,13 +191,13 @@ export function flushCrossSession(ctx: StudioContext, allLayers: boolean): void 
     sess.tex[l] = fresh;
     sess.base[l] = fresh.slice();
   }
-  syncGpuTextures(ctx);
+  viewportOf(ctx).syncTextures();
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);
 }
 
 export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THREE.Intersection | null): void {
-  const hit = preHit ?? raycastMain(ctx, e);
+  const hit = preHit ?? viewportOf(ctx).pick(e);
   if (!hit || !hit.uv) return;
   const proj = ctx.store.project;
   const triTex = hit.faceIndex != null ? ctx.triTextureIds[hit.faceIndex] : '';
@@ -209,7 +229,7 @@ export function paintAt3dEvent(ctx: StudioContext, e: PointerEvent, preHit?: THR
     }
     ctx.last3dPx = [px, py];
   }
-  syncGpuTextures(ctx);
+  viewportOf(ctx).syncTextures();
   renderCanvas2d(ctx);
   renderMini3dCanvas(ctx);
   q(ctx, '#st-px-readout').textContent = `3D Surface Px ${px}, ${py} (${ctx.store.activeLayer})`;
@@ -273,7 +293,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
       switchCubeMapping(proj, mode);
     }
     captureCompareSnap(ctx, true);
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     refreshActiveBlockThumb(ctx);
     emitStoreChange(ctx, 'paint');
@@ -312,7 +332,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     ctx.cb.onStatus(`Texture ${factor < 1 ? 'lowered' : 'raised'} to ${nextW}x${nextH}${cross ? ' (all faces scaled alike)' : ''}`);
     captureCompareSnap(ctx, true);
     blockThumbCache.invalidate(proj.meta.blockId);
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     emitStoreChange(ctx, 'paint');
   });
@@ -333,13 +353,6 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
   qIn(host, '#st-opacity').addEventListener('input', (e) => {
     const pct = Math.max(5, Math.min(100, Number((e.target as HTMLInputElement).value) || 100));
     ctx.brushOpacity = pct / 100;
-    qIn(host, '#st-opacity-val').textContent = `${pct}%`;
-    ctx.colorPicker?.setOpacity(ctx.brushOpacity, true);
-    // The one lookup outside the texture editor: the viewport's Paint 3D bar shows the same opacity. It goes away
-    // once opacity is part of the shared tool state and the bar listens to it.
-    ctx.root.querySelectorAll<HTMLButtonElement>('#st-3d-quickbar button[data-qop]').forEach((b) =>
-      setPressed(b, Math.abs(Number(b.dataset.qop) - ctx.brushOpacity) < 0.03),
-    );
   });
   qIn(host, '#st-strength').addEventListener('input', (e) => {
     ctx.toolStrength = Math.max(0.05, Math.min(1, (Number((e.target as HTMLInputElement).value) || 25) / 100));
@@ -396,7 +409,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
         }
       }
     }
-    syncGpuTextures(ctx);
+    viewportOf(ctx).syncTextures();
     renderCanvas2d(ctx);
     renderMini3dCanvas(ctx);
     refreshActiveBlockThumb(ctx);
@@ -478,7 +491,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
     if (ctx.drawTool === 'fill') {
       bucketFill(proj.texture, px, py, paintOptsFor(ctx, 'fill', clipRect, symBounds));
-      syncGpuTextures(ctx);
+      viewportOf(ctx).syncTextures();
       renderCanvas2d(ctx);
       renderMini3dCanvas(ctx);
       return;
@@ -488,7 +501,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     ctx.lastPaintPx = [px, py];
     if (isStrokeTool(ctx.drawTool)) {
       stampBrushDab(proj.texture, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds), ctx.paintVisited);
-      syncGpuTextures(ctx);
+      viewportOf(ctx).syncTextures();
       renderCanvas2d(ctx);
       renderMini3dCanvas(ctx);
     }
@@ -546,7 +559,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
           flushCrossSession(ctx, true);
         } else {
           shiftTexturePixels(proj.texture, dx, dy, 'all', findFaceClipRect2d(ctx, px, py), true);
-          syncGpuTextures(ctx);
+          viewportOf(ctx).syncTextures();
           renderCanvas2d(ctx);
           renderMini3dCanvas(ctx);
         }
@@ -570,7 +583,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
         const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
         strokeBrushLine(proj.texture, lx, ly, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds), ctx.paintVisited ?? undefined);
         ctx.lastPaintPx = [px, py];
-        syncGpuTextures(ctx);
+        viewportOf(ctx).syncTextures();
         renderCanvas2d(ctx);
         renderMini3dCanvas(ctx);
       }
@@ -598,7 +611,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
         const clipRect = findFaceClipRect2d(ctx, sx, sy);
         const symBounds: UVRectPx = clipRect ?? [0, 0, proj.texture.width, proj.texture.height];
         applyShapeTool(proj.texture, ctx.drawTool, sx, sy, px, py, paintOptsFor(ctx, ctx.drawTool, clipRect, symBounds));
-        syncGpuTextures(ctx);
+        viewportOf(ctx).syncTextures();
         renderCanvas2d(ctx);
         renderMini3dCanvas(ctx);
       }
@@ -618,7 +631,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
       const face = ctx.selectedFace;
       const { slots, faces } = cubeFaceTargets(proj, face);
       for (const slot of slots) fn(slot, [0, 0, slot.width, slot.height]);
-      syncGpuTextures(ctx);
+      viewportOf(ctx).syncTextures();
       renderCanvas2d(ctx);
       renderMini3dCanvas(ctx);
       refreshActiveBlockThumb(ctx);
@@ -637,7 +650,7 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     const rects = sel ? elementUvRects({ ...proj, uvRegions: undefined, elements: [sel] }).map((r) => r.uv) : [undefined];
     const targets = rects.length ? rects : [undefined];
     for (const r of targets) fn(proj.texture, r);
-    syncGpuTextures(ctx);
+    viewportOf(ctx).syncTextures();
     renderCanvas2d(ctx);
     renderMini3dCanvas(ctx);
     refreshActiveBlockThumb(ctx);
