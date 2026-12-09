@@ -40,6 +40,31 @@ export function facesOnActiveSlot(ctx: StudioContext, el: StudioBox): StudioFace
   return UV_FACES.filter((f) => !el.faces[f].hidden && (!proj.textures?.length || findTextureSlot(proj, el.faces[f].textureId).id === active));
 }
 
+/**
+ * The part and face whose texture rectangle holds texture-canvas pixel `(px, py)`: the face cell in the 6-face cross,
+ * otherwise the selected part's faces first, then the other visible boxes. Null over empty texture.
+ */
+export function faceAtTexturePx(ctx: StudioContext, px: number, py: number): { elementId: string; face: StudioFaceName } | null {
+  const proj = ctx.store.project;
+  const cross = getCanvasTexDims(ctx).cross;
+  if (cross) {
+    const box = proj.elements.find((e) => e.kind === 'box');
+    const cell = cubeCrossCellAt(px, py, cross);
+    return box && cell ? { elementId: box.id, face: cell.studioFace } : null;
+  }
+  const sel = selectedElement(ctx);
+  const boxes = proj.elements.filter((e): e is StudioBox => e.kind === 'box' && e.visible !== false);
+  boxes.sort((a, b) => Number(b === sel) - Number(a === sel));
+  for (const el of boxes) {
+    if (!ctx.showAllUvs && el !== sel) continue;
+    for (const face of facesOnActiveSlot(ctx, el)) {
+      const [x0, y0, x1, y1] = normalizeUv(el.faces[face].uv).rect;
+      if (px >= x0 && px < x1 && py >= y0 && py < y1) return { elementId: el.id, face };
+    }
+  }
+  return null;
+}
+
 export function projectOnActiveSlot(ctx: StudioContext): StudioProject {
   const proj = ctx.store.project;
   if (!proj.textures?.length) return proj;

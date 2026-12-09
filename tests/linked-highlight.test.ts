@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { syncSelectedFaceOverlay } from '../src/ui/studio/viewport-3d';
+import { syncHoverFaceOverlay, syncSelectedFaceOverlay } from '../src/ui/studio/viewport-3d';
 import type { StudioContext } from '../src/ui/studio/studio-state-and-shell';
 
 /** Two parts, two faces each: one triangle per face. */
@@ -13,6 +13,8 @@ function setup() {
     meshGroup: new THREE.Group(),
     mainMesh: new THREE.Mesh(geo),
     selFaceMesh: null,
+    hoverFaceLines: null,
+    hoverFaceKey: '',
     triElementIds: ['a', 'a', 'b', 'b'],
     triFaceNames: ['north', 'up', 'north', 'up'],
     selectedFace: 'up',
@@ -50,5 +52,27 @@ describe('linked highlight on the model', () => {
     ctx.selectedFace = null;
     syncSelectedFaceOverlay(ctx);
     expect(ctx.selFaceMesh).toBeNull();
+  });
+});
+
+describe('linked highlight from the texture', () => {
+  it('outlines the hovered face on the model, dashed, and rebuilds only when the face changes', () => {
+    const ctx = setup();
+    syncHoverFaceOverlay(ctx, { elementId: 'a', face: 'up' });
+    const lines = ctx.hoverFaceLines!;
+    expect(lines).toBeInstanceOf(THREE.LineSegments);
+    expect(lines.material).toBeInstanceOf(THREE.LineDashedMaterial);
+    expect(ctx.hoverFaceKey).toBe('a:up');
+    // Edges of triangle 1 (x = 1) only.
+    const xs = new Set(Array.from(lines.geometry.getAttribute('position').array).filter((_, i) => i % 3 === 0));
+    expect([...xs]).toEqual([1]);
+    syncHoverFaceOverlay(ctx, { elementId: 'a', face: 'up' });
+    expect(ctx.hoverFaceLines).toBe(lines);
+    syncHoverFaceOverlay(ctx, { elementId: 'b', face: 'north' });
+    expect(ctx.hoverFaceLines).not.toBe(lines);
+    expect(ctx.meshGroup.children).toHaveLength(1);
+    syncHoverFaceOverlay(ctx, null);
+    expect(ctx.hoverFaceLines).toBeNull();
+    expect(ctx.meshGroup.children).toHaveLength(0);
   });
 });

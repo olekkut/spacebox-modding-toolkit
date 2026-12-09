@@ -9,7 +9,7 @@ import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/spl
 import { StudioStore } from './studio-store';
 import { bindBlockExplorerAndIo, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
-  captureCompareSnap, ensureCompareSnap, getCanvasTexDims, getCurrentPaletteRgba,
+  captureCompareSnap, ensureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba,
   renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
@@ -29,7 +29,7 @@ import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointer
 import {
   allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastFloor, raycastMain,
   rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
-  syncGpuTextures, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
+  syncGpuTextures, syncHoverFaceOverlay, syncSelectedFaceOverlay, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
 } from './studio/viewport-3d';
 import { formatTexelPoint } from './studio/texel-readout';
 import { canvasBackgroundColor } from '../core/preferences';
@@ -176,6 +176,11 @@ export class ModelStudioPanel {
           ctx.state.selection.on(() => syncSelectedFaceOverlay(ctx)),
           ctx.state.tool.on((next, prev) => {
             if (next.editMode !== prev.editMode) syncSelectedFaceOverlay(ctx);
+          }),
+          // ... and the face under the pointer on the texture gets a dashed outline on the model.
+          ctx.state.hover.on((next, prev) => {
+            if (next.texel2d === prev.texel2d) return;
+            syncHoverFaceOverlay(ctx, next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
           }),
         );
         this.modeLine = mountModeLine(main, {

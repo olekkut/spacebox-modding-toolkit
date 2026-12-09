@@ -167,6 +167,9 @@ export interface StudioContext {
   selWire: THREE.LineSegments | null;
   /** Accent fill on the selected face of the selected part (Edit mode), linked to the texture's face outline. */
   selFaceMesh: THREE.Mesh | null;
+  /** Dashed outline on the model of the face under the pointer on the texture, and which face it is ('part:face'). */
+  hoverFaceLines: THREE.LineSegments | null;
+  hoverFaceKey: string;
   pivotMarker: THREE.Mesh;
   triElementIds: string[];
   triTextureIds: string[];
@@ -269,7 +272,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
     transformProxy: new THREE.Object3D(),
     boundsGroup: new THREE.Group(),
     meshGroup: new THREE.Group(),
-    mainMesh: null, modelWire: null, selWire: null, selFaceMesh: null,
+    mainMesh: null, modelWire: null, selWire: null, selFaceMesh: null, hoverFaceLines: null, hoverFaceKey: '',
     pivotMarker: null as unknown as THREE.Mesh,
     triElementIds: [], triTextureIds: [],
     raycaster: new THREE.Raycaster(),

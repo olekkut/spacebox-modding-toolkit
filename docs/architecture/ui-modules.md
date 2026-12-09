@@ -243,5 +243,7 @@ Build order (each step also delivers part of the balanced layout):
     (`syncSelectedFaceOverlay`, driven by the `selection` slice), matching its outline on the texture. The face under
     the pointer in 3D gets a dashed outline on the texture; the 3D hover is now tracked for every tool, with the brush
     outline only for Paint 3D.
-  - [ ] Linked highlight, texture side: hovering a UV rectangle outlines that face on the model.
+  - [x] Linked highlight, texture side: the face under the pointer on the texture (its cell in the 6-face cross, or
+    its UV rectangle) gets a dashed outline on the model, in both modes (`faceAtTexturePx`, `syncHoverFaceOverlay`,
+    driven by the `hover` slice).
 - [ ] 6. Remaining panels moved into modules; the big template removed.

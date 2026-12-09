@@ -458,6 +458,13 @@ export function rebuildMeshOnly(ctx: StudioContext): void {
     ctx.meshGroup.add(ctx.selWire);
   }
   syncSelectedFaceOverlay(ctx);
+  // The mesh was rebuilt: draw the texture-side hover outline again on the new triangles (an emptied key forces it).
+  const hoverKey = ctx.hoverFaceKey;
+  const sep = hoverKey.lastIndexOf(':');
+  if (sep > 0) {
+    ctx.hoverFaceKey = '';
+    syncHoverFaceOverlay(ctx, { elementId: hoverKey.slice(0, sep), face: hoverKey.slice(sep + 1) });
+  }
   requestStudioRender(ctx);
 }
 
@@ -553,6 +560,44 @@ export function raycastFloor(ctx: StudioContext, e: PointerEvent): THREE.Vector3
   );
   ctx.raycaster.setFromCamera(SCRATCH_NDC, ctx.camera);
   return ctx.raycaster.ray.intersectPlane(FLOOR_PLANE, SCRATCH_FLOOR);
+}
+
+/**
+ * Linked highlight, texture side: a dashed outline on the model around the face under the pointer on the texture
+ * (`target` null hides it). Rebuilt only when that face changes.
+ */
+export function syncHoverFaceOverlay(ctx: StudioContext, target: { elementId: string; face: string } | null): void {
+  const key = target ? `${target.elementId}:${target.face}` : '';
+  if (key === ctx.hoverFaceKey && (!key || ctx.hoverFaceLines)) return;
+  ctx.hoverFaceKey = key;
+  if (ctx.hoverFaceLines) {
+    ctx.meshGroup.remove(ctx.hoverFaceLines);
+    ctx.hoverFaceLines.geometry.dispose();
+    (ctx.hoverFaceLines.material as THREE.Material).dispose();
+    ctx.hoverFaceLines = null;
+    requestStudioRender(ctx);
+  }
+  const pos = ctx.mainMesh?.geometry.getAttribute('position');
+  if (!target || !pos) return;
+  const out: number[] = [];
+  for (let t = 0; t < ctx.triElementIds.length; t++) {
+    if (ctx.triElementIds[t] !== target.elementId || ctx.triFaceNames[t] !== target.face) continue;
+    for (let k = 0; k < 3; k++) out.push(pos.getX(t * 3 + k), pos.getY(t * 3 + k), pos.getZ(t * 3 + k));
+  }
+  if (!out.length) return;
+  const tris = new THREE.BufferGeometry();
+  tris.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  // Only the face's outer edges, not the diagonals between its triangles.
+  const edges = new THREE.EdgesGeometry(tris, 1);
+  tris.dispose();
+  ctx.hoverFaceLines = new THREE.LineSegments(
+    edges,
+    new THREE.LineDashedMaterial({ color: 0xffb35c, dashSize: 0.04, gapSize: 0.03, depthTest: false, transparent: true }),
+  );
+  ctx.hoverFaceLines.computeLineDistances();
+  ctx.hoverFaceLines.renderOrder = 26;
+  ctx.meshGroup.add(ctx.hoverFaceLines);
+  requestStudioRender(ctx);
 }
 
 /**
