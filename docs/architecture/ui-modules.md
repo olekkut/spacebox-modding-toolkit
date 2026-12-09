@@ -381,5 +381,7 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     `sbx.mod.layout.v1`), like the side columns of 3D Design. Folded, it is a 38 px column of section icons with the
     names as tooltips; automatic folds it when the Mod IDE is narrower than 900 px. The View ribbon tab has Section
     List (`mod.layout.nav`), which folds or opens it.
-  - [ ] Plugin layout presets for the Mod IDE (`registerLayoutPreset` is 3D Design only so far), and a mode toolbar
-    if the sections get modes of their own (today each section's own toolbar row plays that part).
+  - [x] Plugin layout presets for the Mod IDE: `registerLayoutPreset` with `workspace: 'mod'` and `nav` becomes a
+    `Layout: <label>` command that sets the section list (`modLayoutPresetCommands` in `src/ui/mod/mod-plugins.ts`).
+  - [ ] A mode toolbar, if the sections get modes of their own (today each section's own toolbar row plays that
+    part).

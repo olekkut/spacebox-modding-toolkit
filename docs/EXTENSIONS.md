@@ -329,6 +329,13 @@ Once the Mod IDE has been opened, every runtime context has `env.mod` (`ModPlugi
 New, Duplicate, Delete and Move Up / Down do. Change mod data through `env.store` as before; the open section redraws
 on store changes. `env.mod` is `undefined` until the Mod IDE has been opened, so check it.
 
+`registerLayoutPreset` with `workspace: 'mod'` adds a `Layout: <label>` command for the Mod IDE; `nav` sets the
+section list (`auto` folds it on narrow windows, `open`, `folded`):
+
+```ts
+ctx.registerLayoutPreset({ id: 'my-plugin.roomy', label: 'Roomy', workspace: 'mod', nav: 'folded' });
+```
+
 A panel that follows the selected item:
 
 ```ts

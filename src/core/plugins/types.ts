@@ -152,13 +152,16 @@ export type PluginToolbarSlot = 'studio.texture.paint' | 'studio.texture.edit';
 export interface PluginLayoutPreset {
   id: string;
   label: string;
-  workspace: 'studio';
+  /** `studio` presets use `center`, `uvShare`, `left` and `right`; `mod` presets use `nav`. */
+  workspace: 'studio' | 'mod';
   /** Balanced keeps the texture editor's share of the centre; classic keeps its width in pixels. */
   center?: 'balanced' | 'classic';
   /** Texture editor's share of the centre in balanced mode, 0.2 to 0.8. */
   uvShare?: number;
   left?: 'auto' | 'open' | 'folded';
   right?: 'auto' | 'open' | 'folded';
+  /** Mod IDE section list: automatic (folds on narrow windows), open or folded. */
+  nav?: 'auto' | 'open' | 'folded';
 }
 
 export interface PluginCommand {

@@ -1,17 +1,20 @@
 // The Mod IDE side of the plugin API (docs/EXTENSIONS.md, section 4.7). Once the Mod IDE is open, plugins get
 // `env.mod`: the open section and the shared selection as read-only views, a way to open a section, and the Mod IDE
-// commands. Plugin commands, menus and panels for the Mod IDE already work through the plugin host and the command
-// search; this adds what they need to follow and drive the workspace.
+// commands. Plugin layout presets for the Mod IDE become `Layout:` commands. Plugin commands, menus and panels for the
+// Mod IDE already work through the plugin host and the command search.
 
-import type { ModPluginApi, PluginStateView } from '../../core/plugins';
-import { appCommands } from '../commands/registry';
+import type { ModPluginApi, PluginRegistry, PluginStateView } from '../../core/plugins';
+import { appCommands, type Command } from '../commands/registry';
 import type { ToolkitPluginHost } from '../plugins/plugin-host';
 import type { Slice } from '../state/slice';
+import type { ModLayoutController } from './mod-layout';
 import type { ModState } from './mod-state';
 
 /** What the API needs from the Mod IDE hub. */
 export interface ModPluginHub {
   readonly state: ModState;
+  /** The section list's layout, once the hub is mounted. */
+  readonly layout?: ModLayoutController | null;
   hasSection(section: string): boolean;
   setSection(section: never): void;
 }
@@ -38,11 +41,38 @@ export function createModPluginApi(hub: ModPluginHub): ModPluginApi {
   };
 }
 
-/** Gives plugins `env.mod` for this hub. Returns the function that takes it away again. */
+/** `Layout: <label>` commands for the active plugins' Mod IDE layout presets. */
+export function modLayoutPresetCommands(registry: PluginRegistry, hub: ModPluginHub): Command[] {
+  return registry.getLayoutPresets('mod').map((preset) => ({
+    id: `plugin.layout.${preset.id}`,
+    label: `Layout: ${preset.label}`,
+    title: `Layout preset from the ${preset.pluginId} plugin`,
+    enabled: () => Boolean(hub.layout),
+    run: () => {
+      if (preset.nav) hub.layout?.setNav(preset.nav);
+    },
+  }));
+}
+
+/**
+ * Gives plugins `env.mod` for this hub and keeps the plugins' Mod IDE layout presets registered as commands. Returns
+ * the function that undoes both.
+ */
 export function bindModPlugins(hub: ModPluginHub, host: ToolkitPluginHost): () => void {
   const api = createModPluginApi(hub);
   host.setModApi(api);
+  let unregister: (() => void) | null = null;
+  const sync = () => {
+    unregister?.();
+    const cmds = modLayoutPresetCommands(host.registry, hub);
+    unregister = cmds.length ? appCommands.register(cmds) : null;
+  };
+  sync();
+  const offRegistry = host.registry.subscribe(sync);
   return () => {
+    offRegistry();
+    unregister?.();
+    unregister = null;
     if (host.getModApi() === api) host.setModApi(null);
   };
 }

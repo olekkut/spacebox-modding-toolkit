@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PluginRegistry } from '../src/core/plugins';
+import { PluginRegistry, type ToolkitPlugin } from '../src/core/plugins';
+import { appCommands } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
 import { bindModPlugins, createModPluginApi } from '../src/ui/mod/mod-plugins';
 import { ToolkitPluginHost, createPluginRuntimeContext } from '../src/ui/plugins';
@@ -53,5 +54,33 @@ describe('Mod IDE plugin API (env.mod)', () => {
     unbind();
     expect(host.getModApi()).toBeNull();
     expect(ctx.mod).toBeUndefined();
+  });
+
+  it('shows plugin Mod IDE layout presets as Layout: commands that set the section list', () => {
+    const registry = new PluginRegistry();
+    const host = new ToolkitPluginHost(registry);
+    const unbind = bindModPlugins(hub, host);
+    const plugin: ToolkitPlugin = {
+      manifest: {
+        id: 'test.mod-layouts', name: 'Mod layouts', version: '1.0.0', description: '', category: 'tool', scope: 'all',
+        defaultEnabled: true, capabilities: { layoutPresets: true },
+      },
+      activate: (p) => {
+        p.registerLayoutPreset({ id: 'roomy', label: 'Roomy', workspace: 'mod', nav: 'folded' });
+        p.registerLayoutPreset({ id: 'studio-only', label: 'Studio only', workspace: 'studio', left: 'folded' });
+      },
+    };
+    registry.register(plugin);
+    try {
+      expect(appCommands.get('plugin.layout.roomy')?.label).toBe('Layout: Roomy');
+      expect(appCommands.has('plugin.layout.studio-only')).toBe(false); // that one is for 3D Design
+      appCommands.run('plugin.layout.roomy');
+      expect(hub.layout?.prefs.nav).toBe('folded');
+      registry.disable('test.mod-layouts');
+      expect(appCommands.has('plugin.layout.roomy')).toBe(false);
+    } finally {
+      hub.layout?.setNav('auto');
+      unbind();
+    }
   });
 });
