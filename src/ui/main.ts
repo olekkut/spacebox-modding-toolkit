@@ -358,7 +358,7 @@ if (ver) {
 const footVer = document.getElementById('status-app-version');
 if (footVer) {
   const date = formatBuildDate(BUILD_INFO.date);
-  footVer.textContent = `${versionLabel(releaseChannel, BUILD_INFO, 'Epoch 0 Alpha')}${date ? ` · ${date}` : ''}`;
+  footVer.textContent = `${versionLabel(releaseChannel, BUILD_INFO, 'Epoch 0 Alpha')}${date ? ` (${date})` : ''}`;
   if (buildText) footVer.title = buildText;
 }
 document.getElementById('hdr-toggle-browser')?.addEventListener('click', () => triggerMenuAction('window:toggle-left'));

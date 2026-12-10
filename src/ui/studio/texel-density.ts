@@ -23,5 +23,5 @@ export function texelDensityWarning(el: StudioElement, reference: number | null)
   const parts: string[] = [];
   if (off.length) parts.push(`${off.join(', ')} px/block (model: ${fmt(reference)})`);
   if (stretched.length) parts.push(`stretched: ${stretched.join(', ')}`);
-  return parts.join(' · ');
+  return parts.join('; ');
 }

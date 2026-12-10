@@ -762,7 +762,7 @@ export class PreferencesDialog {
             <input type="checkbox" data-pf-check="wikiAddon.enabled" data-pf-plugin-enable="${escapeHtml(pluginRec.manifest.id)}"${wa.enabled ? ' checked' : ''} />
             <b>${escapeHtml(pluginRec.manifest.name)}</b>
           </label>
-          <span class="pf-addon-pill">Core Plugin · v${escapeHtml(pluginRec.manifest.version)}</span>
+          <span class="pf-addon-pill">Core Plugin v${escapeHtml(pluginRec.manifest.version)}</span>
           <span class="pf-addon-state ${wa.enabled ? 'on' : 'off'}">${wa.enabled ? 'Enabled' : 'Disabled'}</span>
         </div>
         <div class="pf-addon-desc">${escapeHtml(pluginRec.manifest.description)}</div>
@@ -876,7 +876,7 @@ export class PreferencesDialog {
             <input type="checkbox" data-pf-plugin-enable="${pid}"${pd.enabled ? ' checked' : ''} />
             <b>${escapeHtml(m.name)}</b>
           </label>
-          <span class="pf-addon-pill">${m.builtIn ? 'Core Plugin' : 'Extension'} · v${escapeHtml(m.version)}</span>
+          <span class="pf-addon-pill">${m.builtIn ? 'Core Plugin' : 'Extension'} v${escapeHtml(m.version)}</span>
           <span class="pf-addon-state ${pd.enabled ? 'on' : 'off'}">${pd.enabled ? 'Enabled' : 'Disabled'}</span>
         </div>
         <div class="pf-addon-desc">${escapeHtml(m.description)}</div>

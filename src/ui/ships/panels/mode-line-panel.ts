@@ -1,10 +1,11 @@
 // Ship Builder mode line (docs/architecture/ui-modules.md, Ship Builder step 5): one thin status line along the bottom
 // of the viewport with the exact current values, e.g.
-// `Remap · Source stone_bricks (3 ids) · 989 blocks · 23×9×29 · 4 chunks` or `Place · Hull Block · Facing Up · Roll 90°`.
+// Remap | Source stone_bricks (3 ids) | 989 blocks | 23×9×29 | 4 chunks, or Place | Hull Block | Facing Up | Roll 90°.
 // It only reads the shared slices and the builder's results.
 
 import type { Tool } from '../../../viewer/viewer';
 import type { PanelDef } from '../../workspace/panel';
+import { setModeLineItems } from '../../workspace/mode-line-items';
 import type { ShipState } from '../ship-state';
 
 export const SHIP_MODE_LINE_ID = 'ships-mode-line';
@@ -61,11 +62,11 @@ export function modeLinePanel(deps: ShipModeLineDeps): PanelDef {
       host.appendChild(line);
       let shown = '';
       const render = () => {
-        const text = shipModeLineItems(deps.state, deps.read()).join(' · ');
+        const items = shipModeLineItems(deps.state, deps.read());
+        const text = items.join('\n');
         if (text === shown) return;
         shown = text;
-        line.textContent = text;
-        line.title = text;
+        setModeLineItems(line, items);
       };
       const offs = [
         deps.state.tool.on(render),

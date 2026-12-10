@@ -97,7 +97,7 @@ export function balancedUvWidth(centerPx: number, share: number): number {
   return Math.min(centerPx - MIN_VIEW_PX, Math.max(MIN_VIEW_PX, want));
 }
 
-const SIDE_LABELS = { left: 'Blocks · Transform', right: 'Parts · Block · Palette · Textures' } as const;
+const SIDE_LABELS = { left: 'Blocks, Transform', right: 'Parts, Block, Palette, Textures' } as const;
 
 /** Applies the layout to the 3D Design columns and keeps it applied as the window changes size. */
 export class StudioLayoutController {

@@ -284,7 +284,7 @@ export class ShipsConfigPanel {
           <div class="dcc-pane-hdr">
             <div style="display:flex;align-items:center;gap:6px;">
               ${iconSvg('fileJson', 13)}
-              <span>ships.json — ShipPhysicsSettings</span>
+              <span>ships.json: ShipPhysicsSettings</span>
             </div>
             <button type="button" id="ships-cfg-raw-btn" class="dcc-icon-btn" title="Edit Raw ships.json">{ } Raw JSON</button>
           </div>
@@ -417,7 +417,7 @@ export class ShipsConfigPanel {
       this.rawJsonModal = null;
     }
     this.rawJsonModal = new RawJsonEditorComponent({
-      title: 'Raw ships.json — ShipPhysicsSettings',
+      title: 'Raw ships.json: ShipPhysicsSettings',
       filePath: 'ships.json',
       initialValue: serializeShipPhysicsJson(raw),
       onApply: (parsed) => {

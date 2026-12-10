@@ -270,7 +270,7 @@ export class ModPackHubPanel {
       <div id="mh-starter-modal" class="st-modal" role="dialog" aria-modal="true" aria-label="New 3D Block">
         <div class="st-cardbox">
           <h2>Create a New 3D Block</h2>
-          <div class="muted" style="font-size:12px">Pick a starter silhouette — you can refine its 3D boxes, cylinders, pivots, and pixel textures immediately.</div>
+          <div class="muted" style="font-size:12px">Pick a starter shape, then edit its boxes, cylinders, pivots and pixel textures.</div>
           <div class="st-cards" id="mh-tpl-cards">${starterCards}</div>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
             <button id="mh-tpl-cancel" type="button">Cancel</button>

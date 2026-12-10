@@ -129,7 +129,7 @@ export function bindViewportPointer(ctx: StudioContext, host: HTMLElement): View
     if (el) {
       const b = getElementBounds(el);
       const p = hit.point;
-      ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px · at ${formatTexelPoint(p.x, p.y, p.z)}`;
+      ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px, at ${formatTexelPoint(p.x, p.y, p.z)}`;
       ro.style.display = '';
     } else {
       ro.style.display = 'none';

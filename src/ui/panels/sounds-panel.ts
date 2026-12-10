@@ -358,7 +358,7 @@ export class SoundsPanel {
                 </div>
                 ${
                   selectedReadOnly
-                    ? `<div style="padding:4px 8px;font-size:10.5px;color:var(--dim);">Read-only install asset — playable for reference and excluded from mod exports.</div>`
+                    ? `<div style="padding:4px 8px;font-size:10.5px;color:var(--dim);">Read-only game file: you can play it for reference, and mod exports leave it out.</div>`
                     : ''
                 }
                 <div style="padding:6px 8px;">

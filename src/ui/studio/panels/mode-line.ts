@@ -1,9 +1,10 @@
 // Mode line: one thin status line under the texture editor and the 3D view with the exact current values, e.g.
-// `Edit · Move · Part "Lid" · Face north · lid.png 32×32 · Texel 12, 7 · Grid 1/16 · Snap on`.
+// Edit | Move | Part "Lid" | Face north | lid.png 32×32 | Texel 12, 7 | Grid 1/16 | Snap on.
 // It only reads shared state (docs/architecture/ui-modules.md, sections 3.2 and 3.3).
 
 import { STUDIO_TO_SPACEBOX_FACE, type StudioFaceName } from '../../../core/model-studio';
 import type { PanelInstance } from '../../workspace/panel';
+import { setModeLineItems } from '../../workspace/mode-line-items';
 import type { StudioState, StudioToolState } from '../studio-state';
 
 export const MODE_LINE_ID = 'st-mode-line';
@@ -86,11 +87,10 @@ export function mountModeLine(host: HTMLElement, deps: ModeLineDeps): PanelInsta
         ? { px: hover.texel3d.px, py: hover.texel3d.py, face: spaceboxFaceName(hover.texel3d.face) }
         : null;
     const items = modeLineItems({ tool: s.tool.get(), face: s.selection.get().face, texel, ...deps.read() });
-    const text = items.join('  ·  ');
+    const text = items.join('\n');
     if (text === shown) return;
     shown = text;
-    line.textContent = text;
-    line.title = items.join('\n');
+    setModeLineItems(line, items);
   };
 
   // Pointer moves change the hover slice many times a frame: update at most every 16 ms. A timer, not an animation

@@ -487,7 +487,7 @@ export class TexturePackPanel {
         <div id="tp-install-ref-section" style="border-top:1px solid var(--line);background:var(--panel);">
           <div class="dcc-pane-hdr" style="background:var(--panel2);">
             <span style="display:inline-flex;align-items:center;gap:5px;">${iconSvg('lock', 11)} Reference Install Textures (Read-Only)</span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(filteredRefs.length)} install reference textures (UI / Effects / Items — never exported unless overridden)</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(filteredRefs.length)} install reference textures (UI, Effects, Items; exported only when overridden)</span>
           </div>
           ${
             installRefs.length === 0
@@ -1123,7 +1123,7 @@ export class TexturePackPanel {
       this.rawJsonModal = null;
     }
     this.rawJsonModal = new RawJsonEditorComponent({
-      title: 'Raw Texture Pack Metadata — pack.json',
+      title: 'Raw Texture Pack Metadata: pack.json',
       filePath: 'pack.json',
       initialValue: this.store.entities.packConfig,
       onApply: (parsed) => {

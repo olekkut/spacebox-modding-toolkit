@@ -316,7 +316,7 @@ export function createWorkspaceShell(opts: {
                   ships.renderPicker();
                 }
                 status(
-                  `Synced ${studioStore.workspace.modName} (${studioStore.workspace.projects.length} blocks) to Ship Builder — selected ${targetKey}`,
+                  `Synced ${studioStore.workspace.modName} (${studioStore.workspace.projects.length} blocks) to Ship Builder, selected ${targetKey}`,
                 );
               });
             },
@@ -519,7 +519,7 @@ export function createWorkspaceShell(opts: {
     const text = document.getElementById('app-state-text');
     const pill = document.getElementById('app-state-pill');
     const recentAutosave = studioStore.lastAutosaveAt > 0 && Date.now() - studioStore.lastAutosaveAt < 30000;
-    const msg = working ? (label ? `Applying: ${label}...` : 'Applying changes...') : recentAutosave ? 'Autosaved · Ready' : 'Ready';
+    const msg = working ? (label ? `Applying: ${label}...` : 'Applying changes...') : recentAutosave ? 'Autosaved' : 'Ready';
     if (dot) dot.style.background = working ? '#d9a54c' : '#68b86a';
     if (text) {
       text.textContent = msg;
@@ -533,7 +533,7 @@ export function createWorkspaceShell(opts: {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     if (studioStore.isWorking()) return;
     const text = document.getElementById('app-state-text');
-    if (text) text.textContent = 'Autosaved · Ready';
+    if (text) text.textContent = 'Autosaved';
   });
 
   studioStore.subscribe((kind) => {
@@ -543,7 +543,7 @@ export function createWorkspaceShell(opts: {
     if (kind !== 'saved' && kind !== 'block') {
       modShipsStale = true;
       if (activeWs === 'ships' && ships.state.syncModToShips) syncModToShipsNow(false);
-      else if (activeWs !== 'ships' && studioStore.dirty) status('Unsaved mod edits — Export or Save Folder');
+      else if (activeWs !== 'ships' && studioStore.dirty) status('Unsaved mod edits: Export or Save Folder to keep them');
     }
   });
 

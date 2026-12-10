@@ -53,7 +53,7 @@ export class BiomesTabPanel implements GenerationTab {
     if (!id) return null;
     const filePath = `Generation/Biomes/${id}.json`;
     return {
-      title: `Raw Biome JSON — ${id}`,
+      title: `Raw Biome JSON: ${id}`,
       filePath,
       value: this.store.entities.biomes.get(id),
       apply: (parsed) => {
@@ -109,7 +109,7 @@ export class BiomesTabPanel implements GenerationTab {
         <!-- Right: Biome Inspector -->
         <div class="dcc-pane" style="overflow-y:auto;background:var(--panel);display:flex;flex-direction:column;">
           <div class="dcc-pane-hdr">
-            <span>Biome Attributes — ${escapeHtml(b.Id)}</span>
+            <span>Biome Attributes: ${escapeHtml(b.Id)}</span>
             <button type="button" id="gen-biome-del-btn" class="btn-danger" style="padding:2px 8px;font-size:10px;">Delete Biome</button>
           </div>
           <div class="dcc-sec">

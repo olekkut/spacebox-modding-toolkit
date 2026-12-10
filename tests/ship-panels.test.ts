@@ -130,12 +130,13 @@ describe('Ship Builder mode line', () => {
       changes: [(fn) => { fire = fn; return () => { fire = () => {}; }; }],
     }).mount(host);
     const line = host.querySelector(`#${SHIP_MODE_LINE_ID}`);
-    expect(line.textContent).toBe('Remap · No source block picked · No structure');
+    const text = () => line.children.map((c: { textContent: string }) => c.textContent).join(' | ');
+    expect(text()).toBe('Remap | No source block picked | No structure');
     st.tool.set({ tool: 'erase' });
-    expect(line.textContent).toBe('Erase · No structure');
+    expect(text()).toBe('Erase | No structure');
     blocks = 12;
     fire();
-    expect(line.textContent).toBe('Erase · 12 blocks · 1×1×1 · 1 chunk');
+    expect(text()).toBe('Erase | 12 blocks | 1×1×1 | 1 chunk');
     inst.dispose();
     expect(host.querySelector(`#${SHIP_MODE_LINE_ID}`)).toBeNull();
   });

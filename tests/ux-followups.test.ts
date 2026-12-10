@@ -26,7 +26,7 @@ describe('build stamp labels', () => {
   it('describes the build with its number, commit and UTC update date', () => {
     expect(formatBuildDate(build.date)).toBe('2026-12-08');
     expect(formatBuildDate('not a date')).toBe('');
-    expect(buildDescription(build)).toBe('Build 412 · commit a0181e7 · updated 2026-12-08');
+    expect(buildDescription(build)).toBe('Build 412, commit a0181e7, updated 2026-12-08');
     expect(buildDescription({ number: null, sha: '', date: '' })).toBe('');
   });
 });

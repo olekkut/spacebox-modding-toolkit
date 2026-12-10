@@ -47,9 +47,9 @@ describe('mode line', () => {
         texelAt: (px, py) => ({ px: px % 8, py: py % 8, face: 'Back' }),
         changes: [(fn) => { changed.add(fn); return () => changed.delete(fn); }],
       });
-      const text = () => (host.children[0] as MockElement).textContent;
+      const text = () => (host.children[0] as MockElement).children.map((c) => c.textContent).join(' | ');
       expect((host.children[0] as MockElement).id).toBe(MODE_LINE_ID);
-      expect(text()).toBe('Edit  ·  Move  ·  Part "a"  ·  Grid 1/4  ·  Snap off');
+      expect(text()).toBe('Edit | Move | Part "a" | Grid 1/4 | Snap off');
 
       // Old code writing plain fields reaches the line through the bridged slices.
       ctx.vpTool = 'rotate';
@@ -58,7 +58,7 @@ describe('mode line', () => {
       ctx.hover2dPx = [10, 3];
       expect(state.selection.get()).toEqual({ partId: 'b', face: 'up' });
       vi.advanceTimersByTime(20);
-      expect(text()).toBe('Edit  ·  Rotate  ·  Part "b"  ·  Face Up  ·  Texel 2, 3 (Back)  ·  Grid 1/4  ·  Snap off');
+      expect(text()).toBe('Edit | Rotate | Part "b" | Face Up | Texel 2, 3 (Back) | Grid 1/4 | Snap off');
 
       snap = true;
       for (const fn of changed) fn();

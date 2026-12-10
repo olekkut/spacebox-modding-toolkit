@@ -1621,7 +1621,7 @@ export class BlocksPanel {
       this.rawJsonModal = null;
     }
     this.rawJsonModal = new RawJsonEditorComponent({
-      title: `Raw Block JSON — ${project.meta.blockId}`,
+      title: `Raw Block JSON: ${project.meta.blockId}`,
       filePath: `Blocks/${project.meta.category || 'Custom'}/${project.meta.blockId}/${project.meta.blockId}.json`,
       initialValue: this.toBlockJSON(project),
       onApply: (parsed) => {

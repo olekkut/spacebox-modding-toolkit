@@ -66,7 +66,7 @@ export class AsteroidsTabPanel implements GenerationTab {
     if (!id) return null;
     const filePath = `Generation/Asteroids/${id}.json`;
     return {
-      title: `Raw Asteroid JSON — ${id}`,
+      title: `Raw Asteroid JSON: ${id}`,
       filePath,
       value: this.store.entities.asteroids.get(id),
       apply: (parsed) => {

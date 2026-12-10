@@ -552,7 +552,7 @@ export function renderCanvas2d(ctx: StudioContext): void {
         const parts: string[] = [cell.spaceboxFace];
         if (cw >= 90 && res) parts.push(res);
         if (cell.sharedWith.length) parts.push(cw >= 130 ? `shared x${cell.sharedWith.length + 1}` : '\u21c4');
-        const lbl = parts.join(' \u00b7 ');
+        const lbl = parts.join(', ');
         const tw = Math.min(cw - 2, lbl.length * 6 + 6);
         ctx2d.fillStyle = 'rgba(14, 14, 18, 0.72)';
         ctx2d.fillRect(x0 + 1, y0 + 1, tw, 13);
