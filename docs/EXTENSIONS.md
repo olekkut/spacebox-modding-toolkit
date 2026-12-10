@@ -270,7 +270,7 @@ greys it out. A plugin command cannot take the id of a built-in command.
 texture editor's share of the centre, `classic` its width), `uvShare` (0.2 to 0.8), and `left` / `right` (`auto`,
 `open`, `folded`).
 
-Example: a toolbar button that flips the layer being painted, a layout, and a panel that follows the brush. The
+Example: a toolbar button that flips the layer being painted, and a layout. The
 built-in **Texture Helpers (example)** plugin (`src/ui/plugins/texture-helpers-plugin.ts`, off by default, turn it on
 in Preferences > Add-ons) is this code:
 
@@ -298,17 +298,23 @@ activate(ctx) {
     id: 'texture-helpers.paint-focus', label: 'Paint focus', workspace: 'studio',
     center: 'balanced', uvShare: 0.65, left: 'folded',
   });
-  ctx.registerPanel({
-    id: 'texture-helpers.brush', title: 'Brush', workspace: 'studio', defaultZone: 'right',
-    mount: (container, env) => {
-      const el = container as HTMLElement;
-      if (!env.studio) return;
-      const draw = (t: StudioToolSnapshot) => { el.textContent = `${t.colorHex} · ${t.brushSize}px`; };
-      draw(env.studio.tool.get());
-      return env.studio.tool.on(draw); // the remover is the panel's dispose
-    },
-  });
 }
+```
+
+A plugin panel follows the shared tool state the same way: draw once, then return the remover from `env.studio.tool.on`
+as the panel's dispose:
+
+```ts
+ctx.registerPanel({
+  id: 'my-plugin.layer', title: 'Layer', workspace: 'studio', defaultZone: 'right',
+  mount: (container, env) => {
+    const el = container as HTMLElement;
+    if (!env.studio) return;
+    const draw = (t: StudioToolSnapshot) => { el.textContent = `Painting the ${t.layer} layer`; };
+    draw(env.studio.tool.get());
+    return env.studio.tool.on(draw);
+  },
+});
 ```
 
 Test it with `bindStudioPlugins(ctx, { host, layout })` from `src/ui/studio/studio-plugins.ts` on a studio context and

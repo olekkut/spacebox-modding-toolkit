@@ -50,8 +50,6 @@ export function createStudioTextureEditorPanel(ctx: StudioContext): PanelDef {
         toolbar?.dispose();
         toolbar = null;
         for (const off of offs.splice(0)) off();
-        ctx.colorPicker?.destroy();
-        ctx.colorPicker = null;
       };
     },
     refresh() {

@@ -16,6 +16,11 @@ export interface PaletteDeps {
   setColor(hex: string): void;
   /** Swatches always offered under the texture's own colours. */
   presets: readonly string[];
+  /**
+   * Mounts the full colour picker (colour field, hue, opacity, hex, RGB and HSL) at the top of the window and returns
+   * its remover. Without it the window shows a colour chip and a hex field.
+   */
+  picker?(host: HTMLElement): () => void;
 }
 
 export const PALETTE_PANEL_ID = 'studio.palette';
@@ -43,7 +48,8 @@ export function createPalettePanel(deps: PaletteDeps): PanelDef {
     mount(host) {
       host.innerHTML = `
         <div class="pal-strip" id="st-pal">
-          <div class="pal-cur">
+          ${deps.picker ? '<div class="pal-picker" id="st-pal-picker"></div>' : ''}
+          <div class="pal-cur"${deps.picker ? ' style="display:none"' : ''}>
             <span class="pal-chip" id="st-pal-chip"></span>
             <input id="st-pal-hex" type="text" spellcheck="false" maxlength="7" aria-label="Paint colour (hex)" />
           </div>
@@ -57,6 +63,8 @@ export function createPalettePanel(deps: PaletteDeps): PanelDef {
       const texGrid = host.querySelector<HTMLElement>('#st-pal-tex')!;
       const presetGrid = host.querySelector<HTMLElement>('#st-pal-presets')!;
       let texCols: string[] = [];
+      const pickerHost = host.querySelector<HTMLElement>('#st-pal-picker');
+      const offPicker = pickerHost && deps.picker ? deps.picker(pickerHost) : null;
 
       const showCurrent = () => {
         const cur = deps.state.tool.get().colorHex.toLowerCase();
@@ -113,6 +121,7 @@ export function createPalettePanel(deps: PaletteDeps): PanelDef {
           showCurrent();
         },
         dispose: () => {
+          offPicker?.();
           offTool();
           offStore();
           host.removeEventListener('click', onClick);

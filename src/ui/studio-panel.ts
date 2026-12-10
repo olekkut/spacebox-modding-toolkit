@@ -36,11 +36,12 @@ import { createTextureCanvasService } from './studio/services/texture-canvas-ser
 import { createViewportService } from './studio/services/viewport-service';
 import { gridStepLabel } from '../core/studio/grid-snap';
 import type { PanelInstance } from './workspace/panel';
-import { PRESET_COLORS } from './components/color-picker';
+import { CompactColorPicker, PRESET_COLORS } from './components/color-picker';
 import { mountPanel, type PanelDef } from './workspace/panel';
 import { createPalettePanel } from './studio/panels/palette-panel';
 import { createHistoryPanel } from './studio/panels/history-panel';
-import { setActiveColor } from './studio/pixel-painter';
+import { createBrushPanel } from './studio/panels/brush-panel';
+import { setActiveColor, setBrushSize, setDrawTool } from './studio/pixel-painter';
 
 import {
   applyModalDeltaToSelected, applyOrbitKeymap,
@@ -219,6 +220,49 @@ export class ModelStudioPanel {
         textureRgba: () => getCurrentPaletteRgba(ctx),
         setColor: (hex) => setActiveColor(ctx, hex),
         presets: PRESET_COLORS,
+        picker: (host) => {
+          const picker = new CompactColorPicker({
+            host,
+            swatches: false,
+            initialColor: ctx.colorHex,
+            initialOpacity: ctx.brushOpacity,
+            onChange: (hex, op) => setActiveColor(ctx, hex, op),
+            onPickTool: () => setDrawTool(ctx, 'eyedropper'),
+          });
+          ctx.colorPicker = picker;
+          const off = ctx.state.tool.on((next, prev) => {
+            if (next.opacity !== prev.opacity) picker.setOpacity(next.opacity, true);
+          });
+          return () => {
+            off();
+            picker.destroy();
+            if (ctx.colorPicker === picker) ctx.colorPicker = null;
+          };
+        },
+      }),
+      createBrushPanel({
+        state: ctx.state,
+        setSize: (px) => setBrushSize(ctx, px),
+        setOpacity: (op) => setActiveColor(ctx, ctx.colorHex, op),
+        options: () => ({
+          strength: ctx.toolStrength,
+          shadeDir: ctx.shadeDir,
+          fillShapes: ctx.fillShapes,
+          symmetry: ctx.symmetryMode,
+          lockAlpha: ctx.lockAlpha,
+          clipToFace: ctx.clipToFace,
+        }),
+        setOptions: (p) => {
+          if (p.strength !== undefined) ctx.toolStrength = Math.max(0.05, Math.min(1, p.strength));
+          if (p.shadeDir) ctx.shadeDir = p.shadeDir;
+          if (p.fillShapes !== undefined) ctx.fillShapes = p.fillShapes;
+          if (p.lockAlpha !== undefined) ctx.lockAlpha = p.lockAlpha;
+          if (p.clipToFace !== undefined) ctx.clipToFace = p.clipToFace;
+          if (p.symmetry) {
+            ctx.symmetryMode = p.symmetry;
+            ctx.texCanvas?.render();
+          }
+        },
       }),
       createHistoryPanel({
         timeline: () => ctx.store.historyTimeline(),

@@ -10,10 +10,9 @@ import {
 } from '../../core/model-studio';
 import {
   applyShapeTool, bucketFill, shiftTexturePixels, stampBrushDab, strokeBrushLine,
-  type PixelPaintOpts, type PixelTool, type SymmetryMode,
+  type PixelPaintOpts, type PixelTool,
 } from '../../core/pixel-paint';
 import { blockThumbCache } from '../block-thumb-renderer';
-import { CompactColorPicker } from '../components/color-picker';
 import {
   captureCompareSnap, effectiveZoom, ensureCompareSnap, findFaceClipRect2d,
   findFaceClipRect3d, getCanvasTexDims, getCurrentPaletteRgba, renderCanvas2d, renderMini3dCanvas,
@@ -146,12 +145,6 @@ export function setDrawTool(ctx: StudioContext, tool: DrawTool): void {
   ctx.root.querySelectorAll('#st-draw-tools button').forEach((b) =>
     setPressed(b, (b as HTMLButtonElement).dataset.dtool === tool),
   );
-  const strWrap = ctx.root.querySelector<HTMLElement>('#st-strength-wrap');
-  if (strWrap) strWrap.style.display = tool === 'shade' || tool === 'noise' ? '' : 'none';
-  const shadeBtn = ctx.root.querySelector<HTMLElement>('#st-shade-dir');
-  if (shadeBtn) shadeBtn.style.display = tool === 'shade' ? '' : 'none';
-  const fillWrap = ctx.root.querySelector<HTMLElement>('#st-shape-fill-wrap');
-  if (fillWrap) fillWrap.style.display = tool === 'rect' || tool === 'circle' ? '' : 'none';
 }
 
 export function setActiveLayer(ctx: StudioContext, layer: TextureLayer): void {
@@ -259,14 +252,6 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     if (btn) setViewLayout(ctx, btn.dataset.view as ViewLayoutMode);
   });
 
-  ctx.colorPicker = new CompactColorPicker({
-    host: qIn(host, '#st-color-picker-host'),
-    initialColor: ctx.colorHex,
-    initialOpacity: ctx.brushOpacity,
-    onChange: (hex, op) => setActiveColor(ctx, hex, op),
-    onPickTool: () => setDrawTool(ctx, 'eyedropper'),
-  });
-
   qIn(host, '#st-cubemap-seg').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cubemap]');
     if (!btn) return;
@@ -348,23 +333,6 @@ export function bindTextureEditorEvents(ctx: StudioContext, host: ParentNode): v
     if (btn) setDrawTool(ctx, btn.dataset.dtool as DrawTool);
   });
   qIn(host, '#st-color').addEventListener('input', (e) => setActiveColor(ctx, (e.target as HTMLInputElement).value));
-  qIn(host, '#st-brush').addEventListener('change', (e) => setBrushSize(ctx, Number((e.target as HTMLSelectElement).value) || 1));
-  qIn(host, '#st-brush-px').addEventListener('input', (e) => setBrushSize(ctx, Number((e.target as HTMLInputElement).value) || 1));
-  qIn(host, '#st-opacity').addEventListener('input', (e) => {
-    const pct = Math.max(5, Math.min(100, Number((e.target as HTMLInputElement).value) || 100));
-    ctx.brushOpacity = pct / 100;
-  });
-  qIn(host, '#st-strength').addEventListener('input', (e) => {
-    ctx.toolStrength = Math.max(0.05, Math.min(1, (Number((e.target as HTMLInputElement).value) || 25) / 100));
-  });
-  qIn(host, '#st-shade-dir').addEventListener('click', (e) => {
-    ctx.shadeDir = ctx.shadeDir === 'lighten' ? 'darken' : 'lighten';
-    (e.target as HTMLButtonElement).textContent = ctx.shadeDir === 'lighten' ? 'Lighten' : 'Darken';
-  });
-  qIn(host, '#st-shape-fill').addEventListener('change', (e) => { ctx.fillShapes = (e.target as HTMLInputElement).checked; });
-  qIn(host, '#st-sym-mode').addEventListener('change', (e) => { ctx.symmetryMode = (e.target as HTMLSelectElement).value as SymmetryMode; renderCanvas2d(ctx); });
-  qIn(host, '#st-lock-alpha').addEventListener('change', (e) => { ctx.lockAlpha = (e.target as HTMLInputElement).checked; });
-  qIn(host, '#st-clip-face').addEventListener('change', (e) => { ctx.clipToFace = (e.target as HTMLInputElement).checked; });
   qIn(host, '#st-uv-vis').addEventListener('change', (e) => { ctx.showUvOverlay = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
   qIn(host, '#st-tiles-vis').addEventListener('change', (e) => { ctx.showTileGuides = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });
   qIn(host, '#st-grid2d-toggle').addEventListener('change', (e) => { ctx.showPixelGrid = (e.target as HTMLInputElement).checked; renderCanvas2d(ctx); });

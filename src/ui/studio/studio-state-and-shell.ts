@@ -132,6 +132,9 @@ export interface StudioContext {
   autoRotate: boolean;
   showCellBounds: boolean;
   showMeshWire: boolean;
+  /** Pixel grid on the model while the Paint 3D tool is active (paint-grid-3d.ts). */
+  showPaintGrid3d: boolean;
+  paintGridMesh: THREE.Mesh | null;
   drawTool: DrawTool;
   viewLayout: ViewLayoutMode;
   showUvOverlay: boolean;
@@ -271,7 +274,7 @@ export function createStudioContext(root: HTMLElement, store: StudioStore, cb: S
     inspectorTab: 'parts', blockPropsPanel: null, blocksPanel: null, transformPanel: null, texturesPanel: null, textureEditorPanel: null, viewportPanel: null, texCanvas: null, viewportSvc: null,
     vpTool: 'translate', gizmoSpace: 'world', snapGrid: snapPrefs.on, gridSteps: snapPrefs.steps, snapInvert: false,
     previewInactive: false,
-    autoRotate: false, showCellBounds: true, showMeshWire: false,
+    autoRotate: false, showCellBounds: true, showMeshWire: false, showPaintGrid3d: true, paintGridMesh: null,
     drawTool: 'pencil', viewLayout: 'split', showUvOverlay: true, showTileGuides: true, showPixelGrid: true,
     brushSize: 1, brushOpacity: 1, toolStrength: 0.25, shadeDir: 'lighten',
     fillShapes: false, lockAlpha: false, symmetryMode: 'off', clipToFace: false,

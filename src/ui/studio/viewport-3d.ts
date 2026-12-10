@@ -17,6 +17,7 @@ import { mountInlineProgress } from '../components/progress-bar';
 import { createFadingBlockGrid } from '../preview/preview-utils';
 import { hasTranslucentAlpha, q, selectedElement, type StudioContext } from './studio-state-and-shell';
 import { containFov } from './viewport-fit';
+import { syncPaintGrid } from './paint-grid-3d';
 
 interface StudioViewportRuntime {
   needsRender: boolean;
@@ -432,6 +433,7 @@ export function rebuildMeshOnly(ctx: StudioContext): void {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(compiled.uvs, 2));
   ctx.mainMesh = new THREE.Mesh(geo, meshMaterials(ctx, geo, compiled.triTextureIds));
   ctx.meshGroup.add(ctx.mainMesh);
+  syncPaintGrid(ctx);
 
   if (ctx.showMeshWire) {
     ctx.modelWire = new THREE.LineSegments(
@@ -596,6 +598,56 @@ export function syncHoverFaceOverlay(ctx: StudioContext, target: { elementId: st
   requestStudioRender(ctx);
 }
 
+const SCRATCH_DU = new THREE.Vector3();
+const SCRATCH_DV = new THREE.Vector3();
+
+/**
+ * Snaps the brush outline to the texels the brush will paint: centred on the brush's square of texels around (px, py)
+ * and lined up with the texture's axes on this triangle, so painting on the model goes pixel by pixel.
+ * `normal` is the hit normal in world space. Returns false when the triangle's UVs cannot place it.
+ */
+export function placeTexelCursor(
+  ctx: Pick<StudioContext, 'mainMesh' | 'brushSize'>, mesh: THREE.Object3D, hit: THREE.Intersection,
+  w: number, h: number, px: number, py: number, normal: THREE.Vector3,
+): boolean {
+  const main = ctx.mainMesh;
+  if (!main || hit.faceIndex == null || !hit.uv) return false;
+  const pos = main.geometry.getAttribute('position');
+  const uv = main.geometry.getAttribute('uv');
+  const i0 = hit.faceIndex * 3;
+  if (!pos || !uv || i0 + 2 >= pos.count) return false;
+  SCRATCH_P0.fromBufferAttribute(pos, i0).applyMatrix4(main.matrixWorld);
+  SCRATCH_P1.fromBufferAttribute(pos, i0 + 1).applyMatrix4(main.matrixWorld).sub(SCRATCH_P0);
+  SCRATCH_P2.fromBufferAttribute(pos, i0 + 2).applyMatrix4(main.matrixWorld).sub(SCRATCH_P0);
+  // Texel coordinates (u right, v up) of the triangle's corners.
+  const u0 = uv.getX(i0) * w, v0 = uv.getY(i0) * h;
+  const du1 = uv.getX(i0 + 1) * w - u0, dv1 = uv.getY(i0 + 1) * h - v0;
+  const du2 = uv.getX(i0 + 2) * w - u0, dv2 = uv.getY(i0 + 2) * h - v0;
+  const det = du1 * dv2 - du2 * dv1;
+  if (Math.abs(det) < 1e-6) return false;
+  // World step of one texel along u and along v.
+  SCRATCH_DU.copy(SCRATCH_P1).multiplyScalar(dv2).addScaledVector(SCRATCH_P2, -dv1).divideScalar(det);
+  SCRATCH_DV.copy(SCRATCH_P2).multiplyScalar(du1).addScaledVector(SCRATCH_P1, -du2).divideScalar(det);
+  const lu = SCRATCH_DU.length(), lv = SCRATCH_DV.length();
+  if (!(lu > 1e-7) || !(lv > 1e-7)) return false;
+  // The brush paints texels px + minOff .. px + minOff + size - 1 (stampBrushDab); aim at the middle of that square,
+  // in the same repeat of the texture as the hit.
+  const size = Math.max(1, Math.round(ctx.brushSize));
+  const minOff = -Math.floor((size - 1) / 2);
+  const tu = Math.floor(hit.uv.x) * w + px + minOff + size / 2;
+  const tv = Math.floor(hit.uv.y) * h + h - (py + minOff + size / 2);
+  mesh.position.copy(SCRATCH_P0)
+    .addScaledVector(SCRATCH_DU, tu - u0)
+    .addScaledVector(SCRATCH_DV, tv - v0)
+    .addScaledVector(normal, 0.0025);
+  SCRATCH_TANGENT.copy(SCRATCH_DU).normalize();
+  SCRATCH_BITANGENT.crossVectors(normal, SCRATCH_TANGENT).normalize();
+  SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, normal);
+  mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
+  mesh.scale.set(lu * size, lv * size, 1);
+  return true;
+}
+
 /**
  * Tracks the texel, face and part under the pointer on the model (`ctx.hover3dTexel`). With `showCursor` (the Paint 3D
  * tool) it also places the brush outline there; otherwise the hover only feeds the mode line and the linked highlight.
@@ -628,36 +680,18 @@ export function update3dHoverCursor(ctx: StudioContext, hit: THREE.Intersection 
     if (hit.face?.normal) SCRATCH_NORMAL.copy(hit.face.normal);
     else SCRATCH_NORMAL.set(0, 1, 0);
     SCRATCH_NORMAL.applyMatrix3(SCRATCH_NORMAL_MAT.getNormalMatrix(ctx.mainMesh.matrixWorld)).normalize();
-    if (Math.abs(SCRATCH_NORMAL.y) < 0.9) SCRATCH_UP.set(0, 1, 0);
-    else SCRATCH_UP.set(1, 0, 0);
-    SCRATCH_TANGENT.crossVectors(SCRATCH_UP, SCRATCH_NORMAL).normalize();
-    SCRATCH_BITANGENT.crossVectors(SCRATCH_NORMAL, SCRATCH_TANGENT).normalize();
-    SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, SCRATCH_NORMAL);
-    mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
-    mesh.position.copy(hit.point).addScaledVector(SCRATCH_NORMAL, 0.0025);
-
-    let worldPerPx = 1 / Math.max(16, slot.width);
-    const geo = ctx.mainMesh.geometry;
-    const posAttr = geo.getAttribute('position');
-    const uvAttr = geo.getAttribute('uv');
-    const i0 = hit.faceIndex * 3;
-    if (posAttr && uvAttr && i0 + 2 < posAttr.count) {
-      SCRATCH_P0.fromBufferAttribute(posAttr, i0).applyMatrix4(ctx.mainMesh.matrixWorld);
-      SCRATCH_P1.fromBufferAttribute(posAttr, i0 + 1).applyMatrix4(ctx.mainMesh.matrixWorld);
-      SCRATCH_P2.fromBufferAttribute(posAttr, i0 + 2).applyMatrix4(ctx.mainMesh.matrixWorld);
-      const du0 = (uvAttr.getX(i0 + 1) - uvAttr.getX(i0)) * slot.width;
-      const dv0 = (uvAttr.getY(i0 + 1) - uvAttr.getY(i0)) * slot.height;
-      const du1 = (uvAttr.getX(i0 + 2) - uvAttr.getX(i0)) * slot.width;
-      const dv1 = (uvAttr.getY(i0 + 2) - uvAttr.getY(i0)) * slot.height;
-      const e0 = SCRATCH_P1.distanceTo(SCRATCH_P0);
-      const e1 = SCRATCH_P2.distanceTo(SCRATCH_P0);
-      const pe0 = Math.hypot(du0, dv0);
-      const pe1 = Math.hypot(du1, dv1);
-      const ratio = pe0 >= pe1 && pe0 > 0.2 ? e0 / pe0 : pe1 > 0.2 ? e1 / pe1 : worldPerPx;
-      worldPerPx = Math.max(1 / 1024, Math.min(0.25, ratio));
+    if (!placeTexelCursor(ctx, mesh, hit, slot.width, slot.height, px, py, SCRATCH_NORMAL)) {
+      // No usable UVs on this triangle: a square at the hit point, sized from the texture.
+      if (Math.abs(SCRATCH_NORMAL.y) < 0.9) SCRATCH_UP.set(0, 1, 0);
+      else SCRATCH_UP.set(1, 0, 0);
+      SCRATCH_TANGENT.crossVectors(SCRATCH_UP, SCRATCH_NORMAL).normalize();
+      SCRATCH_BITANGENT.crossVectors(SCRATCH_NORMAL, SCRATCH_TANGENT).normalize();
+      SCRATCH_BASIS.makeBasis(SCRATCH_TANGENT, SCRATCH_BITANGENT, SCRATCH_NORMAL);
+      mesh.quaternion.setFromRotationMatrix(SCRATCH_BASIS);
+      mesh.position.copy(hit.point).addScaledVector(SCRATCH_NORMAL, 0.0025);
+      const sz = Math.max(0.004, ctx.brushSize / Math.max(16, slot.width));
+      mesh.scale.set(sz, sz, 1);
     }
-    const sz = Math.max(0.004, ctx.brushSize * worldPerPx);
-    mesh.scale.set(sz, sz, 1);
     mesh.visible = true;
     requestStudioRender(ctx);
   }
@@ -694,8 +728,7 @@ export function disposeThreeViewport(ctx: StudioContext): void {
       }
     }
   }
-  ctx.colorPicker?.destroy?.();
-  ctx.colorPicker = null;
+  // The colour picker belongs to the Palette window, which frees it itself.
   for (const gpu of ctx.slotGpu.values()) {
     gpu.on.dispose();
     gpu.off.dispose();

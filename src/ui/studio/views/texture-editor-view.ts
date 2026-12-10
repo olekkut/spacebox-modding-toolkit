@@ -1,5 +1,5 @@
-// Texture & UV editor markup: view switch, texture size, layers, cube map modes, UV face tools, paint options, tool
-// rail, the 2D canvas and Quick Fill. Moved out of the workspace template so each window's markup lives on its own.
+// Texture & UV editor markup: view switch, texture size, layers, cube map modes, UV face tools, view options, tool
+// rail, the 2D canvas and Quick Fill. Brush settings live in the Brush window and colours in the Palette window. Moved out of the workspace template so each window's markup lives on its own.
 // Its behaviour is still wired by uv-editor-2d.ts, pixel-painter.ts and canvas-2d-renderer.ts through these ids; turning
 // it into a full module panel needs the 2D renderer as a service first (docs/architecture/ui-modules.md, step 6).
 
@@ -71,17 +71,6 @@ export function textureEditorHtml(o: TextureEditorViewOptions): string {
   <!-- One-row toolbar for the mode, built from command lists (studio-toolbars.ts). -->
   <div id="st-tex-toolbar"></div>
   <div class="tp-opts" id="st-paint-opts">
-    <label class="tp-paint-only">Px
-      <select id="st-brush" style="display:none"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="8">8</option></select>
-      <input id="st-brush-px" type="number" min="1" max="16" value="1" style="width:36px;" title="Brush size (1..16 px)" />
-    </label>
-    <label class="tp-paint-only">Op <input id="st-opacity" type="range" min="5" max="100" step="5" value="100" /><span id="st-opacity-val" class="mono">100%</span></label>
-    <label id="st-strength-wrap" class="tp-paint-only" style="display:none">Str <input id="st-strength" type="range" min="5" max="100" step="5" value="25" /></label>
-    <button type="button" id="st-shade-dir" class="tp-paint-only" style="display:none" title="Toggle Lighten / Darken">Lighten</button>
-    <label id="st-shape-fill-wrap" class="tp-paint-only" style="display:none"><input id="st-shape-fill" type="checkbox" /> Fill</label>
-    <label class="tp-paint-only">Sym <select id="st-sym-mode" title="Mirror symmetry axis"><option value="off">Off</option><option value="h">H</option><option value="v">V</option><option value="quad">Quad</option></select></label>
-    <label class="tp-paint-only" title="Preserve transparent pixels"><input id="st-lock-alpha" type="checkbox" /> Lock α</label>
-    <label id="st-clip-face-wrap" class="tp-paint-only" title="Restrict brush strokes inside clicked face/UV rect"><input id="st-clip-face" type="checkbox" /> Clip Face</label>
     <label title="Show the parts' UV outlines on the texture"><input id="st-uv-vis" type="checkbox" checked /> UV</label>
     <label title="Show atlas tile guides on the texture"><input id="st-tiles-vis" type="checkbox" checked /> Tiles</label>
     <label><input id="st-grid2d-toggle" type="checkbox" checked /> Grid</label>
@@ -110,7 +99,6 @@ export function textureEditorHtml(o: TextureEditorViewOptions): string {
     </div>
   </div>
   <input id="st-color" type="color" value="${o.colorHex}" style="display:none" />
-  <div id="st-color-picker-host"></div>
   <div class="box rb-hook" id="st-quickfill-box">
     <div class="st-rowhead">
       <h2>Quick Fill</h2>

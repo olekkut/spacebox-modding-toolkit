@@ -377,7 +377,7 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
       '#st-block-filter', '#st-blocks', '#st-tex-box', '#st-tex-list',
       '#st-col-uv', '#st-view-layout', '#st-layers', '#st-uv-layer-pills',
       '#st-cube-map-bar', '#st-uv-edit-bar', '#st-paint-opts', '#st-draw-tools',
-      '#st-canvas-wrap', '#st-canvas', '#st-color-picker-host', '#st-quickfill-box',
+      '#st-canvas-wrap', '#st-canvas', '#st-quickfill-box',
       '#st-vp-wrap', '#st-vp-bar', '#st-mode', '#st-vp-tools', '#st-vp-dock',
       '#st-rtabs', '#st-outliner', '#st-el-props', '#st-form-fields', '#st-starter-modal',
     ];

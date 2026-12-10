@@ -62,6 +62,7 @@ export function viewportHtml(o: ViewportViewOptions): string {
   </div>
   <div class="st-vp-dock rb-hook" id="st-vp-dock" role="toolbar" aria-label="Viewport display">
     <button type="button" id="st-wire-vis" title="Toggle 3D wireframe overlay">${ribbonIconSvg('wireframe', 14)}Wireframe</button>
+    <button type="button" id="st-paint-grid" class="on" aria-pressed="true" title="Pixel grid on the model while painting, to place each pixel">${ribbonIconSvg('grid', 14)}Pixel Grid</button>
     <button type="button" id="st-grid-vis" class="on" title="Floor grid">${ribbonIconSvg('grid', 14)}Grid</button>
     <button type="button" id="st-cell-vis" class="on" title="1x1x1 Spacebox boundary box">${ribbonIconSvg('cellBounds', 14)}Cell Bounds</button>
     <button type="button" id="st-auto-rot" title="Turntable spin">${ribbonIconSvg('turntable', 14)}Turntable</button>

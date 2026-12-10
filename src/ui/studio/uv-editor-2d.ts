@@ -114,9 +114,6 @@ export function syncUvEditBar(ctx: StudioContext): void {
   const bar = ctx.root.querySelector<HTMLElement>('#st-uv-edit-bar');
   if (!bar) return;
   bar.style.display = ctx.editMode === 'edit' ? '' : 'none';
-  // Colours only matter while painting: Edit mode gives the picker's space to the UV canvas.
-  const picker = ctx.root.querySelector<HTMLElement>('#st-color-picker-host');
-  if (picker) picker.style.display = ctx.editMode === 'edit' ? 'none' : '';
   const drawTools = ctx.root.querySelector<HTMLElement>('#st-draw-tools');
   if (drawTools) drawTools.style.opacity = ctx.editMode === 'paint' ? '1' : '0.45';
 
@@ -168,15 +165,15 @@ export function syncUvEditBar(ctx: StudioContext): void {
     const f = box.faces[ctx.selectedFace];
     curRect = normalizeUv(f.uv).rect;
     const slot = findTextureSlot(proj, f.textureId);
-    extraText = `${SPACEBOX_FACE_LABEL[ctx.selectedFace]}${f.rotation ? ` rot ${f.rotation}°` : ''}${f.repeat ? ` x${f.repeat[0]}x${f.repeat[1]}` : ''}${proj.textures?.length ? ` · ${slot.name}` : ''}`;
+    extraText = `${SPACEBOX_FACE_LABEL[ctx.selectedFace]}${f.rotation ? ` rot ${f.rotation}°` : ''}${f.repeat ? ` x${f.repeat[0]}x${f.repeat[1]}` : ''}${proj.textures?.length ? `, ${slot.name}` : ''}`;
   } else if (el?.kind === 'cylinder') {
     curRect = el.uv[ctx.selectedCylSurface];
     const slot = findTextureSlot(proj, el.textureId);
-    extraText = `Cylinder ${ctx.selectedCylSurface}${proj.textures?.length ? ` · ${slot.name}` : ''}`;
+    extraText = `Cylinder ${ctx.selectedCylSurface}${proj.textures?.length ? `, ${slot.name}` : ''}`;
   } else if (el?.kind === 'mesh') {
     const slot = findTextureSlot(proj, el.textureId);
     curRect = getMeshUvBoundsPx(el, slot.width, slot.height);
-    extraText = `Mesh UV bounds${proj.textures?.length ? ` · ${slot.name}` : ''}`;
+    extraText = `Mesh UV bounds${proj.textures?.length ? `, ${slot.name}` : ''}`;
   }
 
   for (const inp of [xIn, yIn, wIn, hIn]) {

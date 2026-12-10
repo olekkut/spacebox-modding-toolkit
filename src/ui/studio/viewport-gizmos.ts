@@ -49,6 +49,7 @@ import {
   syncTransformGizmo,
   toggleDoorTest,
 } from './viewport-3d';
+import { syncPaintGrid } from './paint-grid-3d';
 import { maybeShowSnapHint } from './snap-hint';
 import { isStickToSurface, normalAxis, pendingPlacement, setPendingPlacement, setStickToSurface, surfacePlacementCenter } from './surface-placement';
 import { setPressed } from './pressed';
@@ -113,6 +114,7 @@ export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
   ctx.root.querySelectorAll('#st-vp-tools button').forEach((b) =>
     setPressed(b, (b as HTMLButtonElement).dataset.vptool === tool),
   );
+  syncPaintGrid(ctx);
   if (tool !== 'paint3d') {
     if (ctx.cursor3dMesh && ctx.cursor3dMesh.visible) {
       ctx.cursor3dMesh.visible = false;
@@ -599,6 +601,12 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext, host: ParentNod
     ctx.showMeshWire = !ctx.showMeshWire;
     setPressed(e.currentTarget as HTMLButtonElement, ctx.showMeshWire);
     rebuildMeshOnly(ctx);
+  });
+  qIn(host, '#st-paint-grid').addEventListener('click', (e) => {
+    ctx.showPaintGrid3d = !ctx.showPaintGrid3d;
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showPaintGrid3d);
+    syncPaintGrid(ctx);
+    ctx.cb.onStatus(ctx.showPaintGrid3d ? 'Pixel grid on the model while painting' : 'Pixel grid off');
   });
   qIn(host, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
   qIn(host, '#st-auto-rot').addEventListener('click', (e) => {

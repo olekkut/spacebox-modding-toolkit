@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bridgeField, createSlice } from '../src/ui/state/slice';
 import { bridgeStudioState, createStudioState } from '../src/ui/studio/studio-state';
 import { createPalettePanel, normalizeHex } from '../src/ui/studio/panels/palette-panel';
+import { createBrushPanel, type BrushOptions } from '../src/ui/studio/panels/brush-panel';
 import { createHistoryPanel, historyRowsHtml } from '../src/ui/studio/panels/history-panel';
 import { createOutlinerPanel, outlinerRowsHtml, type OutlinerView } from '../src/ui/studio/panels/outliner-panel';
 import { createBlockPropsPanel, type BlockPropsView } from '../src/ui/studio/panels/block-props-panel';
@@ -597,11 +598,18 @@ describe('brush size and opacity are shared tool state', () => {
     const ctx = createStudioContext(doc.createElement('div'), store, {
       onOpenModPack: () => {}, onAddToPalette: () => {}, onStatus: () => {}, onError: () => {}, onClose: () => {},
     });
+    // The Brush window follows the shared state on its own; the Paint 3D bar through syncBrushControls.
     const tex = doc.createElement('aside') as MockElement;
-    tex.innerHTML = textureEditorHtml({ sizeOptionsHtml: '<option value="1">1</option><option value="3">3</option>', colorHex: '#e8a321' });
+    const brush = createBrushPanel({
+      state: ctx.state,
+      setSize: (px) => setBrushSize(ctx, px),
+      setOpacity: (op) => setActiveColor(ctx, ctx.colorHex, op),
+      options: () => ({ strength: 0.25, shadeDir: 'lighten', fillShapes: false, symmetry: 'off', lockAlpha: false, clipToFace: false }),
+      setOptions: () => {},
+    }).mount(tex as unknown as HTMLElement);
     const vp = doc.createElement('div') as MockElement;
     vp.innerHTML = viewportHtml({ snapOn: true, snapTitle: 'Snap', gridStepOptionsHtml: '', stickOn: false, swatchesHtml: '' });
-    const offs = [syncBrushControls(ctx, tex as unknown as ParentNode), syncBrushControls(ctx, vp as unknown as ParentNode)];
+    const offs = [() => brush.dispose?.(), syncBrushControls(ctx, vp as unknown as ParentNode)];
     setActiveColor(ctx, ctx.colorHex, 0.5); // as the Paint 3D bar's 50% button does
     expect(ctx.state.tool.get().opacity).toBe(0.5);
     expect(tex.querySelector<MockElement>('#st-opacity-val')!.textContent).toBe('50%');
@@ -613,5 +621,56 @@ describe('brush size and opacity are shared tool state', () => {
     for (const off of offs) off();
     setBrushSize(ctx, 5);
     expect(vp.querySelector<MockElement>('[data-qsize="3"]')!.className).toContain('on'); // no longer listening
+  });
+});
+
+describe('Brush window', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('sets size, opacity and tool options, and shows only the options of the current tool', () => {
+    const doc = (globalThis as any).document;
+    const state = createStudioState();
+    let opts: BrushOptions = { strength: 0.25, shadeDir: 'lighten', fillShapes: false, symmetry: 'off', lockAlpha: false, clipToFace: false };
+    const host = doc.createElement('div') as MockElement;
+    const inst = createBrushPanel({
+      state,
+      setSize: (px) => state.tool.set({ brushSize: px }),
+      setOpacity: (op) => state.tool.set({ opacity: op }),
+      options: () => opts,
+      setOptions: (p) => { opts = { ...opts, ...p }; },
+    }).mount(host as unknown as HTMLElement);
+    const q = (sel: string) => host.querySelector<MockElement>(sel)!;
+
+    q('[data-bsize="5"]').click();
+    expect(state.tool.get().brushSize).toBe(5);
+    expect(q('[data-bsize="5"]').getAttribute('aria-pressed')).toBe('true');
+    (q('#st-opacity') as unknown as { value: string }).value = '40';
+    q('#st-opacity').dispatchEvent({ type: 'input' });
+    expect(state.tool.get().opacity).toBe(0.4);
+    expect(q('#st-opacity-val').textContent).toBe('40%');
+
+    // Strength and shading show for Shade only; filled shapes for Rectangle and Circle.
+    state.tool.set({ drawTool: 'pencil' });
+    expect(q('#st-strength-wrap').style.display).toBe('none');
+    expect(q('#st-shape-fill-wrap').style.display).toBe('none');
+    state.tool.set({ drawTool: 'shade' });
+    expect(q('#st-strength-wrap').style.display).toBe('');
+    expect(q('#st-shade-wrap').style.display).toBe('');
+    q('[data-shade="darken"]').click();
+    expect(opts.shadeDir).toBe('darken');
+    state.tool.set({ drawTool: 'rect' });
+    expect(q('#st-shape-fill-wrap').style.display).toBe('');
+
+    (q('#st-sym-mode') as unknown as { value: string }).value = 'quad';
+    q('#st-sym-mode').dispatchEvent({ type: 'change' });
+    expect(opts.symmetry).toBe('quad');
+    (q('#st-lock-alpha') as unknown as { checked: boolean }).checked = true;
+    q('#st-lock-alpha').dispatchEvent({ type: 'change' });
+    expect(opts.lockAlpha).toBe(true);
+
+    inst.dispose?.();
+    expect(host.children.length).toBe(0);
   });
 });

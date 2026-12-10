@@ -579,6 +579,8 @@
         overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
         background: var(--panel); border-top: 1px solid var(--line); pointer-events: none;
       }
+      /* Mode-line items (src/ui/workspace/mode-line-items.ts): a thin divider between values instead of a dot. */
+      .ml-item + .ml-item { margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line2); }
       /* Palette strip (module panel, src/ui/studio/panels/palette-panel.ts) */
       .pal-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 7px; font-size: 11px; }
       .pal-cur { display: flex; align-items: center; gap: 6px; }
@@ -589,8 +591,25 @@
       .pal-sw { aspect-ratio: 1; min-width: 0; min-height: 0; height: auto; padding: 0; border: 1px solid #0009; border-radius: 1px; cursor: pointer; }
       .pal-sw[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
       .pal-sw:focus-visible { outline: 2px solid var(--text); outline-offset: -1px; }
-      .st-canvas-wrap { padding: 6px; border-bottom: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; flex: 1; min-height: 200px; background: var(--canvas-bg, #3a3a40); }
+      .pal-picker .cp-wrap { margin: 0; }
+      /* Brush window (module panel, src/ui/studio/panels/brush-panel.ts) */
+      .brush-win { display: flex; flex-direction: column; gap: 5px; padding: 6px 7px; font-size: 11px; }
+      .brush-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .brush-lbl { flex: 0 0 52px; color: var(--dim); }
+      .brush-row input[type="range"] { flex: 1; min-width: 0; }
+      .brush-row select { flex: 1; min-width: 0; }
+      .brush-val { flex: 0 0 34px; text-align: right; color: var(--dim); }
+      .brush-sizes { flex: 1; display: flex; }
+      .brush-sizes button { flex: 1; min-width: 0; padding: 1px 0; }
+      .brush-sizes button[aria-pressed="true"], #st-shade-dir button[aria-pressed="true"] { background: var(--accent); color: #111; }
+      #st-brush-px { width: 40px; flex: none; }
+      .brush-check { gap: 5px; }
+      .st-canvas-wrap { padding: 6px; border-bottom: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; flex: 1; min-height: 200px; background: var(--canvas-bg, #3a3a40); }
       #st-canvas, #st-atlas-canvas { image-rendering: pixelated; border: 1px solid var(--line2); cursor: crosshair; }
+      /* Auto margins centre the texture while it fits and fall to 0 when it is zoomed past the view, so every edge
+         stays reachable by scrolling (centring with align-items would push the left edge out of reach). */
+      .st-canvas-wrap > #st-canvas { flex: none; margin: 0 auto; }
+      .st-canvas-wrap > #st-px-readout { align-self: stretch; }
       #st-atlas-canvas { cursor: pointer; }
       .st-texlist { border-top: 1px solid var(--line); padding: 5px 7px; background: var(--panel); display: grid; gap: 3px; }
       .st-texitem { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel2); font-size: 11px; cursor: pointer; }

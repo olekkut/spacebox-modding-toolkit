@@ -54,6 +54,8 @@ export interface CompactColorPickerOptions {
   initialOpacity?: number;
   onChange: (hex: string, opacity: number) => void;
   onPickTool?: () => void;
+  /** Show the This Texture / Recent / Palette swatch tabs (default true). Off where a window lists swatches itself. */
+  swatches?: boolean;
 }
 
 export class CompactColorPicker {
@@ -84,9 +86,11 @@ export class CompactColorPicker {
   private svMarker!: HTMLElement;
   private swatchBox!: HTMLElement;
   private draggingSv = false;
+  private showSwatches: boolean;
 
   constructor(opts: CompactColorPickerOptions) {
     this.host = opts.host;
+    this.showSwatches = opts.swatches !== false;
     this.onChange = opts.onChange;
     this.onPickTool = opts.onPickTool;
     this.opacity = clamp(opts.initialOpacity ?? 1, 0, 1);
@@ -163,12 +167,12 @@ export class CompactColorPicker {
           <label class="st-axis" title="Saturation (0-100%)"><span>S</span><input type="number" class="cp-s" min="0" max="100" /></label>
           <label class="st-axis" title="Lightness (0-100%)"><span>L</span><input type="number" class="cp-l" min="0" max="100" /></label>
         </div>
-        <div class="cp-tabs">
+        <div class="cp-tabs"${this.showSwatches ? '' : ' style="display:none"'}>
           <button type="button" data-cptab="current" class="on">This Texture</button>
           <button type="button" data-cptab="recent">Recent</button>
           <button type="button" data-cptab="presets">Palette</button>
         </div>
-        <div class="cp-swatches"></div>
+        <div class="cp-swatches"${this.showSwatches ? '' : ' style="display:none"'}></div>
       </div>
     `;
 
