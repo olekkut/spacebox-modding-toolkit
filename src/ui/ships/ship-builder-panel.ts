@@ -6,7 +6,6 @@ import type { ManualEdit } from '../../core/edits';
 import type { FileSource, SpaceboxBlock } from '../../core/gameset';
 import { decodeOrient, type Vec3 } from '../../core/grid';
 import type { MappingProfile } from '../../core/mapper';
-import { mcFacts } from '../../core/mcdb';
 import { parseStateKey } from '../../core/minecraft';
 import { DIR_NAMES, anchorForBox, anchorFromCell, footprint, worldExtent } from '../../core/orientation';
 import { BUILTIN_PROFILES, cloneProfile, parseProfile, serializeProfile } from '../../core/profiles';
@@ -29,7 +28,11 @@ import {
   renderEntityPluginActionsHtml,
 } from '../plugins';
 import type { ShipState } from './ship-state';
-import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type Row, type ShipBuilderState } from './ship-builder-core';
+import { mountPanel } from '../workspace/panel';
+import { createSourceList } from './panels/source-list-panel';
+import { settingsPanel } from './panels/settings-panel';
+import { viewportBarPanel } from './panels/viewport-bar-panel';
+import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type ShipBuilderState } from './ship-builder-core';
 
 const ROLLS = [0, 90, 180, 270];
 const AXES = ['X', 'Y', 'Z'];
@@ -102,135 +105,23 @@ export function createShipBuilderController(opts: {
     store: opts.store, viewer,
     callbacks: {
       syncControls: () => syncControls(), renderCrop: () => renderCrop(), renderCropValues: () => renderCropValues(),
-      renderRows: () => renderRows(), renderPicker: () => renderPicker(), renderPickerState: () => renderPickerState(),
+      renderRows: () => sourceList.render(), renderPicker: () => renderPicker(), renderPickerState: () => renderPickerState(),
       onUpdateWorkspaceHeader: opts.onUpdateWorkspaceHeader, onStatus: status, onFail: fail,
     },
   });
   const S = core.state;
 
-  // ---------- left panel: source block rows, grouping, and filtering ----------
-  function family(id: string): string {
-    return mcFacts(id)?.baseBlock ?? id.replace(/_(stairs|slab|wall|fence_gate|fence|button|pressure_plate|trapdoor|door|wall_sign|sign|carpet|pane)$/, '');
-  }
-
-  let cachedAllRows: Row[] = [];
-  let cachedAllRowsMeta: { result: unknown; groupMode: string; rulesSig: string } | null = null;
-  let cachedFilteredRows: Row[] = [];
-  let cachedFilteredMeta: { allRows: Row[]; query: string } | null = null;
-  let filterDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function rulesSignature(): string {
-    return S.profile.rules.map((r) => `${r.match}=>${r.target}`).join('|');
-  }
-
-  function getUnfilteredRows(): Row[] {
-    if (!S.result) {
-      cachedAllRows = [];
-      cachedAllRowsMeta = null;
-      return cachedAllRows;
-    }
-    const sig = rulesSignature();
-    if (
-      cachedAllRowsMeta &&
-      cachedAllRowsMeta.result === S.result &&
-      cachedAllRowsMeta.groupMode === S.groupMode &&
-      cachedAllRowsMeta.rulesSig === sig
-    ) {
-      return cachedAllRows;
-    }
-    const map = new Map<string, Row>();
-    for (const s of S.result.report.states) {
-      const id = parseStateKey(s.key).id;
-      const key = S.groupMode === 'family' ? family(id) : id;
-      let r = map.get(key);
-      if (!r) { r = { key, ids: [], count: 0, targets: new Set(), ruled: false }; map.set(key, r); }
-      if (!r.ids.includes(id)) r.ids.push(id);
-      r.count += s.count;
-      r.targets.add(s.target);
-      if (S.profile.rules.some((x) => x.match === id || x.match.startsWith(`${id}[`))) r.ruled = true;
-    }
-    cachedAllRows = [...map.values()].sort((a, b) => b.count - a.count);
-    cachedAllRowsMeta = { result: S.result, groupMode: S.groupMode, rulesSig: sig };
-    return cachedAllRows;
-  }
-
-  function buildRows(): Row[] {
-    const allRows = getUnfilteredRows();
-    const q = S.filter.trim().toLowerCase();
-    if (cachedFilteredMeta && cachedFilteredMeta.allRows === allRows && cachedFilteredMeta.query === q) {
-      return cachedFilteredRows;
-    }
-    cachedFilteredRows = q ? allRows.filter((r) => r.key.toLowerCase().includes(q)) : allRows;
-    cachedFilteredMeta = { allRows, query: q };
-    return cachedFilteredRows;
-  }
-
-  function mcSwatch(id: string): string {
-    const c = mcFacts(id)?.color;
-    return c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#555';
-  }
-
-  function targetCell(r: Row): string {
-    const cls = r.ruled ? ' rule' : '';
-    if (r.targets.size > 1) return `<div class="tg${cls}">mixed</div>`;
-    const t = [...r.targets][0] ?? null;
-    if (t === null) return `<div class="tg air${cls}">air</div>`;
-    const b = S.gameSet.byId.get(t);
-    const icon = b ? core.iconUrl(b) : undefined;
-    const label = b?.name || t.replace(/^[^:]*:/, '');
-    return `<div class="tg${cls}" title="${escapeHtml(t)}">${icon ? `<img src="${icon}">` : ''}${escapeHtml(label)}</div>`;
-  }
-
-  function renderRows(rowsOverride?: Row[]): void {
-    const rows = rowsOverride ?? buildRows();
-    $('rows').innerHTML = rows.map((r) => {
-      const on = S.selection?.key === r.key;
-      return `<div class="row${on ? ' sel' : ''}" data-key="${escapeHtml(r.key)}"><span class="sw" style="background:${mcSwatch(r.ids[0]!)}"></span>` +
-        `<span class="nm" title="${escapeHtml(r.ids.join(', '))}">${escapeHtml(r.key.replace(/^[a-z0-9_]+:/, ''))}</span><span class="ct">${num(r.count)}</span>${targetCell(r)}</div>`;
-    }).join('');
-  }
-
-  function select(key: string | null): void {
-    const visibleRows = buildRows();
-    if (key === null) S.selection = null;
-    else {
-      const row = visibleRows.find((r) => r.key === key) ?? getUnfilteredRows().find((r) => r.key === key);
-      S.selection = { key, ids: row?.ids ?? [key], props: {} };
-    }
-    core.draw(false);
-    renderRows(visibleRows);
-    renderPickerState();
-    document.querySelector('#rows .row.sel')?.scrollIntoView({ block: 'nearest' });
-  }
-
-  $('rows').addEventListener('click', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
-    if (row) { setTool('remap'); select(row.dataset.key!); }
+  // ---------- module panels: the source list (left), the viewport bar and the settings column (right) ----------
+  const sourceList = createSourceList({
+    state: S,
+    iconUrl: (b) => core.iconUrl(b),
+    onRowClick: () => setTool('remap'),
+    onSelect: () => { core.draw(false); renderPickerState(); },
+    onGroupChange: () => core.run(false),
   });
-  $('filter').addEventListener('input', (e) => {
-    S.filter = (e.target as HTMLInputElement).value;
-    if (filterDebounceTimer !== null) {
-      clearTimeout(filterDebounceTimer);
-      filterDebounceTimer = null;
-    }
-    if (getUnfilteredRows().length >= 150) {
-      filterDebounceTimer = setTimeout(() => {
-        filterDebounceTimer = null;
-        renderRows();
-      }, 100);
-    } else {
-      renderRows();
-    }
-  });
-  for (const [id, mode] of [['tab-id', 'id'], ['tab-family', 'family']] as const) {
-    $(id).addEventListener('click', () => {
-      S.groupMode = mode;
-      $('tab-id').classList.toggle('on', mode === 'id');
-      $('tab-family').classList.toggle('on', mode === 'family');
-      S.selection = null;
-      core.run(false);
-    });
-  }
+  mountPanel(sourceList.def, $('ships-left'), fail);
+  mountPanel(viewportBarPanel(core.shipState, () => actions), $('vhead'), fail);
+  mountPanel(settingsPanel(), $('ships-right'), fail);
 
   // ---------- tools and 3D viewport picking ----------
   /** Picks a tool. A change of `shipState.tool` from anywhere (a command, a plugin) applies it the same way. */
@@ -245,32 +136,18 @@ export function createShipBuilderController(opts: {
     viewer.tool = t;
     viewer.setGhost(null);
     S.lastHit = null;
-    document.querySelectorAll<HTMLElement>('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
     $('view').className = `tool-${t}`;
     if (t !== 'remap') viewer.setHighlight(null); else core.draw(false);
     renderPicker();
     renderPickerState();
   }
 
-  $('tools').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-tool]');
-    if (b) setTool(b.dataset.tool as Tool);
-  });
-  $('cams').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-view]');
-    if (!b) return;
-    setView(b.dataset.view as ShipView);
-  });
   function setView(v: ShipView): void {
     if (v === 'fit') viewer.fit(); else viewer.snap(v);
   }
   const viewState = core.shipState.view;
-  viewState.on((next) => {
-    $('cam-rotate').classList.toggle('on', next.autoRotate);
-    viewer.setAutoRotate(next.autoRotate);
-  });
+  viewState.on((next) => viewer.setAutoRotate(next.autoRotate));
   const setAutoRotate = (on: boolean) => viewState.set({ autoRotate: on });
-  $('cam-rotate').addEventListener('click', () => setAutoRotate(!viewState.get().autoRotate));
 
   function placementFor(hit: Hit): Placement | null {
     const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
@@ -320,10 +197,10 @@ export function createShipBuilderController(opts: {
 
   viewer.onPick = (hit) => {
     if (S.tool === 'remap') {
-      if (!hit || !S.final) return select(null);
+      if (!hit || !S.final) return sourceList.select(null);
       const id = S.source?.palette[core.sourceIndexAt(hit.cell)]?.id;
-      if (!id) return select(null);
-      return select(S.groupMode === 'family' ? family(id) : id);
+      if (!id) return sourceList.select(null);
+      return sourceList.select(sourceList.rowKey(id));
     }
     if (!hit) return;
     if (S.tool === 'erase') { viewer.setHighlight(null); addEdit({ type: 'erase', pos: hit.cell }); return; }

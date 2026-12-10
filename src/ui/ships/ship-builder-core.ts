@@ -27,6 +27,8 @@ import { bridgeShipState, createShipState } from './ship-state';
 
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 export const num = (n: number): string => n.toLocaleString('en-US');
+/** An input of the settings column, or null while that panel is not mounted. */
+const field = (id: string): HTMLInputElement | null => document.getElementById(id) as HTMLInputElement | null;
 
 /** Revokes an object URL after images that are still loading from it have had time to finish. */
 export function revokeLater(url: string): void {
@@ -258,10 +260,13 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     S.profile.crop = undefined;
     S.profile.rules = [];
     const base = name.replace(/\.[^.]+$/, '');
-    ($('meta-name') as HTMLInputElement).value = meta.name || base.replace(/[_-]+/g, ' ');
-    if (meta.author) ($('meta-author') as HTMLInputElement).value = meta.author;
-    if (meta.description) ($('meta-desc') as HTMLInputElement).value = meta.description;
-    else if (!S.descTouched) ($('meta-desc') as HTMLInputElement).value = `Converted from ${name} with Spacebox Studio`;
+    const nameEl = field('meta-name'), authorEl = field('meta-author'), descEl = field('meta-desc');
+    if (nameEl) nameEl.value = meta.name || base.replace(/[_-]+/g, ' ');
+    if (meta.author && authorEl) authorEl.value = meta.author;
+    if (descEl) {
+      if (meta.description) descEl.value = meta.description;
+      else if (!S.descTouched) descEl.value = `Converted from ${name} with Spacebox Studio`;
+    }
     cb.renderCrop();
     history = new History();
     run(true);
@@ -404,9 +409,11 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
 
   function renderStats(): void {
     const r = S.result?.report, f = S.final;
-    if (!r || !f) { $('stats').innerHTML = ''; return; }
+    const statsEl = $('stats') as HTMLElement | null;
+    if (!statsEl) return;
+    if (!r || !f) { statsEl.innerHTML = ''; return; }
     const pill = (label: string, value: string, cls = '') => `<span class="pill ${cls}"><b>${label}</b><span>${value}</span></span>`;
-    $('stats').innerHTML = [
+    statsEl.innerHTML = [
       pill('Input', num(r.inputBlocks)),
       pill('Output Blocks', num(countBlocks(f))),
       pill('Dropped', num(r.dropped), r.dropped > 0 ? 'bad' : ''),
@@ -481,7 +488,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   async function exportSbs(): Promise<void> {
     const f = S.final;
     if (!f) return;
-    const name = ($('meta-name') as HTMLInputElement).value.trim() || 'Structure';
+    const name = field('meta-name')?.value.trim() || 'Structure';
     const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
     openToast();
     const reporter = globalProgress.beginTask({
@@ -501,8 +508,8 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
       const bytes = writeSbs(f, {
         id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
         name,
-        author: ($('meta-author') as HTMLInputElement).value,
-        description: ($('meta-desc') as HTMLInputElement).value,
+        author: field('meta-author')?.value ?? '',
+        description: field('meta-desc')?.value ?? '',
         gameVersion: S.gameSet.version,
         gamesets: [
           S.gameSet.modId,
@@ -586,7 +593,8 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
         const g = generate({ expr: genEl.expr.value, preset: preset?.id, size: n, scale: Number(genEl.scale.value) || 1, t: Number(genEl.t.value), layers: genEl.layers.value as LayerMode });
         reporter.update(75, 'Converting generated grid...');
         S.profile.flipZ = false;
-        ($('chk-flip') as HTMLInputElement).checked = false;
+        const flipEl = field('chk-flip');
+        if (flipEl) flipEl.checked = false;
         const label = g.label === 'Expression' ? 'Generated structure' : g.label;
         useSource(g.grid, `${label}.generated`, { name: label, description: `Generated with Spacebox Studio: ${label}` });
         reporter.update(100, 'Generation complete');

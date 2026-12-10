@@ -428,8 +428,12 @@ picker, shapes, crop and blueprint settings on the right. Every Ships ribbon but
   the block to place) and the view (auto-rotate). The builder's `S.tool`, `S.placeId` and `S.selection` are bridged
   over them (`bridgeShipState`), so its own writes reach the listeners; a tool change from anywhere is applied by a
   listener, and the turntable button is lit from the view slice. The controller exposes them as `shipState`.
-- [ ] 3. Panels: the source list, the viewport bars and the settings column build their own DOM as module panels
-  (the panel contract), and the `#ws-ships` template shrinks to the frames.
+- [x] 3. Panels: the source list, the viewport bar and the settings column build their own DOM as module panels
+  (the panel contract, `src/ui/ships/panels/`), and `#ws-ships` keeps only the frames (`#ships-left`, `#vhead`,
+  `#ships-right`) plus the hidden ribbon hook bar. The source list owns its rows, filter, grouping and row picking
+  (`createSourceList`); the viewport bar runs the builder's actions and is lit from the tool and view slices. The
+  settings column builds its markup but the builder still binds its controls; that logic moves box by box later.
+  The core no longer assumes the settings column or the stats are mounted.
 - [ ] 4. Layout presets: the source list and the settings column open or folded, as presets with commands, saved.
 - [ ] 5. Mode line: the tool, the picked source block and the block counts in one line under the viewport.
 - [ ] 6. Plugin API: `env.ships` (state views, `runCommand` for `ships.*` ids) and layout presets with

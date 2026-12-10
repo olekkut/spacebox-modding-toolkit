@@ -1556,33 +1556,9 @@
             <input id="in-profile" type="file" accept=".json" hidden />
           </div>
           <main>
-        <aside class="left">
-          <div class="box">
-            <h2>Blocks in the structure</h2>
-            <div class="tabs"><button id="tab-id" class="on">By block</button><button id="tab-family">By material</button></div>
-            <input id="filter" type="text" placeholder="Filter blocks" />
-          </div>
-          <div id="rows" style="overflow:auto;flex:1"></div>
-        </aside>
+        <aside class="left" id="ships-left"></aside>
         <div id="view">
-          <div id="vhead">
-            <div class="toolbar rb-hook">
-              <div class="seg" id="tools">
-                <button data-tool="remap" class="on" title="Click a block to select its Minecraft type">Remap</button>
-                <button data-tool="place" title="Click a face to attach the selected Spacebox block">Place</button>
-                <button data-tool="erase" title="Click a block to remove it">Erase</button>
-              </div>
-              <div class="seg" id="cams">
-                <button id="cam-rotate" title="Turntable">Auto-Rotate</button>
-                <button data-view="fit">Fit</button>
-                <button data-view="front">Front</button>
-                <button data-view="top">Top</button>
-                <button data-view="side">Side</button>
-                <button data-view="iso">Iso</button>
-              </div>
-            </div>
-            <div id="stats"></div>
-          </div>
+          <div id="vhead"></div>
           <div id="hint">
             <span><kbd>LMB</kbd> Orbit</span><span><kbd>RMB</kbd> Pan</span><span><kbd>Wheel</kbd> Zoom</span>
             <span><kbd>R</kbd> Rotate Block</span><span><kbd>Ctrl+Z</kbd> Undo</span>
@@ -1591,43 +1567,7 @@
           <div id="demo">Demo preview (built-in block colors). Use Load GameSet for Spacebox textures.</div>
           <div id="drop">Drop a Minecraft structure</div>
         </div>
-        <aside class="right">
-          <div class="box">
-            <h2 id="pick-title">Remap</h2>
-            <div class="muted" id="pick-sub">Select a block on the left or click it in the 3D view.</div>
-            <div class="chips" id="remap-chips">
-              <button id="btn-auto" disabled>Automatic</button>
-              <button id="btn-air" disabled>Make Air</button>
-              <button id="btn-reset-rules" style="display:none">Reset all remaps</button>
-              <label><input id="chk-isolate" type="checkbox" /> Show only this</label>
-            </div>
-            <div class="chips"><label><input id="chk-multi" type="checkbox" /> Show multi-block</label></div>
-            <div id="place-ctl"></div>
-            <div id="states"></div>
-            <div id="picker"></div>
-          </div>
-          <div class="box">
-            <h2>Profile</h2>
-            <label class="f">Target <select id="sel-profile"><option value="ship">Spaceship / station</option><option value="asteroid">Asteroid / terrain</option></select></label>
-            <div class="ext-row"><label><input id="chk-chroma" type="checkbox" />ChromaHull Colors (16)</label><button id="btn-chroma-zip" title="Download ChromaHull Extension (.zip)">.zip</button></div>
-            <div class="ext-row"><label><input id="chk-aero" type="checkbox" />AeroShapes Slopes</label><button id="btn-aero-zip" title="Download AeroShapes Extension (.zip)">.zip</button></div>
-            <div class="ext-row"><label><input id="chk-doors" type="checkbox" />Blast Doors</label><button id="btn-doors-zip" title="Download Blast Doors Extension (.zip)">.zip</button></div>
-            <div id="shapes"></div>
-          </div>
-          <div class="box">
-            <h2>Cross-section (source coordinates)</h2>
-            <div class="crop" id="crop"></div>
-            <div class="chips"><button id="btn-crop-reset">Reset</button></div>
-            <label class="f"><span>Hollow</span><span><input id="chk-hollow" type="checkbox" /> thickness <input id="num-hollow" type="number" min="1" max="3" value="1" aria-label="Hollow wall thickness" /></span></label>
-            <label class="f"><span>Mirror Z</span><input id="chk-flip" type="checkbox" /></label>
-          </div>
-          <div class="box">
-            <h2>Structure info</h2>
-            <label class="f">Name <input id="meta-name" type="text" /></label>
-            <label class="f">Author <input id="meta-author" type="text" /></label>
-            <label class="f">Description <input id="meta-desc" type="text" /></label>
-          </div>
-        </aside>
+        <aside class="right" id="ships-right"></aside>
       </main>
         </section>
       </div>
