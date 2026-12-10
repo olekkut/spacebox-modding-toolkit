@@ -374,7 +374,7 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     per-section fields or branches left and imports none of the section classes. The definitions of Blocks, Items,
     Mobs and Projectiles share their selection (`state.selection`); All Files reports its file count (`count`), which
     the hub shows on the nav badge.
-  - [ ] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
+  - [x] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
     own list actions.
     - [x] Player: `PlayerPanel` is a tab host (top bar, tab buttons, Raw JSON, store subscription) for
       `PlayerSpawnPanel` and `GameModesPanel` (`src/ui/panels/player/`). Both live as long as the section, so the
@@ -388,6 +388,13 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
       the reuse key; `CraftingRecipesPanel`, `ProcessingRecipesPanel` and `RecipeCategoriesPanel`
       (`src/ui/panels/recipes/`) each own their selection, filters, list actions and Raw JSON target, and add their
       part to the reuse key. `recipes-shared.ts` holds `RecipesContext` and the icon and equation HTML.
+    - [x] Generation: `GenerationPanel` keeps the top bar, the tab switch, the store subscription (it routes a changed
+      asteroid or biome to its tab), the reuse key and the teardown; `AsteroidsTabPanel`, `BiomeMapTabPanel`,
+      `BiomesTabPanel`, `StructuresTabPanel` and `GeneratorSettingsTabPanel` (`src/ui/panels/generation/`) each
+      draw into the stage and own their selection, state, list actions and Raw JSON target (the biome map and the
+      generator settings fall back to the generator file). The asteroid and structure tabs re-attach their own 3D
+      preview when the section comes back from the cache. `generation-shared.ts` holds `GenerationContext`,
+      `GenerationTab` and the three save helpers.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
   - [x] Plugin API (`src/ui/mod/mod-plugins.ts`, how-to in `docs/EXTENSIONS.md`, section 4.7): once the Mod IDE is
     open, plugins get `env.mod` (`ModPluginApi`): read-only views of the `section` and `selection` slices,
