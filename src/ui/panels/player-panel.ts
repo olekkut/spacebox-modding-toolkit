@@ -13,7 +13,6 @@ export type PlayerSubtab = 'spawn' | 'game_modes';
 export class PlayerPanel {
   private container: HTMLElement;
   private store: StudioStore;
-  private cb: ModHubCallbacks;
 
   private currentSubtab: PlayerSubtab = 'spawn';
   /** One panel per tab; both live as long as the section, so the selected mode survives a tab switch. */
@@ -25,9 +24,8 @@ export class PlayerPanel {
   constructor(container: HTMLElement, store: StudioStore, cb: ModHubCallbacks) {
     this.container = container;
     this.store = store;
-    this.cb = cb;
     this.spawn = new PlayerSpawnPanel(container, store, cb);
-    this.modes = new GameModesPanel(container, store, cb);
+    this.modes = new GameModesPanel(container, store);
   }
 
   public getPreview(): PlayerPreview | null {

@@ -6,7 +6,6 @@ import { escapeHtml } from '../../../core/syntax-highlight';
 import { freeId } from '../../../core/free-id';
 import { StudioStore } from '../../studio-store';
 import type { EntryActions } from '../../mod/mod-state';
-import type { ModHubCallbacks } from '../../mod-hub-types';
 import { DynamicParamsEditor } from '../../components/dynamic-params';
 import { RawJsonEditorComponent } from '../../components/raw-json-editor';
 import { fieldHelpBadgeHtml, installFieldTooltips } from '../../components/field-help-tooltip';
@@ -20,7 +19,7 @@ export class GameModesPanel {
   private selectedModeIndex = 0;
   private modeDynamicParams: DynamicParamsEditor | null = null;
 
-  constructor(container: HTMLElement, private readonly store: StudioStore, private readonly cb: ModHubCallbacks) {
+  constructor(container: HTMLElement, private readonly store: StudioStore) {
     this.container = container;
   }
 

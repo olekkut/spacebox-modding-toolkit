@@ -160,7 +160,7 @@ describe('TutorialsPanel Component Unit Tests', () => {
     panel.mount();
     const ch = store.entities.tutorials.get('flight_school')!.Chapters[0]!;
     const item = container.querySelector<MockElement>('#tut-ch-reward-item-in');
-    if (!item) { (panel as any).selectedStepIndex = null; panel.render(); }
+    if (!item) { (panel as any).sel.stepIndex = null; panel.render(); }
     const itemIn = container.querySelector<MockElement>('#tut-ch-reward-item-in')!;
     itemIn.value = 'iron_plate';
     itemIn.dispatchEvent({ type: 'change' } as any);
@@ -190,7 +190,7 @@ describe('TutorialsPanel Component Unit Tests', () => {
     container.querySelector<MockElement>('#tut-dup-btn')!.click();
     expect(store.entities.tutorials.has('flight_school_copy')).toBe(true);
     store.entities.tutorials.get('flight_school_copy')!.Name = 'Edited copy';
-    (panel as any).selectedTutorialId = 'flight_school';
+    (panel as any).sel.tutorialId = 'flight_school';
     panel.render();
     container.querySelector<MockElement>('#tut-dup-btn')!.click();
     expect(store.entities.tutorials.has('flight_school_copy_2')).toBe(true);
@@ -309,6 +309,26 @@ describe('TutorialsPanel Component Unit Tests', () => {
     store.undo();
     expect(store.entities.tutorials.get('flight_school')!.Chapters[0]!.Steps[0]!.Tasks.length).toBe(initialTaskCount + 2);
 
+    panel.destroy();
+  });
+
+  it('the tree and the inspector draw into their own frames and share the selection', () => {
+    const panel = new TutorialsPanel(container as any, store, cb);
+    panel.mount();
+    const tree = container.querySelector<MockElement>('.tut-tree-container')!;
+    const inspector = container.querySelector<MockElement>('.tut-inspector-container')!;
+    expect(tree.querySelector('.tut-ch-header')).not.toBeNull();
+    expect(tree.querySelector('#tut-id-in')).toBeNull();
+    expect(inspector.querySelector('#tut-id-in')).not.toBeNull();
+    expect(inspector.querySelector('.tut-ch-header')).toBeNull();
+    const tut = store.entities.tutorials.get('flight_school')!;
+    const ch = tut.Chapters.findIndex((c) => c.Steps.length > 1);
+    const node = container
+      .querySelectorAll<MockElement>('.tut-step-node')
+      .find((n) => n.dataset.chindex === String(ch) && n.dataset.stepindex === '1')!;
+    node.click();
+    // Picking a step in the tree opens it in the inspector
+    expect(container.querySelector<MockElement>('#tut-step-id-in')!.value).toBe(tut.Chapters[ch]!.Steps[1]!.Id);
     panel.destroy();
   });
 });
