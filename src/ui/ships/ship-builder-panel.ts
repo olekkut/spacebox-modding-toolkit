@@ -28,6 +28,7 @@ import {
   ensureBuiltinPluginsRegistered,
   renderEntityPluginActionsHtml,
 } from '../plugins';
+import type { ShipState } from './ship-state';
 import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type Row, type ShipBuilderState } from './ship-builder-core';
 
 const ROLLS = [0, 90, 180, 270];
@@ -76,6 +77,8 @@ export interface ShipActions {
 
 export interface ShipBuilderController {
   readonly state: ShipBuilderState;
+  /** Shared slices: the tool, the selection and the view. */
+  readonly shipState: ShipState;
   readonly actions: ShipActions;
   setGameSet: (src: FileSource) => Promise<void>;
   setModel: (bytes: Uint8Array, name: string) => Promise<void>;
@@ -230,8 +233,15 @@ export function createShipBuilderController(opts: {
   }
 
   // ---------- tools and 3D viewport picking ----------
+  /** Picks a tool. A change of `shipState.tool` from anywhere (a command, a plugin) applies it the same way. */
   function setTool(t: Tool): void {
-    S.tool = t;
+    if (S.tool === t) applyTool(t);
+    else S.tool = t;
+  }
+  core.shipState.tool.on((next, prev) => {
+    if (next.tool !== prev.tool) applyTool(next.tool);
+  });
+  function applyTool(t: Tool): void {
     viewer.tool = t;
     viewer.setGhost(null);
     S.lastHit = null;
@@ -254,13 +264,13 @@ export function createShipBuilderController(opts: {
   function setView(v: ShipView): void {
     if (v === 'fit') viewer.fit(); else viewer.snap(v);
   }
-  let autoRotate = $('cam-rotate').classList.contains('on');
-  function setAutoRotate(on: boolean): void {
-    autoRotate = on;
-    $('cam-rotate').classList.toggle('on', on);
-    viewer.setAutoRotate(on);
-  }
-  $('cam-rotate').addEventListener('click', () => setAutoRotate(!autoRotate));
+  const viewState = core.shipState.view;
+  viewState.on((next) => {
+    $('cam-rotate').classList.toggle('on', next.autoRotate);
+    viewer.setAutoRotate(next.autoRotate);
+  });
+  const setAutoRotate = (on: boolean) => viewState.set({ autoRotate: on });
+  $('cam-rotate').addEventListener('click', () => setAutoRotate(!viewState.get().autoRotate));
 
   function placementFor(hit: Hit): Placement | null {
     const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
@@ -377,7 +387,9 @@ export function createShipBuilderController(opts: {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-prop]');
     if (!b || !S.selection) return;
     const k = b.dataset.prop!, v = b.dataset.val!;
-    if (S.selection.props[k] === v) delete S.selection.props[k]; else S.selection.props[k] = v;
+    const props = { ...S.selection.props };
+    if (props[k] === v) delete props[k]; else props[k] = v;
+    S.selection = { ...S.selection, props };
     core.draw(false);
     renderPickerState();
   });
@@ -811,7 +823,7 @@ export function createShipBuilderController(opts: {
     mirror: () => Boolean(S.profile.flipZ),
     setMirror,
     resetCrop,
-    autoRotate: () => autoRotate,
+    autoRotate: () => viewState.get().autoRotate,
     setAutoRotate,
     view: setView,
     saveProfile,
@@ -822,7 +834,7 @@ export function createShipBuilderController(opts: {
   };
 
   return {
-    state: S, actions, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
+    state: S, shipState: core.shipState, actions, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
     syncModToShipBuilder, updateGameSetBadge: core.updateGameSetBadge, renderPicker, mountShipsChrome,
     toggleLeftSplitter: () => shipsLeftSplitter?.toggleCollapsed(),
     toggleRightSplitter: () => shipsRightSplitter?.toggleCollapsed(),

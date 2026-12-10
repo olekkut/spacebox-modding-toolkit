@@ -23,6 +23,7 @@ import type { Viewer, BlockLook, Hit, Tool } from '../../viewer/viewer';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { downloadBlob } from '../components/render-preserve';
+import { bridgeShipState, createShipState } from './ship-state';
 
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 export const num = (n: number): string => n.toLocaleString('en-US');
@@ -107,6 +108,9 @@ export const usesMod = (g: VoxelGrid, modId: string): boolean => g.palette.some(
 export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer; callbacks: ShipBuilderCoreCallbacks }) {
   const { store: studioStore, viewer, callbacks: cb } = deps;
   const S = createShipBuilderState();
+  // The tool, the selection and the view are shared slices; `S.tool`, `S.placeId` and `S.selection` read and write them.
+  const shipState = createShipState();
+  bridgeShipState(S, shipState);
   const sizeOf = (id: string): Vec3 => S.gameSet.byId.get(id)?.size ?? [1, 1, 1];
 
   // ---------- history (rules, shape, crop, hollow and manual edits) ----------
@@ -598,7 +602,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   return {
-    state: S, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
+    state: S, shipState, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
     useSource, setModel, loadDemo, iconUrl, looks, invalidateLooks, inSelection, sourceIndexAt, draw, run,
     bindExportAndToastControls, bindShipGeneratorModal, closeGen, openGen, exportSbs,
     canUndo: () => history.canUndo, canRedo: () => history.canRedo, canExport: () => (S.final ? countBlocks(S.final) > 0 : false),

@@ -424,8 +424,10 @@ picker, shapes, crop and blueprint settings on the right. Every Ships ribbon but
   calling the controller's `actions` (`ShipActions`) instead of clicking controls. Tools, Hollow, Mirror Z and
   Auto-Rotate are lit from the builder's own state; Undo, Redo, Save Profile and Export are greyed out like their
   buttons. The Ships ribbon uses `{ command }` targets. The builder's keyboard shortcuts stay where they are.
-- [ ] 2. Shared state (`src/ui/ships/ship-state.ts`): slices for the tool, the selection (the picked source row and
-  the block to place) and the view (auto-rotate), so the panels and commands read one place and hear changes.
+- [x] 2. Shared state (`src/ui/ships/ship-state.ts`): slices for the tool, the selection (the picked source row and
+  the block to place) and the view (auto-rotate). The builder's `S.tool`, `S.placeId` and `S.selection` are bridged
+  over them (`bridgeShipState`), so its own writes reach the listeners; a tool change from anywhere is applied by a
+  listener, and the turntable button is lit from the view slice. The controller exposes them as `shipState`.
 - [ ] 3. Panels: the source list, the viewport bars and the settings column build their own DOM as module panels
   (the panel contract), and the `#ws-ships` template shrinks to the frames.
 - [ ] 4. Layout presets: the source list and the settings column open or folded, as presets with commands, saved.
