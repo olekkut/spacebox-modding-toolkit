@@ -28,6 +28,7 @@ import {
   renderEntityPluginActionsHtml,
 } from '../plugins';
 import type { ShipState } from './ship-state';
+import type { ShipColumn, ShipLayout } from './ship-layout';
 import { mountPanel } from '../workspace/panel';
 import { createSourceList } from './panels/source-list-panel';
 import { settingsPanel } from './panels/settings-panel';
@@ -83,6 +84,8 @@ export interface ShipBuilderController {
   /** Shared slices: the tool, the selection and the view. */
   readonly shipState: ShipState;
   readonly actions: ShipActions;
+  /** The source list and settings columns, open or folded. */
+  readonly layout: ShipLayout;
   setGameSet: (src: FileSource) => Promise<void>;
   setModel: (bytes: Uint8Array, name: string) => Promise<void>;
   loadDemo: () => Promise<void>;
@@ -653,6 +656,17 @@ export function createShipBuilderController(opts: {
     }
   }
 
+  const splitterOf = (c: ShipColumn) => (c === 'source' ? shipsLeftSplitter : shipsRightSplitter);
+  const layout: ShipLayout = {
+    isOpen: (c) => !(splitterOf(c)?.getCollapsed() ?? false),
+    setOpen(c, open) {
+      const s = splitterOf(c);
+      if (!s || s.getCollapsed() === !open) return;
+      s.setCollapsed(!open);
+      viewer.requestRender();
+    },
+  };
+
   let shipsChromeMounted = false;
   function mountShipsChrome(): void {
     if (shipsChromeMounted) return;
@@ -711,7 +725,7 @@ export function createShipBuilderController(opts: {
   };
 
   return {
-    state: S, shipState: core.shipState, actions, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
+    state: S, shipState: core.shipState, actions, layout, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
     syncModToShipBuilder, updateGameSetBadge: core.updateGameSetBadge, renderPicker, mountShipsChrome,
     toggleLeftSplitter: () => shipsLeftSplitter?.toggleCollapsed(),
     toggleRightSplitter: () => shipsRightSplitter?.toggleCollapsed(),

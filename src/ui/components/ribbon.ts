@@ -205,6 +205,8 @@ export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
       b('rb-top', 'Top', 'viewTop', 'Top view', { command: 'ships.view.top' }, undefined, undefined, 'Camera'),
       b('rb-side', 'Side', 'viewSide', 'Side view', { command: 'ships.view.side' }, undefined, undefined, 'Camera'),
       b('rb-iso', 'Iso', 'viewIso', 'Isometric view', { command: 'ships.view.iso' }, undefined, undefined, 'Camera'),
+      b('rb-sh-source', 'Source List', 'panelLeft', 'Show or fold the list of blocks in the structure', { command: 'ships.layout.sourceList' }, undefined, undefined, 'Layout'),
+      b('rb-sh-settings', 'Settings Column', 'panelRight', 'Show or fold the block picker and settings column', { command: 'ships.layout.settings' }, undefined, undefined, 'Layout'),
     ] },
     { name: 'Export', buttons: [
       b('rb-saveprof', 'Save Profile', 'saveProfile', 'Save the block mapping profile', { command: 'ships.export.saveProfile' }, undefined, undefined, 'Profile'),

@@ -434,7 +434,10 @@ picker, shapes, crop and blueprint settings on the right. Every Ships ribbon but
   (`createSourceList`); the viewport bar runs the builder's actions and is lit from the tool and view slices. The
   settings column builds its markup but the builder still binds its controls; that logic moves box by box later.
   The core no longer assumes the settings column or the stats are mounted.
-- [ ] 4. Layout presets: the source list and the settings column open or folded, as presets with commands, saved.
+- [x] 4. Layout presets (`src/ui/ships/ship-layout.ts`): Source List and Settings Column toggles
+  (`ships.layout.sourceList`, `ships.layout.settings`, on the View ribbon tab) and three presets as `Layout:`
+  commands (All Columns, Source and View, Viewport Only). They fold the column splitters, which save the choice
+  with the widths in the window layout. The controller exposes the columns as `layout` (`ShipLayout`).
 - [ ] 5. Mode line: the tool, the picked source block and the block counts in one line under the viewport.
 - [ ] 6. Plugin API: `env.ships` (state views, `runCommand` for `ships.*` ids) and layout presets with
   `workspace: 'ships'`; how-to in `docs/EXTENSIONS.md`.

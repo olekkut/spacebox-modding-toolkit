@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { RIBBON_GROUPS } from '../src/ui/components/ribbon';
 import { createShipCommands } from '../src/ui/ships/ship-commands';
+import { SHIP_LAYOUT_PRESETS, createShipLayoutCommands, type ShipColumn, type ShipLayout } from '../src/ui/ships/ship-layout';
 import type { ShipActions } from '../src/ui/ships/ship-builder-panel';
 
 /** A stand-in for the builder's actions that records what ran. */
@@ -38,7 +39,7 @@ function fakeActions() {
 describe('Ship Builder commands', () => {
   it('every Ships ribbon button runs a registered Ship Builder command', () => {
     const reg = new CommandRegistry();
-    reg.register(createShipCommands(() => null));
+    reg.register([...createShipCommands(() => null), ...createShipLayoutCommands(() => null)]);
     for (const g of RIBBON_GROUPS.ships) {
       if (g.name === 'Window') continue;
       for (const btn of g.buttons) {
@@ -84,5 +85,25 @@ describe('Ship Builder commands', () => {
 
     for (const id of ['ships.source.open', 'ships.source.demo', 'ships.history.undo', 'ships.view.top', 'ships.export.sbs']) reg.run(id);
     expect(ran).toEqual(['open', 'demo', 'undo', 'view:top', 'export']);
+  });
+
+  it('folds and opens the side columns, one at a time or by a preset', () => {
+    const open: Record<ShipColumn, boolean> = { source: true, settings: true };
+    const layout: ShipLayout = { isOpen: (c) => open[c], setOpen: (c, o) => { open[c] = o; } };
+    const reg = new CommandRegistry();
+    reg.register(createShipLayoutCommands(() => layout));
+
+    expect(reg.isChecked('ships.layout.sourceList')).toBe(true);
+    expect(reg.isChecked('ships.layout.all')).toBe(true);
+    reg.run('ships.layout.settings');
+    expect(open).toEqual({ source: true, settings: false });
+    expect(reg.isChecked('ships.layout.source')).toBe(true);
+    expect(reg.isChecked('ships.layout.all')).toBe(false);
+
+    reg.run('ships.layout.viewport');
+    expect(open).toEqual({ source: false, settings: false });
+    reg.run('ships.layout.all');
+    expect(open).toEqual({ source: true, settings: true });
+    expect(SHIP_LAYOUT_PRESETS.every((p) => reg.has(p.id))).toBe(true);
   });
 });

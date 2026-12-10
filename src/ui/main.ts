@@ -41,6 +41,7 @@ import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
 import { createShipCommands } from './ships/ship-commands';
+import { createShipLayoutCommands } from './ships/ship-layout';
 import { appCommands } from './commands/registry';
 import { installUnsavedChangesGuard } from './unsaved-guard';
 import { createWorkspaceShell, type WorkspaceShell } from './shell/workspace-shell';
@@ -83,7 +84,7 @@ const shipBuilder = createShipBuilderController({
   onFail: fail,
 });
 // Ship Builder commands: the Ships ribbon, the command search and plugins run the builder's actions through them.
-appCommands.register(createShipCommands(() => shipBuilder.actions));
+appCommands.register([...createShipCommands(() => shipBuilder.actions), ...createShipLayoutCommands(() => shipBuilder.layout)]);
 
 if (new URLSearchParams(location.search).has('demo')) {
   void shipBuilder.loadDemo();
