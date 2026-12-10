@@ -13,7 +13,7 @@ import type { BlueprintJSON, MachineRecipeCatalog, CraftingCategories } from "..
 import type { DisassemblyConfig, DisassemblyItemJSON } from "../disassembly";
 import type { LootTable } from "../loot";
 import type { TutorialJSON } from "../tutorials";
-import { blockCellSize, flatPanelSize } from "../block-shapes";
+import { blockCellSize, flatPanelSize, objSingleBox } from "../block-shapes";
 import { detectTargetVersionFromWorkspace } from "../../schema/versions";
 import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, sourcePathKey, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
 import { fingerprintProject, recipeKey } from "./workspace-fingerprint";
@@ -78,6 +78,10 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
 
     const texActiveName = resolveTexName(activeMap.All ?? activeMap.Forward ?? activeMap.Up ?? Object.values(activeMap)[0] ?? '');
     const objText = objByBase.get(rawModelStr) ?? objByBase.get(modelRaw);
+    // A model that is one box (a bed, a wall torch) is textured like a block: each face shows the texture named for
+    // its direction, through the model's UVs, and the box is stretched over the block's Size.
+    const objBox = objText ? objSingleBox(objText) : null;
+    const boxLike = !objText || objBox !== null;
 
     // ---- textures and box UVs -------------------------------------------------------------------------------
     // Plain cubes: one texture maps in full to every face; distinct per-face textures are packed into a flat UV net.
@@ -86,7 +90,7 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     const activeFace = (f: string) => resolveTexName(activeMap[f] ?? activeMap.All ?? '');
     const inactiveFace = (f: string) => resolveTexName(inactiveMap[f] ?? inactiveMap.All ?? '');
     const distinct: string[] = [];
-    if (!objText) {
+    if (boxLike) {
       for (const f of faceNames) {
         const n = activeFace(f);
         if (n && pngByBase.has(n) && !distinct.includes(n)) distinct.push(n);
@@ -152,15 +156,22 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
       size: j.Size as { x?: number; y?: number; z?: number } | undefined,
       frame: j.Frame as { Width?: number; Height?: number } | undefined,
       sign: j.Sign as { Width?: number; Height?: number } | undefined,
+      modelName: modelRaw,
     });
     let boxFrom: V3 = [-cells.x / 2, -cells.y / 2, -cells.z / 2];
     let boxTo: V3 = [cells.x / 2, cells.y / 2, cells.z / 2];
+    if (objBox) {
+      // Models resting on the floor (y from 0) move down half a block, like every other imported .obj.
+      const yShift = Math.abs(objBox.min[1]) < 1e-4 ? -0.5 : 0;
+      boxFrom = [objBox.min[0] * cells.x, (objBox.min[1] + yShift) * cells.y, objBox.min[2] * cells.z];
+      boxTo = [objBox.max[0] * cells.x, (objBox.max[1] + yShift) * cells.y, objBox.max[2] * cells.z];
+    }
     // Several texture files, multi-cell blocks and wall frames/signs keep every PNG as its own texture slot at its
     // native size; each face samples the whole slot. Without TextureFit a texture smaller than the face repeats once
     // per cell (a 32 px texture shows twice across a 2x1 face), like the game draws it.
     let textureSlots: StudioTextureSlot[] | undefined;
     const faceTex: Partial<Record<StudioFaceName, { id: string; repeat?: [number, number] }>> = {};
-    if (!objText && (flat || distinct.length > 1 || cells.x * cells.y * cells.z > 1)) {
+    if (boxLike && (objBox || flat || distinct.length > 1 || cells.x * cells.y * cells.z > 1)) {
       const boxSize: V3 = flat ? [flat.width, flat.height, flat.depth] : [cells.x, cells.y, cells.z];
       if (flat) {
         // Resting on the floor, centred on the cell's depth axis.
@@ -168,7 +179,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         boxTo = [flat.width / 2, -0.5 + flat.height, flat.depth / 2];
       }
       const cellPx = typeof j.CellPixels === 'number' && j.CellPixels > 0 ? j.CellPixels : 32;
-      const fit = j.TextureFit === true;
+      // A box model samples its textures through its own UVs, so they never repeat per cell.
+      const fit = j.TextureFit === true || objBox !== null;
       const faceDims = boxFaceDims(boxSize);
       const native = (bytes: Uint8Array | undefined, w?: number, h?: number) => {
         if (!bytes) return null;
@@ -201,13 +213,18 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
         return slot;
       };
       const flatName = (m: Record<string, string>, sf: StudioFaceName) =>
-        sf === 'south' ? resolveTexName(m.Up ?? m.Forward ?? m.All ?? '') : resolveTexName(m.All ?? m.Down ?? '');
+        sf === 'south' ? resolveTexName(m.Up ?? m.Forward ?? m.All ?? '')
+          // The wall side shows Down (a charger's back plate), the edges show All.
+          : sf === 'north' ? resolveTexName(m.Down ?? m.All ?? '') : resolveTexName(m.All ?? m.Down ?? '');
       for (const [gameFace, sf] of Object.entries(FACE_TO_STUDIO) as Array<[string, StudioFaceName]>) {
         const onName = flat ? flatName(activeMap, sf) : activeFace(gameFace);
         const offName = flat ? (Object.keys(inactiveMap).length ? flatName(inactiveMap, sf) : '') : inactiveFace(gameFace);
         const slot = slotFor(onName, offName);
         if (!slot) continue;
-        faceUv[sf] = [0, 0, slot.width, slot.height];
+        const r = objBox?.uv[sf];
+        faceUv[sf] = r
+          ? [r[0] * slot.width, (1 - r[3]) * slot.height, r[2] * slot.width, (1 - r[1]) * slot.height]
+          : [0, 0, slot.width, slot.height];
         const [bw, bh] = faceDims[sf];
         const nx = fit ? 1 : Math.max(1, Math.round((bw * cellPx) / slot.width));
         const ny = fit ? 1 : Math.max(1, Math.round((bh * cellPx) / slot.height));
@@ -221,9 +238,9 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     let sizeBaked = false;
     let elements: StudioElement[] = [];
     let uvRegions: StudioUvRegion[] | undefined;
-    if (!objText) {
+    if (boxLike) {
       // A 2x2x1 door or 4x3x1 gate keeps its real proportions instead of being squashed into a 1x1x1 cube.
-      const box = createBoxElement({ name: 'Block Cube', from: boxFrom, to: boxTo });
+      const box = createBoxElement({ name: objBox ? titleFromId(modelRaw || blockId) : 'Block Cube', from: boxFrom, to: boxTo });
       for (const [sf, uv] of Object.entries(faceUv)) box.faces[sf as StudioFaceName].uv = uv as UVRectPx;
       for (const [sf, t] of Object.entries(faceTex)) {
         const face = box.faces[sf as StudioFaceName];

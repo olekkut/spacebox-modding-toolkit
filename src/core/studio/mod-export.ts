@@ -514,7 +514,7 @@ export function isPlainCubeProject(project: StudioProject): boolean {
 }
 
 /** A copy whose box elements are divided by the block's Size, so a model registered with `size` is not scaled twice. */
-function withSizeUnbaked(project: StudioProject): StudioProject {
+export function withSizeUnbaked(project: StudioProject): StudioProject {
   if (!project.meta.sizeBaked) return project;
   const c = blockCellSize(project.meta);
   const div = (v: V3): V3 => [v[0] / c.x, v[1] / c.y, v[2] / c.z];

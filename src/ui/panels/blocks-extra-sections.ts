@@ -163,7 +163,18 @@ export function effectiveBlockType(meta: StudioBlockMeta): string {
   const raw = typeof meta.rawType === 'string' && meta.rawType.trim() ? meta.rawType.trim().toLowerCase() : '';
   const studio = typeof meta.type === 'string' && meta.type.trim() ? meta.type.trim().toLowerCase() : '';
   if (raw) return raw;
-  return studio || 'block';
+  // 'cube' is the editor's own word for a plain block; the game calls a block without a Type 'block'.
+  return studio && studio !== 'cube' ? studio : 'block';
+}
+
+/** What draws the block: its own .obj, a shape the game builds in, or the standard cube. */
+function modelSummary(meta: StudioBlockMeta): string {
+  const raw = isRec(meta.rawBlockJson) ? meta.rawBlockJson : {};
+  const model = typeof raw.Model === 'string' ? raw.Model.trim() : '';
+  if (!model) return '';
+  if (meta.modelObj) return `${model} (Models/Blocks/${model}.obj)`;
+  if (model.toLowerCase() === 'sign_plate') return `${model} (thin plate, built into the game)`;
+  return `${model} (model file not in this GameSet)`;
 }
 
 /** Rows appended to the core attribute grid. */
@@ -171,7 +182,9 @@ export function renderBlockCoreExtrasHtml(meta: StudioBlockMeta): string {
   const fd = meta.frontDirection ?? { x: 0, y: 0, z: 1 };
   const axis = (id: string, cls: string, ch: string, v: number) =>
     `<label class="st-axis ${cls}"><span>${ch}</span><input type="number" id="${id}" step="1" min="-1" max="1" value="${v}" /></label>`;
+  const model = modelSummary(meta);
   return [
+    model ? row('Model', `<input type="text" id="blk-model" readonly value="${escapeHtml(model)}" />`, 'Model') : '',
     row('IsTransparent', `<input type="checkbox" id="blk-transparent" ${meta.isTransparent ? 'checked' : ''} />`, 'IsTransparent'),
     row('FrontDirection', `<div class="dcc-vec3">${axis('blk-fd-x', 'ax', 'X', fd.x)}${axis('blk-fd-y', 'ay', 'Y', fd.y)}${axis('blk-fd-z', 'az', 'Z', fd.z)}</div>`, 'FrontDirection'),
     row('TextureFit', `<input type="checkbox" id="blk-texfit" ${meta.textureFit ? 'checked' : ''} />`, 'TextureFit'),
