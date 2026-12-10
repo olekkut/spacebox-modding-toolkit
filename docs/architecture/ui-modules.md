@@ -362,9 +362,13 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
   - [x] Inspector and preview commands, first in Blocks: Edit 3D Mesh and the Inactive, Wireframe and Turntable
     toggles are section actions too (`EntryAction.checked` lights the toggles). An inspector or preview action a
     section leaves out is still found by its label, unlike a list action (`sectionAction` in `mod-commands.ts`).
-  - [ ] Raw JSON, Wiki, Reset and Test Door the same way (their buttons have stable ids per section, so the label
-    search finds them reliably meanwhile).
-- [ ] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
+  - [x] Raw JSON, Reset and Test Door the same way. Every section with a Raw JSON button has an `openRawJson()` that
+    the button and the ribbon both run; the section adapter offers it as the `rawJson` action
+    (`src/ui/mod/section-panels.ts`). Items, Mobs and Projectiles offer `reset` (the preview camera), and Blocks
+    offers `doorTest` (greyed out unless the block is a door). Wiki stays on the label search on purpose: the
+    MediaWiki plugin adds that button, so no section owns it. A list action is greyed out only in a section that
+    has a list; elsewhere a command a section leaves out is still looked up by label.
+- [x] 3. Sections as module panels (panel contract), starting with the smallest (Sounds, Loot, Disassembly) and ending
   with Blocks, Items, Mobs and Generation.
   - [x] `src/ui/mod/section-panels.ts`: a section is a `SectionPanelDef` (a `PanelDef` with its section). The hub mounts
     it into the section's frame on the first visit (`mountPanel`, so a failing section reports an error instead of
@@ -395,7 +399,7 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
       generator settings fall back to the generator file). The asteroid and structure tabs re-attach their own 3D
       preview when the section comes back from the cache. `generation-shared.ts` holds `GenerationContext`,
       `GenerationTab` and the three save helpers.
-- [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
+- [x] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
   - [x] Plugin API (`src/ui/mod/mod-plugins.ts`, how-to in `docs/EXTENSIONS.md`, section 4.7): once the Mod IDE is
     open, plugins get `env.mod` (`ModPluginApi`): read-only views of the `section` and `selection` slices,
     `openSection`, and `runCommand` / `commandIds` for the `mod.*` commands. Plugin commands, menus and panels for the
@@ -406,5 +410,5 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     List (`mod.layout.nav`), which folds or opens it.
   - [x] Plugin layout presets for the Mod IDE: `registerLayoutPreset` with `workspace: 'mod'` and `nav` becomes a
     `Layout: <label>` command that sets the section list (`modLayoutPresetCommands` in `src/ui/mod/mod-plugins.ts`).
-  - [ ] A mode toolbar, if the sections get modes of their own (today each section's own toolbar row plays that
-    part).
+  - [x] Mode toolbar: not needed. The sections have no modes of their own; each section's own toolbar row (and the
+    Mod ribbon, which now runs commands) already plays that part. Revisit if a section grows modes.

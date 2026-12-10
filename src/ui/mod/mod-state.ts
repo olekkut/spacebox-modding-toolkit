@@ -54,6 +54,9 @@ export interface EntryActions {
   inactive?: EntryAction;
   wireframe?: EntryAction;
   turntable?: EntryAction;
+  rawJson?: EntryAction;
+  reset?: EntryAction;
+  doorTest?: EntryAction;
 }
 
 export type EntryActionKind = keyof EntryActions;

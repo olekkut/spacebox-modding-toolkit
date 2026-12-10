@@ -766,7 +766,8 @@ export class LootPanel {
     });
   }
 
-  private openRawJson(): void {
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     if (!this.selectedTableId) return;
     const table = this.store.entities.lootTables.get(this.selectedTableId);
     if (!table) return;

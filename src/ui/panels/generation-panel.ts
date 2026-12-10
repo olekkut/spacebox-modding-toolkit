@@ -276,33 +276,7 @@ export class GenerationPanel {
 
     // Raw JSON modal
     const rawBtn = this.container.querySelector('#gen-raw-json-btn');
-    rawBtn?.addEventListener('click', () => {
-      const generatorPath = 'Generation/generator.json';
-      const target = this.tab().rawJson() ?? {
-        title: 'Raw Generator JSON',
-        filePath: generatorPath,
-        value: this.store.entities.generatorSettings,
-        apply: (parsed: object) => {
-          this.store.entities.generatorSettings = parsed as GeneratorSettings;
-          saveGeneratorChange(this.store, `Raw JSON edit ${generatorPath}`);
-        },
-      };
-
-      if (this.rawJsonModal) {
-        this.rawJsonModal.destroy();
-        this.rawJsonModal = null;
-      }
-
-      this.rawJsonModal = new RawJsonEditorComponent({
-        title: target.title,
-        filePath: target.filePath,
-        initialValue: target.value,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) target.apply(parsed);
-        },
-      });
-      this.rawJsonModal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
   }
 
   /**
@@ -354,5 +328,35 @@ export class GenerationPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    const generatorPath = 'Generation/generator.json';
+    const target = this.tab().rawJson() ?? {
+      title: 'Raw Generator JSON',
+      filePath: generatorPath,
+      value: this.store.entities.generatorSettings,
+      apply: (parsed: object) => {
+        this.store.entities.generatorSettings = parsed as GeneratorSettings;
+        saveGeneratorChange(this.store, `Raw JSON edit ${generatorPath}`);
+      },
+    };
+
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: target.title,
+      filePath: target.filePath,
+      initialValue: target.value,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) target.apply(parsed);
+      },
+    });
+    this.rawJsonModal.open();
+
   }
 }

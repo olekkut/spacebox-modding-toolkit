@@ -705,7 +705,8 @@ export class DisassemblyPanel {
     });
   }
 
-  private openRawJson(): void {
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     const cfg = this.store.entities.disassemblyConfig!;
     const filePath = 'disassembly.json';
     const modal = new RawJsonEditorComponent({

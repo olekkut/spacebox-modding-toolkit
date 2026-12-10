@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPresetProject } from '../src/core/model-studio';
 import { CommandRegistry } from '../src/ui/commands/registry';
 import { ModPackHubPanel, type ModHubCallbacks } from '../src/ui/mod-hub-panel';
@@ -7,6 +7,7 @@ import { RecipesPanel } from '../src/ui/panels/recipes-panel';
 import { createModCommands, sectionAction } from '../src/ui/mod/mod-commands';
 import type { EntryActionKind } from '../src/ui/mod/mod-state';
 import { StudioStore } from '../src/ui/studio-store';
+import { RawJsonEditorComponent } from '../src/ui/components/raw-json-editor';
 import { installMockDom, type MockElement } from './helpers/mock-dom';
 
 const cb: ModHubCallbacks = { onStatus: () => {}, onError: () => {}, onOpenInStudio: () => {}, onOpenInShips: () => {} };
@@ -62,7 +63,8 @@ describe('Mod IDE shared state', () => {
     expect(store.workspace.projects).toHaveLength(3);
     expect(store.workspace.projects[hub.state.selection.get().blockIndex]!.meta.blockId).toMatch(/^alpha_copy/);
     hub.setSection('overview');
-    expect(hub.entryActions()).toBeNull();
+    // Overview has no list (only Raw JSON): Duplicate falls back to the label search, which finds nothing here
+    expect(sectionAction(hub.entryActions(), 'duplicate')).toBeNull();
     expect(reg.isEnabled('mod.entry.duplicate')).toBe(false);
   });
 
@@ -288,5 +290,38 @@ describe('Mod IDE shared state', () => {
     root.querySelector<MockElement>('#pl-tab-modes')!.click();
     expect(reg.isEnabled('mod.entry.delete')).toBe(true); // still the copy
     reg.run('mod.entry.delete');
+  });
+
+  it('Raw JSON runs directly in every section that has an openRawJson, with no label search', () => {
+    const open = vi.spyOn(RawJsonEditorComponent.prototype, 'open').mockImplementation(() => {});
+    try {
+      const hub = new ModPackHubPanel(root as any, store, cb);
+      hub.mount('overview');
+      const reg = commandsFor(hub); // the label search finds nothing here
+      for (const section of ['overview', 'blocks', 'recipes', 'generation', 'player', 'tutorials'] as const) {
+        hub.setSection(section);
+        expect(reg.isEnabled('mod.inspector.rawJson'), section).toBe(true);
+        const before = open.mock.calls.length;
+        reg.run('mod.inspector.rawJson');
+        expect(open.mock.calls.length, section).toBe(before + 1);
+      }
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('a section with no list keeps the label search for list commands; Reset and Test Door are direct', () => {
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('overview');
+    // Overview offers Raw JSON only: New is not greyed out, it is still looked up by label
+    expect(sectionAction(hub.entryActions(), 'rawJson')).not.toBeNull();
+    expect(sectionAction(hub.entryActions(), 'new')).toBeNull();
+    hub.setSection('items');
+    expect(sectionAction(hub.entryActions(), 'reset')).not.toBeNull();
+    hub.setSection('blocks');
+    // The preset block is no door: the door test is offered but greyed out
+    const door = sectionAction(hub.entryActions(), 'doorTest');
+    expect(door).not.toBeNull();
+    expect(door!.enabled()).toBe(false);
   });
 });

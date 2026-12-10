@@ -307,11 +307,12 @@ export class RecipesPanel {
     this.container.querySelector('#rcp-tab-categories')?.addEventListener('click', () => this.setSubtab('categories'));
 
     // Raw JSON Modal
-    this.container.querySelector('#rcp-raw-json-btn')?.addEventListener('click', () => this.openRawJsonModal());
+    this.container.querySelector('#rcp-raw-json-btn')?.addEventListener('click', () => this.openRawJson());
 
   }
 
-  private openRawJsonModal(): void {
+  /** Opens the raw JSON editor for the open tab (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     const target = this.tab().rawJson();
     if (!target?.value) return;
     const modal = new RawJsonEditorComponent({

@@ -1141,6 +1141,8 @@ export class MobsPanel {
   entryActions(): EntryActions {
     const selected = () => Boolean(this.selectedId && this.store.entities.mobs.has(this.selectedId));
     return {
+      // The preview's Reset button: back to the default camera.
+      reset: { enabled: () => Boolean(this.preview), run: () => this.preview?.resetCamera() },
       new: {
         enabled: () => true,
         run: () => {
@@ -1291,25 +1293,7 @@ export class MobsPanel {
     );
 
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const m = this.store.entities.mobs.get(this.selectedId);
-      if (!m) return;
-      const filePath = `Mobs/${this.selectedId}.json`;
-      const modal = new RawJsonEditorComponent({
-        title: filePath,
-        filePath,
-        initialValue: m,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
-            this.store.entities.mobs.set(this.selectedId!, parsed as MobJSON);
-            this.saveMobChanges(`Raw JSON edit ${filePath}`);
-            this.render();
-          }
-        },
-      });
-      modal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
 
     const animSel = this.container.querySelector('#mo-anim-sel') as HTMLSelectElement | null;
     animSel?.addEventListener('change', () => {
@@ -2029,5 +2013,27 @@ export class MobsPanel {
       before: JSON.parse(JSON.stringify(m)),
       after: JSON.parse(JSON.stringify(m)),
     });
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (!this.selectedId) return;
+    const m = this.store.entities.mobs.get(this.selectedId);
+    if (!m) return;
+    const filePath = `Mobs/${this.selectedId}.json`;
+    const modal = new RawJsonEditorComponent({
+      title: filePath,
+      filePath,
+      initialValue: m,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object') {
+          this.store.entities.mobs.set(this.selectedId!, parsed as MobJSON);
+          this.saveMobChanges(`Raw JSON edit ${filePath}`);
+          this.render();
+        }
+      },
+    });
+    modal.open();
+
   }
 }

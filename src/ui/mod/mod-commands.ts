@@ -15,8 +15,8 @@ export interface ModCommandHooks {
   /** Where fixed controls (`#btn-gameset`, `#chk-sync-mod`) are looked up. */
   doc(): { querySelector(sel: string): Element | null };
   /**
-   * The open section's own list action (New, Duplicate, ...), when the section offers it (`EntryActions`, so far
-   * Blocks). Without one, the command finds the section's button by its label.
+   * The open section's own action (New, Duplicate, Raw JSON, Wireframe, ...), when the section offers it
+   * (`EntryActions`). Without one, the command finds the section's button by its label (see `sectionAction`).
    */
   entryAction?(kind: EntryActionKind): EntryAction | null;
   /** The open Mod IDE's layout, for the Section List command. */
@@ -55,12 +55,16 @@ export const NO_ENTRY_ACTION: EntryAction = Object.freeze({ enabled: () => false
 
 /**
  * The action a command runs for the open section's `acts` (null: the section offers none, so the command finds the
- * button by its label). A list action the section leaves out is greyed out; an inspector or preview action it leaves
- * out is still found by its label.
+ * button by its label). A list action left out by a section that offers list actions is greyed out; any other action
+ * a section leaves out is still found by its label (plugin buttons such as Wiki always are).
  */
 export function sectionAction(acts: EntryActions | null, kind: EntryActionKind): EntryAction | null {
   if (!acts) return null;
-  return acts[kind] ?? (LIST_ACTION_KINDS.has(kind) ? NO_ENTRY_ACTION : null);
+  const direct = acts[kind];
+  if (direct) return direct;
+  // Greyed out only where the section has a list: then its buttons are its list actions, and a missing one is off.
+  const offersList = [...LIST_ACTION_KINDS].some((k) => acts[k]);
+  return offersList && LIST_ACTION_KINDS.has(kind) ? NO_ENTRY_ACTION : null;
 }
 
 /** Section commands and the `EntryActions` member they run when the section offers one. */
@@ -74,6 +78,9 @@ const ENTRY_KINDS: Readonly<Record<string, EntryActionKind>> = {
   'mod.preview.inactive': 'inactive',
   'mod.preview.wireframe': 'wireframe',
   'mod.preview.turntable': 'turntable',
+  'mod.inspector.rawJson': 'rawJson',
+  'mod.inspector.reset': 'reset',
+  'mod.preview.doorTest': 'doorTest',
 };
 
 const ACTION_LABELS: Readonly<Record<string, string>> = {

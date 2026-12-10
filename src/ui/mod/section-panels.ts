@@ -35,6 +35,8 @@ export interface SectionObject {
   /** Shows the DOM kept from the last visit; false when it has to be drawn again. */
   activateCached?(): boolean;
   entryActions?(): EntryActions;
+  /** The section's Raw JSON button: offered to the ribbon as the `rawJson` action. */
+  openRawJson?(): void;
 }
 
 export interface SectionPanelInstance extends PanelInstance {
@@ -52,6 +54,13 @@ export interface SectionPanelDef extends PanelDef {
 }
 
 /** Wraps a section class as a panel. `firstDraw`: `mount` for sections that wire themselves there, else `render`. */
+/** The section's own actions, plus Raw JSON when it has an `openRawJson` (null: none, the ribbon finds buttons by label). */
+function withRawJson(obj: SectionObject): EntryActions | null {
+  const acts = obj.entryActions?.() ?? null;
+  if (!obj.openRawJson || acts?.rawJson) return acts;
+  return { ...acts, rawJson: { enabled: () => true, run: () => obj.openRawJson!() } };
+}
+
 export function sectionPanel<T extends SectionObject>(
   meta: { section: ModHubSection; title: string },
   create: (host: HTMLElement) => T,
@@ -74,7 +83,7 @@ export function sectionPanel<T extends SectionObject>(
           obj.render();
           return false;
         },
-        entryActions: () => obj.entryActions?.() ?? null,
+        entryActions: () => withRawJson(obj),
         ...(opts.count ? { count: () => opts.count!(obj) } : {}),
         dispose: () => obj.destroy(),
       };

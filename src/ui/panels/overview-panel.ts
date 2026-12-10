@@ -554,26 +554,7 @@ export class OverviewPanel {
 
     const rawJsonBtn = this.container.querySelector('#ov-raw-json-btn') as HTMLButtonElement | null;
     if (rawJsonBtn) {
-      rawJsonBtn.addEventListener('click', () => {
-        if (this.rawJsonModal) {
-          this.rawJsonModal.destroy();
-          this.rawJsonModal = null;
-        }
-        this.rawJsonModal = new RawJsonEditorComponent({
-          title: 'Raw config.json — GameSet Configuration',
-          filePath: 'config.json',
-          initialValue: this.getConfigObject(),
-          onApply: (parsed) => {
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              this.syncConfigToWorkspace(parsed as Record<string, unknown>);
-              this.store.markDirty('config.json', 'meta');
-              this.render();
-              this.callbacks?.onStatus('Applied raw config.json changes');
-            }
-          },
-        });
-        this.rawJsonModal.open();
-      });
+      rawJsonBtn.addEventListener('click', () => this.openRawJson());
     }
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-ov-preset-id]').forEach((btn) => {
@@ -999,5 +980,28 @@ export class OverviewPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: 'Raw config.json — GameSet Configuration',
+      filePath: 'config.json',
+      initialValue: this.getConfigObject(),
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.syncConfigToWorkspace(parsed as Record<string, unknown>);
+          this.store.markDirty('config.json', 'meta');
+          this.render();
+          this.callbacks?.onStatus('Applied raw config.json changes');
+        }
+      },
+    });
+    this.rawJsonModal.open();
+
   }
 }

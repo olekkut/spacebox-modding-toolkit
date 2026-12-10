@@ -1,4 +1,4 @@
-import type { EntryAction, EntryActions } from '../mod/mod-state';
+import type { EntryAction, EntryActions, ListActions } from '../mod/mod-state';
 import { StudioStore, cloneStudioProject } from '../studio-store';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
@@ -137,6 +137,12 @@ interface BlockSearchEntry {
   p: StudioProject;
   idx: number;
   searchBlob: string;
+}
+
+/** A door block: the preview can slide it open and closed. */
+function isDoorProject(project: StudioProject | undefined): boolean {
+  if (!project) return false;
+  return Boolean(project.meta.door) || String(project.meta.rawType ?? project.meta.type).toLowerCase() === 'door';
 }
 
 export class BlocksPanel {
@@ -631,7 +637,7 @@ export class BlocksPanel {
                 Turntable
               </label>
               <button type="button" id="blk-open-studio-btn" class="dcc-icon-btn rb-hook" title="Open in 3D Model &amp; Paint Studio">Edit 3D Mesh</button>
-              ${project.meta.door || String(project.meta.rawType ?? project.meta.type).toLowerCase() === 'door' ? '<button type="button" id="blk-door-test" class="dcc-icon-btn rb-hook" title="Slide the door open and closed along its MoveDirection">Test Open / Close</button>' : ''}
+              ${isDoorProject(project) ? '<button type="button" id="blk-door-test" class="dcc-icon-btn rb-hook" title="Slide the door open and closed along its MoveDirection">Test Open / Close</button>' : ''}
               <button type="button" id="blk-raw-json-btn" class="dcc-icon-btn rb-hook" title="Inspect Raw Block JSON">{ } JSON</button>
               ${blockPluginActionsHtml}
             </div>
@@ -817,13 +823,7 @@ export class BlocksPanel {
       rerender: () => this.render(),
     });
     const doorBtn = this.container.querySelector('#blk-door-test') as HTMLButtonElement | null;
-    doorBtn?.addEventListener('click', () => {
-      const opening = this.blockPreview?.toggleDoor();
-      const d = (project.meta.door ?? {}) as Record<string, unknown>;
-      const snd = opening ? d.OpenSound : d.CloseSound;
-      if (typeof snd === 'string' && snd) void this.store.playSoundKey(snd);
-      doorBtn.textContent = opening ? 'Close door' : 'Test Open / Close';
-    });
+    doorBtn?.addEventListener('click', () => this.testDoor());
     // Inspector header actions proxy the existing toolbar buttons and the raw JSON button.
     this.container.querySelector('#blk-insp-dup')?.addEventListener('click', () => (this.container.querySelector('#blk-dup-btn') as HTMLElement | null)?.click());
     this.container.querySelector('#blk-insp-del')?.addEventListener('click', () => (this.container.querySelector('#blk-delete-btn') as HTMLElement | null)?.click());
@@ -1126,7 +1126,7 @@ export class BlocksPanel {
     };
   }
 
-  entryActions(): Required<EntryActions> {
+  entryActions(): Required<ListActions> & EntryActions {
     const projects = () => this.store.workspace.projects;
     const selected = () => projects()[this.selectedIndex] ?? this.store.project;
     return {
@@ -1191,6 +1191,7 @@ export class BlocksPanel {
       inactive: this.previewToggle('isPreviewInactive', '#blk-preview-inactive-toggle', (on) => this.blockPreview?.setInactiveState(on)),
       wireframe: this.previewToggle('isWireframe', '#blk-wireframe-toggle', (on) => this.blockPreview?.setWireframe(on)),
       turntable: this.previewToggle('isAutoRotate', '#blk-autorotate-toggle', (on) => this.blockPreview?.setAutoRotate(on)),
+      doorTest: { enabled: () => isDoorProject(selected()), run: () => this.testDoor() },
     };
   }
 
@@ -1539,97 +1540,7 @@ export class BlocksPanel {
 
     // Raw JSON Modal
     const rawJsonBtn = this.container.querySelector('#blk-raw-json-btn') as HTMLButtonElement | null;
-    rawJsonBtn?.addEventListener('click', () => {
-      if (this.rawJsonModal) {
-        this.rawJsonModal.destroy();
-        this.rawJsonModal = null;
-      }
-      this.rawJsonModal = new RawJsonEditorComponent({
-        title: `Raw Block JSON — ${project.meta.blockId}`,
-        filePath: `Blocks/${project.meta.category || 'Custom'}/${project.meta.blockId}/${project.meta.blockId}.json`,
-        initialValue: this.toBlockJSON(project),
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            const p = parsed as BlockJSON;
-            this.recordMetaUndo('blk-raw-json', true);
-            project.meta.rawBlockJson = JSON.parse(JSON.stringify(p)) as Record<string, unknown>;
-            if (p.ID && p.ID !== project.meta.blockId) {
-              const oldId = String(project.meta.blockId || '');
-              if (this.store.renameProjectBlockId(project, p.ID)) {
-                if (oldId) blockThumbCache.invalidate(oldId);
-                blockThumbCache.invalidate(p.ID);
-              } else {
-                (project.meta.rawBlockJson as Record<string, unknown>).ID = oldId;
-                this.callbacks?.onError(`The block keeps the id "${oldId}": ${blockIdProblem(String(p.ID).trim(), this.store.blockIdTaken(String(p.ID).trim(), project))}.`);
-              }
-            }
-            if (p.Name) project.meta.name = p.Name;
-            if (p.Description !== undefined) project.meta.description = p.Description;
-            if (p.Category) project.meta.category = p.Category;
-            if (p.Type) {
-              const lowerT = p.Type.trim().toLowerCase();
-              project.meta.rawType = p.Type;
-              project.meta.type = (STUDIO_BLOCK_TYPES as readonly string[]).includes(lowerT)
-                ? (lowerT as StudioBlockType)
-                : 'cube';
-            }
-            if (p.Mass !== undefined) project.meta.mass = p.Mass;
-            if (p.Durability !== undefined) project.meta.durability = p.Durability;
-            if (p.PowerToDrill !== undefined) project.meta.powerToDrill = p.PowerToDrill;
-            if (p.Drop !== undefined) project.meta.drop = p.Drop;
-            if (p.DropQuantity !== undefined) project.meta.dropQuantity = p.DropQuantity;
-            if (typeof p.IsTransparent === 'boolean') project.meta.isTransparent = p.IsTransparent;
-            if (isPlainRecord(p.FrontDirection)) {
-              project.meta.frontDirection = {
-                x: Number(p.FrontDirection.x ?? 0),
-                y: Number(p.FrontDirection.y ?? 0),
-                z: Number(p.FrontDirection.z ?? 1),
-              };
-            }
-            if (typeof p.TextureFit === 'boolean') project.meta.textureFit = p.TextureFit;
-            if (typeof p.CellPixels === 'number') project.meta.cellPixels = p.CellPixels;
-            if (p.LightColor !== undefined) project.meta.lightColor = p.LightColor;
-            if (isPlainRecord(p.Frame)) project.meta.frame = p.Frame as StudioProject['meta']['frame'];
-            if (isPlainRecord(p.Sign)) project.meta.sign = p.Sign;
-            if (isPlainRecord(p.Door)) project.meta.door = p.Door;
-            const m016: StudioBlockMeta016Compat = project.meta;
-            m016.components = Array.isArray(p.Components) ? [...p.Components] : undefined;
-            m016.rotatable = typeof p.Rotatable === 'boolean' ? p.Rotatable : undefined;
-            m016.upright = typeof p.Upright === 'boolean' ? p.Upright : undefined;
-            m016.facesPlayer = typeof p.FacesPlayer === 'boolean' ? p.FacesPlayer : undefined;
-            m016.steps = typeof p.Steps === 'boolean' ? p.Steps : undefined;
-            m016.climbable = typeof p.Climbable === 'boolean' ? p.Climbable : undefined;
-            m016.glowsWhenDropped = typeof p.GlowsWhenDropped === 'boolean' ? p.GlowsWhenDropped : undefined;
-            m016.senseColor = p.SenseColor;
-            m016.airlock = isPlainRecord(p.Airlock) ? p.Airlock : undefined;
-            m016.assembler = isPlainRecord(p.Assembler) ? p.Assembler : undefined;
-            m016.charger = isPlainRecord(p.Charger) ? p.Charger : undefined;
-            m016.consumer = isPlainRecord(p.Consumer) ? p.Consumer : undefined;
-            m016.dispenser = isPlainRecord(p.Dispenser) ? p.Dispenser : undefined;
-            m016.fuelPort = isPlainRecord(p.FuelPort) ? p.FuelPort : undefined;
-            m016.gravity = isPlainRecord(p.Gravity) ? p.Gravity : undefined;
-            m016.gyroscope = isPlainRecord(p.Gyroscope) ? p.Gyroscope : undefined;
-            m016.neon = isPlainRecord(p.Neon) ? p.Neon : undefined;
-            m016.repairBench = isPlainRecord(p.RepairBench) ? p.RepairBench : undefined;
-            m016.repellent = isPlainRecord(p.Repellent) ? p.Repellent : undefined;
-            m016.seat = isPlainRecord(p.Seat) ? p.Seat : undefined;
-            m016.sorter = isPlainRecord(p.Sorter) ? p.Sorter : undefined;
-            m016.spotlight = isPlainRecord(p.Spotlight) ? p.Spotlight : undefined;
-            m016.tank = isPlainRecord(p.Tank) ? p.Tank : undefined;
-            if (isPlainRecord(p.Sounds)) project.meta.sounds = p.Sounds as StudioProject['meta']['sounds'];
-            if (isPlainRecord(p.Disassembler)) project.meta.disassembler = p.Disassembler;
-            if (p.Cannon) project.meta.cannon = p.Cannon;
-            if (p.Explosive) project.meta.explosive = p.Explosive;
-            if (p.Generator) project.meta.generator = p.Generator;
-            if (p.StorageSize) project.meta.storageSize = p.StorageSize;
-            if (p.Textures) project.meta.textures = p.Textures;
-            this.touch(project);
-            this.render();
-          }
-        },
-      });
-      this.rawJsonModal.open();
-    });
+    rawJsonBtn?.addEventListener('click', () => this.openRawJson());
   }
 
   private cancelPendingHeavyTasks(): void {
@@ -1699,5 +1610,114 @@ export class BlocksPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    const project = this.getCurrentProject();
+    if (!project) return;
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: `Raw Block JSON — ${project.meta.blockId}`,
+      filePath: `Blocks/${project.meta.category || 'Custom'}/${project.meta.blockId}/${project.meta.blockId}.json`,
+      initialValue: this.toBlockJSON(project),
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const p = parsed as BlockJSON;
+          this.recordMetaUndo('blk-raw-json', true);
+          project.meta.rawBlockJson = JSON.parse(JSON.stringify(p)) as Record<string, unknown>;
+          if (p.ID && p.ID !== project.meta.blockId) {
+            const oldId = String(project.meta.blockId || '');
+            if (this.store.renameProjectBlockId(project, p.ID)) {
+              if (oldId) blockThumbCache.invalidate(oldId);
+              blockThumbCache.invalidate(p.ID);
+            } else {
+              (project.meta.rawBlockJson as Record<string, unknown>).ID = oldId;
+              this.callbacks?.onError(`The block keeps the id "${oldId}": ${blockIdProblem(String(p.ID).trim(), this.store.blockIdTaken(String(p.ID).trim(), project))}.`);
+            }
+          }
+          if (p.Name) project.meta.name = p.Name;
+          if (p.Description !== undefined) project.meta.description = p.Description;
+          if (p.Category) project.meta.category = p.Category;
+          if (p.Type) {
+            const lowerT = p.Type.trim().toLowerCase();
+            project.meta.rawType = p.Type;
+            project.meta.type = (STUDIO_BLOCK_TYPES as readonly string[]).includes(lowerT)
+              ? (lowerT as StudioBlockType)
+              : 'cube';
+          }
+          if (p.Mass !== undefined) project.meta.mass = p.Mass;
+          if (p.Durability !== undefined) project.meta.durability = p.Durability;
+          if (p.PowerToDrill !== undefined) project.meta.powerToDrill = p.PowerToDrill;
+          if (p.Drop !== undefined) project.meta.drop = p.Drop;
+          if (p.DropQuantity !== undefined) project.meta.dropQuantity = p.DropQuantity;
+          if (typeof p.IsTransparent === 'boolean') project.meta.isTransparent = p.IsTransparent;
+          if (isPlainRecord(p.FrontDirection)) {
+            project.meta.frontDirection = {
+              x: Number(p.FrontDirection.x ?? 0),
+              y: Number(p.FrontDirection.y ?? 0),
+              z: Number(p.FrontDirection.z ?? 1),
+            };
+          }
+          if (typeof p.TextureFit === 'boolean') project.meta.textureFit = p.TextureFit;
+          if (typeof p.CellPixels === 'number') project.meta.cellPixels = p.CellPixels;
+          if (p.LightColor !== undefined) project.meta.lightColor = p.LightColor;
+          if (isPlainRecord(p.Frame)) project.meta.frame = p.Frame as StudioProject['meta']['frame'];
+          if (isPlainRecord(p.Sign)) project.meta.sign = p.Sign;
+          if (isPlainRecord(p.Door)) project.meta.door = p.Door;
+          const m016: StudioBlockMeta016Compat = project.meta;
+          m016.components = Array.isArray(p.Components) ? [...p.Components] : undefined;
+          m016.rotatable = typeof p.Rotatable === 'boolean' ? p.Rotatable : undefined;
+          m016.upright = typeof p.Upright === 'boolean' ? p.Upright : undefined;
+          m016.facesPlayer = typeof p.FacesPlayer === 'boolean' ? p.FacesPlayer : undefined;
+          m016.steps = typeof p.Steps === 'boolean' ? p.Steps : undefined;
+          m016.climbable = typeof p.Climbable === 'boolean' ? p.Climbable : undefined;
+          m016.glowsWhenDropped = typeof p.GlowsWhenDropped === 'boolean' ? p.GlowsWhenDropped : undefined;
+          m016.senseColor = p.SenseColor;
+          m016.airlock = isPlainRecord(p.Airlock) ? p.Airlock : undefined;
+          m016.assembler = isPlainRecord(p.Assembler) ? p.Assembler : undefined;
+          m016.charger = isPlainRecord(p.Charger) ? p.Charger : undefined;
+          m016.consumer = isPlainRecord(p.Consumer) ? p.Consumer : undefined;
+          m016.dispenser = isPlainRecord(p.Dispenser) ? p.Dispenser : undefined;
+          m016.fuelPort = isPlainRecord(p.FuelPort) ? p.FuelPort : undefined;
+          m016.gravity = isPlainRecord(p.Gravity) ? p.Gravity : undefined;
+          m016.gyroscope = isPlainRecord(p.Gyroscope) ? p.Gyroscope : undefined;
+          m016.neon = isPlainRecord(p.Neon) ? p.Neon : undefined;
+          m016.repairBench = isPlainRecord(p.RepairBench) ? p.RepairBench : undefined;
+          m016.repellent = isPlainRecord(p.Repellent) ? p.Repellent : undefined;
+          m016.seat = isPlainRecord(p.Seat) ? p.Seat : undefined;
+          m016.sorter = isPlainRecord(p.Sorter) ? p.Sorter : undefined;
+          m016.spotlight = isPlainRecord(p.Spotlight) ? p.Spotlight : undefined;
+          m016.tank = isPlainRecord(p.Tank) ? p.Tank : undefined;
+          if (isPlainRecord(p.Sounds)) project.meta.sounds = p.Sounds as StudioProject['meta']['sounds'];
+          if (isPlainRecord(p.Disassembler)) project.meta.disassembler = p.Disassembler;
+          if (p.Cannon) project.meta.cannon = p.Cannon;
+          if (p.Explosive) project.meta.explosive = p.Explosive;
+          if (p.Generator) project.meta.generator = p.Generator;
+          if (p.StorageSize) project.meta.storageSize = p.StorageSize;
+          if (p.Textures) project.meta.textures = p.Textures;
+          this.touch(project);
+          this.render();
+        }
+      },
+    });
+    this.rawJsonModal.open();
+
+  }
+
+  /** Slides the selected door open or closed in the preview and plays its sound (the Test button and the ribbon run this). */
+  testDoor(): void {
+    const project = this.getCurrentProject();
+    if (!isDoorProject(project)) return;
+    const doorBtn = this.container.querySelector('#blk-door-test') as HTMLButtonElement | null;
+    const opening = this.blockPreview?.toggleDoor();
+    const d = (project.meta.door ?? {}) as Record<string, unknown>;
+    const snd = opening ? d.OpenSound : d.CloseSound;
+    if (typeof snd === 'string' && snd) void this.store.playSoundKey(snd);
+    if (doorBtn) doorBtn.textContent = opening ? 'Close door' : 'Test Open / Close';
+
   }
 }

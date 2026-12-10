@@ -450,6 +450,8 @@ export class ProjectilesPanel {
   entryActions(): EntryActions {
     const selected = () => Boolean(this.selectedId && this.store.entities.projectiles.has(this.selectedId));
     return {
+      // The preview's Reset button: back to the default camera.
+      reset: { enabled: () => Boolean(this.preview), run: () => this.preview?.resetCamera() },
       new: {
         enabled: () => true,
         run: () => {
@@ -553,25 +555,7 @@ export class ProjectilesPanel {
 
     // Raw JSON Modal
     const rawBtn = this.container.querySelector('#pr-raw-json-btn') as HTMLElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const p = this.store.entities.projectiles.get(this.selectedId);
-      if (!p) return;
-      const filePath = `Projectiles/${this.selectedId}.json`;
-      const modal = new RawJsonEditorComponent({
-        title: filePath,
-        filePath,
-        initialValue: p,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
-            this.store.entities.projectiles.set(this.selectedId!, parsed as ProjectileJSON);
-            this.saveProjectileChanges(`Raw JSON edit ${filePath}`);
-            this.render();
-          }
-        },
-      });
-      modal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
 
     const modeSel = this.container.querySelector('#pr-mode-sel') as HTMLSelectElement | null;
     modeSel?.addEventListener('change', () => {
@@ -833,5 +817,27 @@ export class ProjectilesPanel {
       before: JSON.parse(JSON.stringify(p)),
       after: JSON.parse(JSON.stringify(p)),
     });
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (!this.selectedId) return;
+    const p = this.store.entities.projectiles.get(this.selectedId);
+    if (!p) return;
+    const filePath = `Projectiles/${this.selectedId}.json`;
+    const modal = new RawJsonEditorComponent({
+      title: filePath,
+      filePath,
+      initialValue: p,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object') {
+          this.store.entities.projectiles.set(this.selectedId!, parsed as ProjectileJSON);
+          this.saveProjectileChanges(`Raw JSON edit ${filePath}`);
+          this.render();
+        }
+      },
+    });
+    modal.open();
+
   }
 }

@@ -349,7 +349,8 @@ export class TutorialsPanel {
     });
   }
 
-  private openRawJson(): void {
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     if (!this.sel.tutorialId) return;
     const tut = this.store.entities.tutorials.get(this.sel.tutorialId);
     if (!tut) return;

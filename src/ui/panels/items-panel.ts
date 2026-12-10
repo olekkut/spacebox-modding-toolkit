@@ -1119,6 +1119,8 @@ export class ItemsPanel {
     const at = () => (this.selectedId ? this.store.entities.itemOrder.indexOf(this.selectedId) : -1);
     const selected = () => Boolean(this.selectedId && this.store.entities.items.has(this.selectedId));
     return {
+      // The preview's Reset button: back to the default camera.
+      reset: { enabled: () => Boolean(this.preview), run: () => this.preview?.resetCamera() },
       new: {
         enabled: () => true,
         run: () => {
@@ -1280,26 +1282,7 @@ export class ItemsPanel {
 
     // Raw JSON Modal
     const rawBtn = this.container.querySelector('#it-raw-json-btn') as HTMLElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const item = this.store.entities.items.get(this.selectedId);
-      if (!item) return;
-      const filePath = `Items/${item.Category ?? 'Materials'}/${item.ID}/${item.ID}.json`;
-      const modal = new RawJsonEditorComponent({
-        title: filePath,
-        filePath,
-        initialValue: item,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
-            const updated = parsed as ItemJSON;
-            this.store.entities.items.set(this.selectedId!, updated);
-            this.saveItemChanges(`Raw JSON edit ${filePath}`);
-            this.render();
-          }
-        },
-      });
-      modal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
 
     // Preview Controls
     const spinChk = this.container.querySelector('#it-prev-spin') as HTMLInputElement | null;
@@ -2007,5 +1990,28 @@ export class ItemsPanel {
       before: [...this.store.entities.itemOrder],
       after: [...this.store.entities.itemOrder],
     });
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (!this.selectedId) return;
+    const item = this.store.entities.items.get(this.selectedId);
+    if (!item) return;
+    const filePath = `Items/${item.Category ?? 'Materials'}/${item.ID}/${item.ID}.json`;
+    const modal = new RawJsonEditorComponent({
+      title: filePath,
+      filePath,
+      initialValue: item,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object') {
+          const updated = parsed as ItemJSON;
+          this.store.entities.items.set(this.selectedId!, updated);
+          this.saveItemChanges(`Raw JSON edit ${filePath}`);
+          this.render();
+        }
+      },
+    });
+    modal.open();
+
   }
 }

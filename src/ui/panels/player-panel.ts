@@ -168,10 +168,13 @@ export class PlayerPanel {
 
     // Raw JSON modal
     const rawBtn = this.container.querySelector('#pl-raw-json-btn') as HTMLElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (this.currentSubtab === 'spawn') this.spawn.openRawJson();
-      else this.modes.openRawJson();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
   }
 
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (this.currentSubtab === 'spawn') this.spawn.openRawJson();
+    else this.modes.openRawJson();
+
+  }
 }
