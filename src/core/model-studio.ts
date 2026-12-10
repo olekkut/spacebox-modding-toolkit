@@ -57,6 +57,10 @@ export type {
 export {
   activeTextureSlotId,
   addTextureSlot,
+  removeTextureSlot,
+  renameTextureSlot,
+  repairDuplicateSlotIds,
+  textureSlotUses,
   blitIntoRect,
   cloneStudioTexture,
   cloneTextureSlots,
@@ -95,6 +99,7 @@ export {
   setElementSize,
   translateElementBy,
 } from "./studio/mesh-compiler";
+export { boxFaceDensities, referenceDensity, type FaceDensity } from "./studio/texel-density";
 export {
   DEFAULT_GRID_STEPS,
   GRID_STEP_OPTIONS,
@@ -118,14 +123,21 @@ export {
   boxFaceDims,
   composeCubeCross,
   cubeCrossCellAt,
+  cubeCrossTexelAt,
   detectCubeMapping,
+  faceNativeSize,
   faceTexelAt,
+  facesDifferingFromForward,
+  cubeFaceTargets,
   isUnitCubicBox,
   packFaceRects,
   planBoxNet,
+  planCubeCross,
+  scaleCubeFaceTextures,
   switchCubeMapping,
   unwrapSingleBoxNet,
 } from "./studio/cube-mapping";
+export type { CubeCrossCellRect, CubeCrossLayout } from "./studio/cube-mapping";
 
 export {
   allocateElementUv,
@@ -143,6 +155,7 @@ export {
   buildCustomBlockJsonPayload,
   buildCustomBlockModFiles,
   buildCustomBlockModZip,
+  buildObjPngExport,
   emitNativeCubeBlockFiles,
   isPlainCubeProject,
   isProjectGlass,

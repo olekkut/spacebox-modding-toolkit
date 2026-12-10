@@ -4,6 +4,7 @@ import { encode } from "fast-png";
 import { zipSync } from "fflate";
 import { yieldToUi, type ProgressReporter } from "../async-progress";
 import { buildCustomBlockJsonPayload, compileProjectToObj, emitNativeCubeBlockFiles, encodeLayerPng, flattenTextureSlots, layerHasPixels, validateStudioProject, type StudioProject } from "../model-studio";
+import { withSizeUnbaked } from "../studio/mod-export";
 import type { ItemJSON } from "../items";
 import { parseLooseJson } from "../gameset";
 import { allFaces, clamp, dec, enc, findKeyCI, getCI, isExternalResourcePath, isPlainRecord, jsonBytes, normalizeModId, sanitizeWorkspacePath, sanitizeWorkspaceSegment, sourcePathKey, type DirectoryWritable, type SourcePathKind, type StudioWorkspace, type WorkspaceFileEntry } from "./workspace-types";
@@ -166,7 +167,8 @@ function compileProjectIntoFiles(
     const nativeCube = emitNativeCubeBlockFiles(projSrc, dir, files);
     if (!nativeCube) {
       // Spacebox Extension .obj models sit on y in [0, 1] by default (DEFAULT_OBJ_SPEC); shift +0.5 for patches.
-      files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
+      // The game stretches a model over the block's Size, so a size baked into the parts is divided back out.
+      files[`Models/Blocks/${modelName}.obj`] = enc.encode(compileProjectToObj(withSizeUnbaked(proj), { yOffset: proj.meta.isPatch ? 0.5 : 0 }));
       files[`${dir}/${texName}.png`] = encodeLayerPng(proj.texture, 'on');
       if (hasOff) files[`${dir}/${texOffName}.png`] = encodeLayerPng(proj.texture, 'off');
       if (hasEm) files[`${dir}/Emissions/${texName}.png`] = encodeLayerPng(proj.texture, 'em');

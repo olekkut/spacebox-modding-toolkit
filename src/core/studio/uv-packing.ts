@@ -4,6 +4,7 @@ import { AUTO_UV_DENSITY, FACE_ORDER, STUDIO_TEX_SIZES, clamp, round4, type Stud
 import { activeTextureSlotId, blitIntoRect, findTextureSlot, growTextureCanvas } from "./texture-io";
 import { uvCorners } from "./mesh-compiler";
 import { boxFaceDims, unwrapSingleBoxNet } from "./cube-mapping";
+import { referenceDensity } from './texel-density';
 
 interface UvPackJob {
   /** Island size in pixels at the target density. */
@@ -382,7 +383,9 @@ export function allocateElementUv(project: StudioProject, newEl: StudioElement):
     }
   }
 
-  const density = 16;
+  // Match the texel density of the parts already in the model (16 px per block when there are none).
+  const modelDensity = referenceDensity(project.elements.filter((e) => e !== newEl));
+  const density = modelDensity ? Math.min(128, Math.max(4, Math.round(modelDensity))) : 16;
   const req: Array<{ w: number; h: number; apply: (uv: UVRectPx) => void }> = [];
   if (newEl.kind === 'box') {
     const dx = Math.max(0.0625, Math.abs(newEl.to[0] - newEl.from[0]));

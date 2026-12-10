@@ -323,7 +323,7 @@ export class OverviewPanel {
           <div class="dcc-pane-hdr">
             <div style="display:flex;align-items:center;gap:6px;">
               ${iconSvg('fileJson', 13)}
-              <span>config.json — GameSet / Extension Configuration</span>
+              <span>config.json: GameSet and Extension settings</span>
             </div>
             <button type="button" id="ov-raw-json-btn" class="dcc-icon-btn" title="Edit Raw config.json">{ } Raw JSON</button>
           </div>
@@ -542,6 +542,7 @@ export class OverviewPanel {
     if (iconInput) {
       iconInput.addEventListener('change', async () => {
         const file = iconInput.files?.[0];
+        iconInput.value = ''; // so picking the same file again still fires change
         if (!file) return;
         const buf = await file.arrayBuffer();
         this.store.workspace.iconPng = new Uint8Array(buf);
@@ -553,26 +554,7 @@ export class OverviewPanel {
 
     const rawJsonBtn = this.container.querySelector('#ov-raw-json-btn') as HTMLButtonElement | null;
     if (rawJsonBtn) {
-      rawJsonBtn.addEventListener('click', () => {
-        if (this.rawJsonModal) {
-          this.rawJsonModal.destroy();
-          this.rawJsonModal = null;
-        }
-        this.rawJsonModal = new RawJsonEditorComponent({
-          title: 'Raw config.json — GameSet Configuration',
-          filePath: 'config.json',
-          initialValue: this.getConfigObject(),
-          onApply: (parsed) => {
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              this.syncConfigToWorkspace(parsed as Record<string, unknown>);
-              this.store.markDirty('config.json', 'meta');
-              this.render();
-              this.callbacks?.onStatus('Applied raw config.json changes');
-            }
-          },
-        });
-        this.rawJsonModal.open();
-      });
+      rawJsonBtn.addEventListener('click', () => this.openRawJson());
     }
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-ov-preset-id]').forEach((btn) => {
@@ -587,7 +569,7 @@ export class OverviewPanel {
         }
         const filePath = `Presets/${presetId}/${presetId}.json`;
         this.rawJsonModal = new RawJsonEditorComponent({
-          title: `Start Preset — ${filePath}`,
+          title: `Start Preset: ${filePath}`,
           filePath,
           initialValue: current,
           onApply: (parsed) => {
@@ -625,7 +607,7 @@ export class OverviewPanel {
         }
         const filePath = `Languages/${relPath}`;
         this.rawJsonModal = new RawJsonEditorComponent({
-          title: `Localization File — ${filePath}`,
+          title: `Localization File: ${filePath}`,
           filePath,
           initialValue: current,
           onApply: (parsed) => {
@@ -819,7 +801,7 @@ export class OverviewPanel {
 
       html += `
         <div class="dcc-sec-hdr">
-          <span>Start Presets (Presets/ · ${escapeHtml(sortedPresets.length)})</span>
+          <span>Start Presets (${escapeHtml(sortedPresets.length)} in Presets/)</span>
           <span class="chev">▾</span>
         </div>
         <div id="ov-presets-section" class="dcc-sec-body" style="padding:8px;display:grid;grid-template-columns:repeat(auto-fill, minmax(240px, 1fr));gap:8px;">
@@ -847,7 +829,7 @@ export class OverviewPanel {
                       <strong style="font-size:11.5px;color:var(--text);">${escapeHtml(name)}</strong>
                       ${recommended ? '<span class="badge ok" style="font-size:9px;">Recommended</span>' : ''}
                     </div>
-                    <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(id)} · ${escapeHtml(mode)} · ${escapeHtml(startLoc)}${startItems > 0 ? ` · ${startItems} items` : ''}</div>
+                    <div class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(id)}, ${escapeHtml(mode)}, ${escapeHtml(startLoc)}${startItems > 0 ? `, ${startItems} items` : ''}</div>
                   </div>
                   <button type="button" class="dcc-icon-btn" data-ov-preset-id="${escapeHtml(id)}" title="Inspect or edit Presets/${escapeHtml(id)}/${escapeHtml(id)}.json" style="padding:2px 6px;font-size:10.5px;">{ } JSON</button>
                 </div>
@@ -871,7 +853,7 @@ export class OverviewPanel {
 
       html += `
         <div class="dcc-sec-hdr">
-          <span>Localization Packs (Languages/ · ${escapeHtml(languagesMap.size)} files across ${escapeHtml(byLocale.size)} locale${byLocale.size === 1 ? '' : 's'})</span>
+          <span>Localization Packs (${escapeHtml(languagesMap.size)} files in Languages/ across ${escapeHtml(byLocale.size)} locale${byLocale.size === 1 ? '' : 's'})</span>
           <span class="chev">▾</span>
         </div>
         <div id="ov-languages-section" class="dcc-sec-body" style="padding:8px;display:flex;flex-direction:column;gap:7px;">
@@ -881,7 +863,7 @@ export class OverviewPanel {
               return `<div class="ov-locale-group" data-locale="${escapeHtml(locale)}" style="padding:7px 9px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;">
                   <strong>Locale <code>${escapeHtml(locale.toUpperCase())}</code></strong>
-                  <span class="mono" style="color:var(--dim);font-size:10px;">${escapeHtml(files.length)} file${files.length === 1 ? '' : 's'} · ${keyTotal} entries</span>
+                  <span class="mono" style="color:var(--dim);font-size:10px;">${escapeHtml(files.length)} file${files.length === 1 ? '' : 's'}, ${keyTotal} entries</span>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">
                   ${files
@@ -998,5 +980,28 @@ export class OverviewPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: 'Raw config.json: GameSet settings',
+      filePath: 'config.json',
+      initialValue: this.getConfigObject(),
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.syncConfigToWorkspace(parsed as Record<string, unknown>);
+          this.store.markDirty('config.json', 'meta');
+          this.render();
+          this.callbacks?.onStatus('Applied raw config.json changes');
+        }
+      },
+    });
+    this.rawJsonModal.open();
+
   }
 }

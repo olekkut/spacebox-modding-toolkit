@@ -9,6 +9,7 @@ import {
   type TextureLayer,
 } from '../../core/model-studio';
 import { createFieldSchemaRegistry } from '../../core/spacebox-help';
+import { snapshotProject, trimUndoToBudget } from './undo-layer-sharing';
 import type { StudioWorkspace } from '../../core/studio-workspace';
 import type { GameMode, PlayerSpawnParameters } from '../../core/player';
 import type { ItemJSON } from '../../core/items';
@@ -23,7 +24,6 @@ import type { PackConfig } from '../../core/texture-pack';
 import { DEFAULT_VERSION_ID, type SpaceboxVersionId } from '../../schema/versions';
 import { loadCachedFieldHelpForVersion } from '../install-resources-cache';
 import {
-  cloneProjectSnapshot,
   cloneStudioProject,
   type EntityHistoryEntry,
   type GameSetEntities,
@@ -84,9 +84,8 @@ export function renameProjectBlockIdOnHost(
   if (prevId !== nextId && host.undoMap.has(prevId)) {
     const hist = host.undoMap.get(prevId)!;
     host.undoMap.delete(prevId);
-    if (!host.undoMap.has(nextId)) {
-      host.undoMap.set(nextId, hist);
-    }
+    // History left under the new id belongs to a block that is gone (callers refuse ids in use): this block's wins.
+    host.undoMap.set(nextId, hist);
   }
 }
 
@@ -105,8 +104,10 @@ export function pushBlockUndo(host: HistoryStoreHost): void {
   host.pulseActivity('edit');
   host.scheduleAutosave();
   const h = historyForCurrentBlock(host);
-  h.undo.push({ ...cloneProjectSnapshot(host.project), at: Date.now() });
+  const snap: ProjectSnapshot = { ...snapshotProject(host.project, h.undo.at(-1)), at: Date.now() };
+  h.undo.push(snap);
   if (h.undo.length > 30) h.undo.shift();
+  trimUndoToBudget(h.undo);
   h.redo = [];
   host.wsRedo = [];
 }
@@ -230,6 +231,10 @@ export function applyBlockSnapshot(host: HistoryStoreHost, snap: ProjectSnapshot
       off: snap.off.slice(),
       em: snap.em.slice(),
     };
+  }
+  if ('cubeMapping' in snap) {
+    if (snap.cubeMapping) host.project.meta.cubeMapping = snap.cubeMapping;
+    else delete host.project.meta.cubeMapping;
   }
   if (!host.project.elements.some((e) => e.id === host.selectedPartId)) {
     host.selectedPartId = host.project.elements[0]?.id ?? null;
@@ -383,7 +388,9 @@ export function undoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const prev = h.undo.pop();
   if (prev) {
-    h.redo.push(cloneProjectSnapshot(host.project));
+    const now = snapshotProject(host.project, prev);
+    h.redo.push(now);
+    trimUndoToBudget(h.redo);
     applyBlockSnapshot(host, prev);
     return true;
   }
@@ -402,7 +409,9 @@ export function redoOnHost(host: HistoryStoreHost, scope?: 'studio' | 'mod'): bo
   const h = historyForCurrentBlock(host);
   const next = h.redo.pop();
   if (next) {
-    h.undo.push(cloneProjectSnapshot(host.project));
+    const now = snapshotProject(host.project, next);
+    h.undo.push(now);
+    trimUndoToBudget(h.undo);
     applyBlockSnapshot(host, next);
     return true;
   }

@@ -4,11 +4,14 @@
 
 import { escapeHtml } from '../../core/syntax-highlight';
 import { ribbonIconSvg } from './icons';
+import { appCommands, type CommandRegistry } from '../commands/registry';
 
 export type RibbonWorkspace = 'mod' | 'studio' | 'ships';
 
 /** How a ribbon button reaches its target. */
 export type RibbonTarget =
+  /** A registered command (src/ui/commands): run, enabled and lit state all come from it. */
+  | { command: string }
   | { click: string }
   | { action: string }
   | { check: string }
@@ -67,140 +70,148 @@ export const DUPLICATE_LABEL = /^(Duplicate|Copy|Dup)(\s+(selected\s+)?\w+)?$/i;
 export const RIBBON_GROUPS: Record<RibbonWorkspace, RibbonGroup[]> = {
   mod: [
     { name: 'Project', buttons: [
-      b('rb-open', 'Open Folder', 'folderOpen', 'Open a Mod or GameSet folder (Ctrl+O)', { action: 'file:open-folder' }),
-      b('rb-gameset', 'Load GameSet', 'gameset', 'Load the base GameSet (Mods/GameSets/Default)', { click: '#btn-gameset' }),
+      b('rb-open', 'Open Folder', 'folderOpen', 'Open a Mod or GameSet folder (Ctrl+O)', { command: 'mod.project.openFolder' }),
+      b('rb-gameset', 'Load GameSet', 'gameset', 'Load the base GameSet (Mods/GameSets/Default)', { command: 'mod.project.loadGameSet' }),
     ] },
     { name: 'Entity', buttons: [
-      b('rb-new', 'New', 'plus', 'Create a new entry in this section', { find: /^\+?\s*New\b/i }, undefined, undefined, 'Create'),
-      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { find: DUPLICATE_LABEL }, undefined, undefined, 'Create'),
-      b('rb-del', 'Delete', 'trash', 'Delete the selected entry', { find: /^(Delete|Del)\b/i }, undefined, undefined, 'Create'),
-      b('rb-up', 'Move Up', 'moveUp', 'Move the selected entry up', { find: /^Move up(\s|$)/i }, undefined, undefined, 'Order'),
-      b('rb-down', 'Move Down', 'moveDown', 'Move the selected entry down', { find: /^Move down(\s|$)/i }, undefined, undefined, 'Order'),
+      b('rb-new', 'New', 'plus', 'Create a new entry in this section', { command: 'mod.entry.new' }, undefined, undefined, 'Create'),
+      b('rb-dup', 'Duplicate', 'duplicate', 'Duplicate the selected entry', { command: 'mod.entry.duplicate' }, undefined, undefined, 'Create'),
+      b('rb-del', 'Delete', 'trash', 'Delete the selected entry', { command: 'mod.entry.delete' }, undefined, undefined, 'Create'),
+      b('rb-up', 'Move Up', 'moveUp', 'Move the selected entry up', { command: 'mod.entry.moveUp' }, undefined, undefined, 'Order'),
+      b('rb-down', 'Move Down', 'moveDown', 'Move the selected entry down', { command: 'mod.entry.moveDown' }, undefined, undefined, 'Order'),
     ] },
     { name: 'Inspector', buttons: [
-      b('rb-raw', 'Raw JSON', 'json', 'Show the raw JSON of the selected entry', { find: /^(\{\s*\}\s*)?(Raw )?JSON$/i }),
-      b('rb-wiki', 'Wiki', 'exportZip', 'Generate MediaWiki infobox source & 600px 3D PNG for the selected entry', { find: /^Wiki$/i }),
-      b('rb-reset', 'Reset Default', 'reset', 'Reset the view or value to its default', { find: /^Reset( Default| view)?$/i }),
-      b('rb-mesh', 'Edit 3D Mesh', 'mesh3d', 'Open the selected block in 3D Design', { find: /^Edit 3D Mesh$/i }),
+      b('rb-raw', 'Raw JSON', 'json', 'Show the raw JSON of the selected entry', { command: 'mod.inspector.rawJson' }),
+      b('rb-wiki', 'Wiki', 'exportZip', 'Generate MediaWiki infobox source & 600px 3D PNG for the selected entry', { command: 'mod.inspector.wiki' }),
+      b('rb-reset', 'Reset Default', 'reset', 'Reset the view or value to its default', { command: 'mod.inspector.reset' }),
+      b('rb-mesh', 'Edit 3D Mesh', 'mesh3d', 'Open the selected block in 3D Design', { command: 'mod.inspector.edit3d' }),
     ] },
     { name: 'Simulate', buttons: [
-      b('rb-inactive', 'Active / Off', 'power', 'Preview the Inactive (unpowered) texture', { find: /^Inactive$/i, checkbox: true }, undefined, undefined, 'State'),
-      b('rb-wire', 'Wireframe', 'wireframe', 'Wireframe preview', { find: /^Wireframe$/i, checkbox: true }, undefined, undefined, 'Display'),
-      b('rb-turn', 'Turntable', 'turntable', 'Spin the preview', { find: /^Turntable$/i, checkbox: true }, undefined, undefined, 'Display'),
-      b('rb-door', 'Test Door', 'door', 'Slide the door open and closed', { find: /^Test Open \/ Close$/i }, undefined, undefined, 'State'),
+      b('rb-inactive', 'Active / Off', 'power', 'Preview the Inactive (unpowered) texture', { command: 'mod.preview.inactive' }, undefined, undefined, 'State'),
+      b('rb-wire', 'Wireframe', 'wireframe', 'Wireframe preview', { command: 'mod.preview.wireframe' }, undefined, undefined, 'Display'),
+      b('rb-turn', 'Turntable', 'turntable', 'Spin the preview', { command: 'mod.preview.turntable' }, undefined, undefined, 'Display'),
+      b('rb-door', 'Test Door', 'door', 'Slide the door open and closed', { command: 'mod.preview.doorTest' }, undefined, undefined, 'State'),
     ] },
     { name: 'Validate', buttons: [
-      b('rb-atlas', 'Rebuild Atlases', 'atlas', 'Recompile the texture atlases from the current blocks', { action: 'tools:compile-atlas' }),
-      b('rb-schema', 'Schema Rules', 'check', 'Spacebox v0.1.5.1 field and schema rules', { action: 'help:schema-rules' }),
+      b('rb-atlas', 'Rebuild Atlases', 'atlas', 'Recompile the texture atlases from the current blocks', { command: 'mod.validate.rebuildAtlases' }),
+      b('rb-schema', 'Schema Rules', 'check', 'Spacebox v0.1.5.1 field and schema rules', { command: 'mod.validate.schemaRules' }),
     ] },
     { name: 'Package', buttons: [
-      b('rb-save', 'Save Folder', 'save', 'Write the mod folder to disk (Ctrl+S)', { action: 'file:save-folder' }),
-      b('rb-zip', 'Export .zip', 'exportZip', 'Export the mod pack as a .zip', { action: 'file:export-mod-zip' }),
-      b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { action: 'tools:export-wiki-pack' }),
-      b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { check: '#chk-sync-mod' }, '#chk-sync-mod'),
+      b('rb-save', 'Save Folder', 'save', 'Write the mod folder to disk (Ctrl+S)', { command: 'mod.package.save' }),
+      b('rb-zip', 'Export .zip', 'exportZip', 'Export the mod pack as a .zip', { command: 'mod.package.exportZip' }),
+      b('rb-wikipack', 'Wiki Pack', 'json', 'Generate MediaWiki pages, 3D PNGs & Special:Import XML archive', { command: 'mod.package.wikiPack' }),
+      b('rb-sync', 'Sync to Ships', 'sync', 'Merge the open mod\'s blocks into the Ship Builder palette', { command: 'mod.package.syncToShips' }),
+    ] },
+    { name: 'View', buttons: [
+      b('rb-mod-nav', 'Section List', 'panelLeft', 'Show or fold the section list (it folds by itself on narrow windows)', { command: 'mod.layout.nav' }, undefined, undefined, 'Layout'),
     ] },
     WINDOW_GROUP,
   ],
   studio: [
     { name: 'Mode', buttons: [
-      b('rb-mode-edit', 'Edit UV/Mesh', 'editMode', 'Edit mode: parts, faces and UV rectangles', { click: `${S}#st-mode button[data-mode="edit"]` }, `${S}#st-mode button[data-mode="edit"]`),
-      b('rb-mode-paint', 'Paint 2D/3D', 'paintMode', 'Paint mode: brushes on the texture and the model', { click: `${S}#st-mode button[data-mode="paint"]` }, `${S}#st-mode button[data-mode="paint"]`),
+      b('rb-mode-edit', 'Edit UV/Mesh', 'editMode', 'Edit mode: parts, faces and UV rectangles', { command: 'studio.mode.edit' }),
+      b('rb-mode-paint', 'Paint 2D/3D', 'paintMode', 'Paint mode: brushes on the texture and the model', { command: 'studio.mode.paint' }),
     ] },
     { name: 'Create', buttons: [
-      b('rb-st-new', 'New Block', 'plus', 'Create a new 3D block from starter presets', { click: '#st-new-block' }, undefined, undefined, 'Block'),
-      b('rb-cube', '+ Cube', 'cube', 'Add a box part', { click: '#st-add-box' }, undefined, undefined, 'Parts'),
-      b('rb-cyl', '+ Cylinder', 'cylinder', 'Add a cylinder part', { click: '#st-add-cyl' }, undefined, undefined, 'Parts'),
-      b('rb-st-dup', 'Duplicate', 'duplicate', 'Duplicate the selected part (Ctrl+D)', { click: '#st-dup-el' }, undefined, undefined, 'Parts'),
-      b('rb-st-del', 'Delete', 'trash', 'Delete the selected part', { click: '#st-del-el' }, undefined, undefined, 'Parts'),
-      b('rb-imp-obj', 'Import .obj', 'importObj', 'Import an .obj mesh or a .png texture', { click: '#st-import' }, undefined, undefined, 'Import'),
-      b('rb-imp-bb', 'Import .bbmodel', 'importBb', 'Import a Blockbench .bbmodel', { click: '#st-import' }, undefined, undefined, 'Import'),
+      b('rb-st-new', 'New Block', 'plus', 'Create a new 3D block from starter presets', { command: 'studio.block.new' }, undefined, undefined, 'Block'),
+      b('rb-cube', '+ Cube', 'cube', 'Add a box part', { command: 'studio.part.addBox' }, undefined, undefined, 'Parts'),
+      b('rb-cyl', '+ Cylinder', 'cylinder', 'Add a cylinder part', { command: 'studio.part.addCylinder' }, undefined, undefined, 'Parts'),
+      b('rb-st-dup', 'Duplicate', 'duplicate', 'Duplicate the selected part (Ctrl+D)', { command: 'studio.part.duplicate' }, undefined, undefined, 'Parts'),
+      b('rb-st-del', 'Delete', 'trash', 'Delete the selected part', { command: 'studio.part.delete' }, undefined, undefined, 'Parts'),
+      b('rb-imp-obj', 'Import .obj', 'importObj', 'Import an .obj mesh or a .png texture', { command: 'studio.import' }, undefined, undefined, 'Import'),
+      b('rb-imp-bb', 'Import .bbmodel', 'importBb', 'Import a Blockbench .bbmodel', { command: 'studio.import' }, undefined, undefined, 'Import'),
     ] },
     { name: 'Transform', buttons: [
-      b('rb-move', 'Move', 'move', 'Move the selected part [1]', { click: `${S}#st-vp-tools button[data-vptool="translate"]` }, `${S}#st-vp-tools button[data-vptool="translate"]`),
-      b('rb-resize', 'Resize', 'resize', 'Resize the selected part [2]', { click: `${S}#st-vp-tools button[data-vptool="scale"]` }, `${S}#st-vp-tools button[data-vptool="scale"]`),
-      b('rb-rotate', 'Rotate', 'rotate', 'Rotate around the pivot [3]', { click: `${S}#st-vp-tools button[data-vptool="rotate"]` }, `${S}#st-vp-tools button[data-vptool="rotate"]`),
-      b('rb-pivot', 'Pivot', 'pivot', 'Move the pivot point [4]', { click: `${S}#st-vp-tools button[data-vptool="pivot"]` }, `${S}#st-vp-tools button[data-vptool="pivot"]`),
-      b('rb-space', 'World / Local', 'rotate', 'Toggle World / Local gizmo axes [X]', { click: '#st-gizmo-space' }, undefined, undefined, 'Options'),
-      b('rb-snap', 'Snap', 'grid', 'Snap parts to the grid (pick the step next to Snap in the viewport; hold Ctrl while dragging to invert)', { click: '#st-snap-grid' }, '#st-snap-grid', undefined, 'Options'),
+      b('rb-move', 'Move', 'move', 'Move the selected part [1]', { command: 'studio.tool.translate' }),
+      b('rb-resize', 'Resize', 'resize', 'Resize the selected part [2]', { command: 'studio.tool.scale' }),
+      b('rb-rotate', 'Rotate', 'rotate', 'Rotate around the pivot [3]', { command: 'studio.tool.rotate' }),
+      b('rb-pivot', 'Pivot', 'pivot', 'Move the pivot point [4]', { command: 'studio.tool.pivot' }),
+      b('rb-space', 'World / Local', 'rotate', 'Toggle World / Local gizmo axes [X]', { command: 'studio.gizmo.space' }, undefined, undefined, 'Options'),
+      b('rb-snap', 'Snap', 'grid', 'Snap parts to the grid (pick the step next to Snap in the viewport; hold Ctrl while dragging to invert)', { command: 'studio.snap' }, undefined, undefined, 'Options'),
     ] },
     { name: 'Arrange', buttons: [
-      b('rb-mx', 'Mirror X', 'mirror', 'Mirror the part on X', { click: `${S}button[data-qact="mirror-x"]` }, undefined, undefined, 'Mirror'),
-      b('rb-my', 'Mirror Y', 'mirror', 'Mirror the part on Y', { click: `${S}button[data-qact="mirror-y"]` }, undefined, undefined, 'Mirror'),
-      b('rb-mz', 'Mirror Z', 'mirror', 'Mirror the part on Z', { click: `${S}button[data-qact="mirror-z"]` }, undefined, undefined, 'Mirror'),
-      b('rb-floor', 'Floor', 'floor', 'Drop the part onto the block floor', { click: `${S}button[data-qact="floor-y"]` }, undefined, undefined, 'Place'),
-      b('rb-bake', 'Bake', 'bake', 'Bake the rotation into the geometry', { click: `${S}button[data-qact="rot-bake"]` }, undefined, undefined, 'Place'),
+      b('rb-mx', 'Mirror X', 'mirror', 'Mirror the part on X', { command: 'studio.part.mirrorX' }, undefined, undefined, 'Mirror'),
+      b('rb-my', 'Mirror Y', 'mirror', 'Mirror the part on Y', { command: 'studio.part.mirrorY' }, undefined, undefined, 'Mirror'),
+      b('rb-mz', 'Mirror Z', 'mirror', 'Mirror the part on Z', { command: 'studio.part.mirrorZ' }, undefined, undefined, 'Mirror'),
+      b('rb-floor', 'Floor', 'floor', 'Drop the part onto the block floor', { command: 'studio.part.floor' }, undefined, undefined, 'Place'),
+      b('rb-bake', 'Bake', 'bake', 'Bake the rotation into the geometry', { command: 'studio.part.bakeRotation' }, undefined, undefined, 'Place'),
     ] },
     { name: 'UV', buttons: [
-      b('rb-autouv', 'Auto-UV', 'autoUv', 'Lay out UV islands (pixels kept)', { click: '#st-unwrap' }),
-      b('rb-boxnet', 'Box Net', 'boxNet', 'Switch the selected box to Box UV (one unfolded net)', { select: '#st-uv-mode', value: 'box' }),
+      b('rb-autouv', 'Auto-UV', 'autoUv', 'Lay out UV islands (pixels kept)', { command: 'studio.uv.auto' }),
+      b('rb-boxnet', 'Box Net', 'boxNet', 'Switch the selected box to Box UV (one unfolded net)', { command: 'studio.uv.boxNet' }),
     ] },
     { name: 'Stamp', buttons: [
-      b('rb-bevel', 'Bevel', 'bevel', 'Stamp a bevel on the selected part', { click: '#st-stamp-bevel' }),
-      b('rb-rivets', 'Rivets', 'rivets', 'Stamp rivets', { click: '#st-stamp-rivets' }),
-      b('rb-hazard', 'Hazard', 'hazard', 'Stamp hazard stripes', { click: '#st-stamp-hazard' }),
-      b('rb-geninactive', 'Gen Inactive', 'genInactive', 'Generate the dimmed Inactive layer from Active', { click: '#st-auto-off' }, undefined, undefined, 'Layers'),
+      b('rb-bevel', 'Bevel', 'bevel', 'Stamp a bevel on the selected part', { command: 'studio.stamp.bevel' }),
+      b('rb-rivets', 'Rivets', 'rivets', 'Stamp rivets', { command: 'studio.stamp.rivets' }),
+      b('rb-hazard', 'Hazard', 'hazard', 'Stamp hazard stripes', { command: 'studio.stamp.hazard' }),
+      b('rb-geninactive', 'Gen Inactive', 'genInactive', 'Generate the dimmed Inactive layer from Active', { command: 'studio.layer.generateInactive' }, undefined, undefined, 'Layers'),
     ] },
     { name: 'Layer', buttons: [
-      b('rb-l-on', 'Active', 'layerActive', 'Paint the Active (powered) layer', { click: `${S}#st-layers button[data-layer="on"]` }, `${S}#st-layers button[data-layer="on"]`),
-      b('rb-l-off', 'Inactive', 'layerInactive', 'Paint the Inactive (unpowered) layer', { click: `${S}#st-layers button[data-layer="off"]` }, `${S}#st-layers button[data-layer="off"]`),
-      b('rb-l-em', 'Emissions', 'layerEmissions', 'Paint the glow mask', { click: `${S}#st-layers button[data-layer="em"]` }, `${S}#st-layers button[data-layer="em"]`),
+      b('rb-l-on', 'Active', 'layerActive', 'Paint the Active (powered) layer', { command: 'studio.layer.active' }),
+      b('rb-l-off', 'Inactive', 'layerInactive', 'Paint the Inactive (unpowered) layer', { command: 'studio.layer.inactive' }),
+      b('rb-l-em', 'Emissions', 'layerEmissions', 'Paint the glow mask', { command: 'studio.layer.emissions' }),
     ] },
     { name: 'View', buttons: [
       b('rb-uvpane', 'UV Pane', 'uvPane', 'Show or hide the 2D UV / pixel pane', { action: 'studio:toggle-uv-pane' }, `${S}.st-main.uv-hidden`, true),
+      b('rb-balanced', 'Balanced Split', 'balancedSplit', 'Keep the texture editor and the 3D view sharing the centre as the window changes size (double-click the divider for half and half)', { command: 'studio.layout.balanced' }, undefined, undefined, 'Layout'),
+      b('rb-side-left', 'Left Panels', 'panelLeft', 'Show or fold the left panels (they fold by themselves on narrow windows)', { command: 'studio.side.left' }, undefined, undefined, 'Layout'),
+      b('rb-side-right', 'Right Panels', 'panelRight', 'Show or fold the right panels (they fold by themselves on narrow windows)', { command: 'studio.side.right' }, undefined, undefined, 'Layout'),
     ] },
     { name: 'Camera', buttons: [
-      b('rb-cam-home', 'Home', 'home', 'Isometric home view', { click: '#st-cam-btns button[data-cam="iso"]' }),
-      b('rb-cam-front', 'Front', 'viewFront', 'Front view', { click: '#st-cam-btns button[data-cam="front"]' }),
-      b('rb-cam-top', 'Top', 'viewTop', 'Top view', { click: '#st-cam-btns button[data-cam="top"]' }),
-      b('rb-cam-side', 'Side', 'viewSide', 'Side view', { click: '#st-cam-btns button[data-cam="side"]' }),
+      b('rb-cam-home', 'Home', 'home', 'Isometric home view', { command: 'studio.camera.home' }),
+      b('rb-cam-front', 'Front', 'viewFront', 'Front view', { command: 'studio.camera.front' }),
+      b('rb-cam-top', 'Top', 'viewTop', 'Top view', { command: 'studio.camera.top' }),
+      b('rb-cam-side', 'Side', 'viewSide', 'Side view', { command: 'studio.camera.side' }),
     ] },
     { name: 'Display', buttons: [
-      b('rb-st-wire', 'Wireframe', 'wireframe', 'Wireframe overlay', { click: '#st-wire-vis' }, '#st-wire-vis'),
-      b('rb-st-grid', 'Grid', 'grid', 'Floor grid', { click: '#st-grid-vis' }, '#st-grid-vis'),
-      b('rb-st-cell', 'Cell Bounds', 'cellBounds', '1x1x1 Spacebox cell box', { click: '#st-cell-vis' }, '#st-cell-vis'),
-      b('rb-st-spin', 'Turntable', 'turntable', 'Turntable spin', { click: '#st-auto-rot' }, '#st-auto-rot'),
-      b('rb-st-state', 'Active / Off', 'power', 'Preview Active vs Inactive texture [T]', { click: '#st-prev-state' }, undefined, undefined, 'Block state'),
-      b('rb-st-door', 'Test Door', 'door', 'Slide the door open and closed', { click: '#st-door-test' }, undefined, undefined, 'Block state'),
+      b('rb-st-wire', 'Wireframe', 'wireframe', 'Wireframe overlay', { command: 'studio.display.wireframe' }),
+      b('rb-st-grid', 'Grid', 'grid', 'Floor grid', { command: 'studio.display.grid' }),
+      b('rb-st-cell', 'Cell Bounds', 'cellBounds', '1x1x1 Spacebox cell box', { command: 'studio.display.cellBounds' }),
+      b('rb-st-spin', 'Turntable', 'turntable', 'Turntable spin', { command: 'studio.display.turntable' }),
+      b('rb-st-state', 'Active / Off', 'power', 'Preview Active vs Inactive texture [T]', { command: 'studio.display.previewState' }, undefined, undefined, 'Block state'),
+      b('rb-st-door', 'Test Door', 'door', 'Slide the door open and closed', { command: 'studio.display.doorTest' }, undefined, undefined, 'Block state'),
     ] },
     { name: 'Export', buttons: [
-      b('rb-exp-obj', 'Export .obj', 'exportObj', 'Download .obj + .png of this block', { click: '#st-btn-obj' }),
-      b('rb-exp-bb', 'Export .bbmodel', 'exportBb', 'Download a Blockbench .bbmodel', { click: '#st-btn-bb' }),
-      b('rb-exp-mod', 'Export Mod .zip', 'exportMod', 'Export the whole mod pack as a Spacebox Extension', { click: '#st-btn-packzip' }),
+      b('rb-exp-obj', 'Export .obj', 'exportObj', 'Download .obj + .png of this block', { command: 'studio.export.obj' }),
+      b('rb-exp-bb', 'Export .bbmodel', 'exportBb', 'Download a Blockbench .bbmodel', { command: 'studio.export.bbmodel' }),
+      b('rb-exp-mod', 'Export Mod .zip', 'exportMod', 'Export the whole mod pack as a Spacebox Extension', { command: 'studio.export.modZip' }),
     ] },
     WINDOW_GROUP,
   ],
   ships: [
     { name: 'Source', buttons: [
-      b('rb-structure', 'Open Structure', 'openStructure', 'Open .schem, .litematic, .nbt or .sbs', { click: '#btn-model' }),
-      b('rb-generate', 'Generate 3D', 'generate', 'Generate a structure from a formula, SDF or fractal', { click: '#btn-generate' }),
-      b('rb-demo', 'Demo Ship', 'ship', 'Load the demo ship', { click: '#btn-demo' }),
+      b('rb-structure', 'Open Structure', 'openStructure', 'Open .schem, .litematic, .nbt or .sbs', { command: 'ships.source.open' }),
+      b('rb-generate', 'Generate 3D', 'generate', 'Generate a structure from a formula, SDF or fractal', { command: 'ships.source.generate' }),
+      b('rb-demo', 'Demo Ship', 'ship', 'Load the demo ship', { command: 'ships.source.demo' }),
     ] },
     { name: 'Tool', buttons: [
-      b('rb-remap', 'Remap', 'remap', 'Click a block to pick its source type', { click: '#tools button[data-tool="remap"]' }, '#tools button[data-tool="remap"]'),
-      b('rb-place', 'Place', 'place', 'Attach the selected Spacebox block', { click: '#tools button[data-tool="place"]' }, '#tools button[data-tool="place"]'),
-      b('rb-erase', 'Erase', 'erase', 'Remove blocks', { click: '#tools button[data-tool="erase"]' }, '#tools button[data-tool="erase"]'),
+      b('rb-remap', 'Remap', 'remap', 'Click a block to pick its source type', { command: 'ships.tool.remap' }),
+      b('rb-place', 'Place', 'place', 'Attach the selected Spacebox block', { command: 'ships.tool.place' }),
+      b('rb-erase', 'Erase', 'erase', 'Remove blocks', { command: 'ships.tool.erase' }),
     ] },
     { name: 'History', buttons: [
-      b('rb-sh-undo', 'Undo', 'undo', 'Undo the last ship edit (Ctrl+Z)', { click: '#btn-undo' }),
-      b('rb-sh-redo', 'Redo', 'redo', 'Redo (Ctrl+Y)', { click: '#btn-redo' }),
+      b('rb-sh-undo', 'Undo', 'undo', 'Undo the last ship edit (Ctrl+Z)', { command: 'ships.history.undo' }),
+      b('rb-sh-redo', 'Redo', 'redo', 'Redo (Ctrl+Y)', { command: 'ships.history.redo' }),
     ] },
     { name: 'Shape', buttons: [
-      b('rb-hollow', 'Hollow', 'hollow', 'Keep only the shell of the structure', { check: '#chk-hollow' }, '#chk-hollow', undefined, 'Cross-section'),
-      b('rb-crop', 'Reset Crop', 'resetCrop', 'Reset the crop box', { click: '#btn-crop-reset' }, undefined, undefined, 'Cross-section'),
-      b('rb-flip', 'Mirror Z', 'mirror', 'Mirror the structure front to back', { check: '#chk-flip' }, '#chk-flip', undefined, 'Mirror'),
+      b('rb-hollow', 'Hollow', 'hollow', 'Keep only the shell of the structure', { command: 'ships.shape.hollow' }, undefined, undefined, 'Cross-section'),
+      b('rb-crop', 'Reset Crop', 'resetCrop', 'Reset the crop box', { command: 'ships.shape.resetCrop' }, undefined, undefined, 'Cross-section'),
+      b('rb-flip', 'Mirror Z', 'mirror', 'Mirror the structure front to back', { command: 'ships.shape.mirror' }, undefined, undefined, 'Mirror'),
     ] },
     { name: 'View', buttons: [
-      b('rb-spin', 'Auto-Rotate', 'turntable', 'Turntable', { click: '#cam-rotate' }, '#cam-rotate'),
-      b('rb-fit', 'Fit', 'fit', 'Fit the structure (F)', { click: '#cams button[data-view="fit"]' }, undefined, undefined, 'Camera'),
-      b('rb-front', 'Front', 'viewFront', 'Front view', { click: '#cams button[data-view="front"]' }, undefined, undefined, 'Camera'),
-      b('rb-top', 'Top', 'viewTop', 'Top view', { click: '#cams button[data-view="top"]' }, undefined, undefined, 'Camera'),
-      b('rb-side', 'Side', 'viewSide', 'Side view', { click: '#cams button[data-view="side"]' }, undefined, undefined, 'Camera'),
-      b('rb-iso', 'Iso', 'viewIso', 'Isometric view', { click: '#cams button[data-view="iso"]' }, undefined, undefined, 'Camera'),
+      b('rb-spin', 'Auto-Rotate', 'turntable', 'Turntable', { command: 'ships.view.autoRotate' }),
+      b('rb-fit', 'Fit', 'fit', 'Fit the structure (F)', { command: 'ships.view.fit' }, undefined, undefined, 'Camera'),
+      b('rb-front', 'Front', 'viewFront', 'Front view', { command: 'ships.view.front' }, undefined, undefined, 'Camera'),
+      b('rb-top', 'Top', 'viewTop', 'Top view', { command: 'ships.view.top' }, undefined, undefined, 'Camera'),
+      b('rb-side', 'Side', 'viewSide', 'Side view', { command: 'ships.view.side' }, undefined, undefined, 'Camera'),
+      b('rb-iso', 'Iso', 'viewIso', 'Isometric view', { command: 'ships.view.iso' }, undefined, undefined, 'Camera'),
+      b('rb-sh-source', 'Source List', 'panelLeft', 'Show or fold the list of blocks in the structure', { command: 'ships.layout.sourceList' }, undefined, undefined, 'Layout'),
+      b('rb-sh-settings', 'Settings Column', 'panelRight', 'Show or fold the block picker and settings column', { command: 'ships.layout.settings' }, undefined, undefined, 'Layout'),
     ] },
     { name: 'Export', buttons: [
-      b('rb-saveprof', 'Save Profile', 'saveProfile', 'Save the block mapping profile', { click: '#btn-save-profile' }, undefined, undefined, 'Profile'),
-      b('rb-loadprof', 'Load Profile', 'loadProfile', 'Load a block mapping profile', { click: '#btn-load-profile' }, undefined, undefined, 'Profile'),
-      b('rb-sbs', 'Export .sbs', 'exportSbs', 'Export the Spacebox ship blueprint', { click: '#btn-export' }, undefined, undefined, 'Blueprint'),
+      b('rb-saveprof', 'Save Profile', 'saveProfile', 'Save the block mapping profile', { command: 'ships.export.saveProfile' }, undefined, undefined, 'Profile'),
+      b('rb-loadprof', 'Load Profile', 'loadProfile', 'Load a block mapping profile', { command: 'ships.export.loadProfile' }, undefined, undefined, 'Profile'),
+      b('rb-sbs', 'Export .sbs', 'exportSbs', 'Export the Spacebox ship blueprint', { command: 'ships.export.sbs' }, undefined, undefined, 'Blueprint'),
     ] },
     WINDOW_GROUP,
   ],
@@ -215,7 +226,7 @@ export const RIBBON_TABS: Record<RibbonWorkspace, ReadonlyArray<RibbonTab>> = {
     { name: 'Blocks & 3D', icon: 'cube', color: '#3fa7e8', groups: ['Entity', 'Inspector', 'Simulate'] },
     { name: 'Validate & Inspect', icon: 'check', color: '#68b86a', groups: ['Validate', 'Inspector'] },
     { name: 'Package & Sync', icon: 'exportZip', color: '#bc8cff', groups: ['Package', 'Project'] },
-    { name: 'View', icon: 'viewIso', color: '#8c8c96', groups: ['Simulate', 'Window'] },
+    { name: 'View', icon: 'viewIso', color: '#8c8c96', groups: ['View', 'Simulate', 'Window'] },
   ],
   studio: [
     { name: 'Model', icon: 'cube', color: '#3fa7e8', groups: ['Mode', 'Create', 'Transform', 'UV', 'Export'] },
@@ -294,6 +305,8 @@ export interface RibbonOptions {
   onPrefsChange?: (p: RibbonPrefs) => void;
   /** Element placed at the right end of the tab strip after each render (the command search box). */
   searchEl?: HTMLElement | null;
+  /** Where `{ command }` targets are looked up (defaults to `appCommands`). */
+  commands?: CommandRegistry;
 }
 
 /**
@@ -322,6 +335,22 @@ const visible = (el: Element): boolean => {
   const probe = (hook?.parentElement ?? el) as HTMLElement;
   return typeof probe.offsetParent === 'undefined' || probe.offsetParent !== null || probe.getClientRects?.().length > 0;
 };
+
+/**
+ * Finds a visible, enabled button (or, with `checkbox`, a label) inside `scope` whose text or title matches `re`. The
+ * Mod IDE's Entity, Inspector and Simulate commands use it to reach the open section's own buttons.
+ */
+export function findWorkspaceControl(scope: ParentNode | null, re: RegExp, checkbox = false): HTMLElement | null {
+  if (!scope) return null;
+  const els = Array.from(scope.querySelectorAll<HTMLElement>(checkbox ? 'label' : 'button'));
+  for (const el of els) {
+    if (el.closest?.('#app-ribbon')) continue;
+    if ((el as HTMLButtonElement).disabled || !visible(el)) continue;
+    const t = textOf(el);
+    if (re.test(t) || re.test((el as HTMLElement).title ?? '')) return el;
+  }
+  return null;
+}
 
 const PIN_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6z"/><path d="M8 8.5V14"/></svg>';
 
@@ -634,16 +663,11 @@ export class Ribbon {
 
   /** Finds a visible button or label in the workspace whose text or title matches. */
   findTarget(re: RegExp, checkbox = false): HTMLElement | null {
-    const scope = this.scope();
-    if (!scope) return null;
-    const els = Array.from(scope.querySelectorAll<HTMLElement>(checkbox ? 'label' : 'button'));
-    for (const el of els) {
-      if (el.closest?.('#app-ribbon')) continue;
-      if ((el as HTMLButtonElement).disabled || !visible(el)) continue;
-      const t = textOf(el);
-      if (re.test(t) || re.test((el as HTMLElement).title ?? '')) return el;
-    }
-    return null;
+    return findWorkspaceControl(this.scope(), re, checkbox);
+  }
+
+  private commands(): CommandRegistry {
+    return this.opts.commands ?? appCommands;
   }
 
   private resolve(btn: RibbonButton): HTMLElement | null {
@@ -662,6 +686,12 @@ export class Ribbon {
     const t = btn.target;
     if (this.peek) { this.peek = false; this.root.classList.toggle('rb-collapsed', this.prefs.tabsOnly && !this.query); }
     if ('action' in t) { this.opts.onAction(t.action); this.refresh(); return true; }
+    if ('command' in t) {
+      const ok = this.commands().run(t.command);
+      if (!ok) this.opts.onStatus?.(`${btn.label}: not available here`);
+      this.refresh();
+      return ok;
+    }
     const el = this.resolve(btn);
     if (!el || (el as HTMLButtonElement).disabled) {
       this.opts.onStatus?.(`${btn.label}: not available here`);
@@ -695,6 +725,12 @@ export class Ribbon {
           el.classList.toggle('on', btn.invertState ? !on : on);
         }
         if ('action' in btn.target) { el.disabled = false; continue; }
+        if ('command' in btn.target) {
+          const reg = this.commands();
+          el.disabled = !reg.isEnabled(btn.target.command);
+          if (reg.get(btn.target.command)?.checked) el.classList.toggle('on', reg.isChecked(btn.target.command));
+          continue;
+        }
         if ('find' in btn.target) {
           const found = this.findTarget(btn.target.find, btn.target.checkbox);
           el.disabled = !found;

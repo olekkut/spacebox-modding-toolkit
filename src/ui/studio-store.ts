@@ -38,7 +38,7 @@ import {
 import {
   buildHistoryTimeline, canRedoOnHost, canUndoOnHost, deleteLanguageFileOnHost,
   deletePresetOnHost, deleteStructureOnHost, historyForCurrentBlock, populateEntityBaselines,
-  pushBlockUndo, pushEntityChangeOnHost, redoEntityOnHost, redoOnHost, renameItemOnHost,
+  pushBlockUndo, pushEntityChangeOnHost, pushWorkspaceUndoOnHost, redoEntityOnHost, redoOnHost, renameItemOnHost,
   renameProjectBlockIdOnHost, setLanguageFileOnHost, setPresetOnHost, setShipPhysicsOnHost,
   setStructureOnHost, undoEntityOnHost, undoOnHost, updatePackConfigOnHost,
 } from './store/undo-history';
@@ -341,13 +341,25 @@ export class StudioStore {
   // --- Undo / Redo Stacks ---
 
   historyForCurrent(): { undo: ProjectSnapshot[]; redo: ProjectSnapshot[] } { return historyForCurrentBlock(this); }
-  renameProjectBlockId(project: StudioProject, nextId: string): void { renameProjectBlockIdOnHost(this, project, nextId); }
+  /** Renames a block. Refuses (returns false) an empty id or one another block in the mod already uses. */
+  renameProjectBlockId(project: StudioProject, nextId: string): boolean {
+    const id = nextId.trim();
+    if (!id || this.blockIdTaken(id, project)) return false;
+    renameProjectBlockIdOnHost(this, project, id);
+    return true;
+  }
+  /** Whether a block other than `except` has this id. */
+  blockIdTaken(id: string, except?: StudioProject): boolean {
+    return this.workspace.projects.some((p) => p !== except && p.meta.blockId === id);
+  }
 
   historyTimeline(): { past: Array<{ label: string; at?: number; parts?: number }>; future: number } {
     return buildHistoryTimeline(this);
   }
 
   pushUndo(): void { pushBlockUndo(this); }
+  /** Undo step for a change to the block list itself (order, add, remove), not to one block's model. */
+  pushWorkspaceUndo(): void { pushWorkspaceUndoOnHost(this); }
   /** @internal */
   captureEntityBaselines(): void { populateEntityBaselines(this, true); }
   /** Seeds missing entity baselines after lazy panel default initialization without overwriting active baselines. */

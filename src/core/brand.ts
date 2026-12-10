@@ -63,12 +63,12 @@ export function versionLabel(channel: ReleaseChannel, info: BuildInfo = BUILD_IN
   return [base, channel === 'dev' ? 'dev-nightly-build' : '', buildTag(info)].filter(Boolean).join(' ');
 }
 
-/** One-line build description for tooltips and About, e.g. `Build 412 · commit a0181e7 · updated 2026-12-08`. */
+/** One-line build description for tooltips and About, e.g. `Build 412, commit a0181e7, updated 2026-12-08`. */
 export function buildDescription(info: BuildInfo = BUILD_INFO): string {
   const parts: string[] = [];
   if (info.number != null) parts.push(`Build ${info.number}`);
   if (info.sha) parts.push(`commit ${info.sha}`);
   const d = formatBuildDate(info.date);
   if (d) parts.push(`updated ${d}`);
-  return parts.join(' · ');
+  return parts.join(', ');
 }

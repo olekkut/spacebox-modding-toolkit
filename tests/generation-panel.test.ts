@@ -132,7 +132,7 @@ describe('GenerationPanel Component Unit Tests', () => {
     seed.value = '424242';
     seed.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} } as any);
     await new Promise((r) => setTimeout(r, 50));
-    expect((panel as any).currentSeed).toBe(424242);
+    expect((panel as any).asteroidsTab.currentSeed).toBe(424242);
     expect(container.querySelector<MockElement>('#gen-ast-composition-note')!.textContent).toMatch(/blocks, radius 6$/);
     panel.destroy();
   });
@@ -168,9 +168,11 @@ describe('GenerationPanel Component Unit Tests', () => {
       panel.setSubTab('biome_map');
       container.querySelector<MockElement>('#gen-map-build')!.click();
       const count = container.querySelector<MockElement>('#gen-map-count')!.textContent ?? '';
-      expect(count).toMatch(/^\d+ asteroids in sector$/);
+      expect(count).toMatch(/^\d+ asteroids, \d+-\d+ blocks from the world centre/);
+      // The structure legend says how many asteroids each rule fits in the built sector.
+      expect(container.querySelector<MockElement>('#gen-map-structures-legend')).toBeTruthy();
       container.querySelector<MockElement>('#gen-biome-canvas')!.dispatchEvent({ type: 'mousemove', offsetX: 10, offsetY: 10 } as any);
-      expect(container.querySelector<MockElement>('#gen-biome-hover-coords')!.textContent).toMatch(/blocks x \d+, z \d+|No biome/);
+      expect(container.querySelector<MockElement>('#gen-biome-hover-coords')!.textContent).toMatch(/: x -?\d+, y -?\d+, z -?\d+$/);
       expect(lastStatus).toMatch(/Biome map built/);
       panel.destroy();
     } finally {
@@ -244,6 +246,25 @@ describe('GenerationPanel Component Unit Tests', () => {
     expect(container.querySelectorAll('.gen-str-row').length).toBe(1);
     expect(container.querySelector('#gen-str-valid-badge')?.textContent).toContain('Valid RLE');
 
+    panel.destroy();
+  });
+
+  it('each tab is its own panel: the asteroid selection survives tab switches and list actions follow the tab', () => {
+    const panel = new GenerationPanel(container as any, store, cb);
+    panel.mount();
+    panel.entryActions().new!.run(); // selects the new asteroid
+    const asteroids = (panel as any).asteroidsTab;
+    const picked = asteroids.domKey().split('|')[0];
+    expect(store.entities.asteroids.has(picked)).toBe(true);
+    panel.setSubTab('biome_map');
+    expect(panel.entryActions()).toEqual({});
+    expect(container.querySelector('#gen-ast-preview-container')).toBeNull();
+    panel.setSubTab('biomes');
+    expect(panel.entryActions().duplicate).toBeUndefined();
+    expect(panel.entryActions().new).toBeDefined();
+    panel.setSubTab('asteroids');
+    expect(asteroids.domKey().split('|')[0]).toBe(picked);
+    expect(panel.entryActions().duplicate!.enabled()).toBe(true);
     panel.destroy();
   });
 });

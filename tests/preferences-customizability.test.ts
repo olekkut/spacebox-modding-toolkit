@@ -9,6 +9,8 @@ import {
   buildCatalogScopeMap,
   detectKeybindingConflicts,
   loadAppearancePrefs,
+  cloneAppearancePrefs,
+  canvasBackgroundColor,
   loadKeybindingOverrides,
   loadWindowManagerPrefs,
   loadWorkspaceDefaultsPrefs,
@@ -117,13 +119,18 @@ describe('Milestone 4A: Pure Preferences, Customizability UI, Layout Presets & K
       activeBorderStyle: 'subtle',
       accentIntensity: 180,
       animationsEnabled: false,
+      canvasBackground: 'dark',
     });
     expect(loadAppearancePrefs()).toEqual({
       density: 'comfortable',
       activeBorderStyle: 'subtle',
       accentIntensity: 100,
       animationsEnabled: false,
+      canvasBackground: 'dark',
     });
+    expect(loadAppearancePrefs().canvasBackground).toBe('dark');
+    expect(cloneAppearancePrefs({ canvasBackground: 'neon' as never }).canvasBackground).toBe('grey');
+    expect(canvasBackgroundColor('grey')).toBe('#3a3a40');
 
     expect(DEFAULT_WM_PREFS.showSnapGuides).toBe(false);
     expect(DEFAULT_WM_PREFS.innerGap).toBe(6);

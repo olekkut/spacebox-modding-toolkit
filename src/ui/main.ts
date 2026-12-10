@@ -36,10 +36,15 @@ import {
 } from './components/welcome-modal';
 import { applyUiScale, getUiScale } from './components/ui-scale';
 import { mountGlobalProgressBar } from './components/progress-bar';
-import { ensureBuiltinPluginsRegistered, syncRegistryWithStore } from './plugins';
+import { ensureBuiltinPluginsRegistered, globalPluginHost, syncRegistryWithStore } from './plugins';
+import { bindShipPlugins } from './ships/ship-plugins';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
+import { createShipCommands } from './ships/ship-commands';
+import { createShipLayoutCommands } from './ships/ship-layout';
+import { appCommands } from './commands/registry';
+import { installUnsavedChangesGuard } from './unsaved-guard';
 import { createWorkspaceShell, type WorkspaceShell } from './shell/workspace-shell';
 import { mountAppMenusAndPalette } from './shell/app-menus-and-palette';
 
@@ -59,6 +64,7 @@ const fail = (msg: string): void => {
 };
 
 const studioStore = new StudioStore();
+installUnsavedChangesGuard(studioStore);
 ensureBuiltinPluginsRegistered(globalPluginRegistry);
 syncRegistryWithStore(studioStore, globalPluginRegistry);
 applyAppearanceToDocument(loadAppearancePrefs());
@@ -78,6 +84,10 @@ const shipBuilder = createShipBuilderController({
   onStatus: status,
   onFail: fail,
 });
+// Ship Builder commands: the Ships ribbon, the command search and plugins run the builder's actions through them.
+appCommands.register([...createShipCommands(() => shipBuilder.actions), ...createShipLayoutCommands(() => shipBuilder.layout)]);
+// Plugins reach the Ship Builder as env.ships; their Ship Builder layout presets become Layout: commands.
+bindShipPlugins(shipBuilder, globalPluginHost);
 
 if (new URLSearchParams(location.search).has('demo')) {
   void shipBuilder.loadDemo();
@@ -348,7 +358,7 @@ if (ver) {
 const footVer = document.getElementById('status-app-version');
 if (footVer) {
   const date = formatBuildDate(BUILD_INFO.date);
-  footVer.textContent = `${versionLabel(releaseChannel, BUILD_INFO, 'Epoch 0 Alpha')}${date ? ` · ${date}` : ''}`;
+  footVer.textContent = `${versionLabel(releaseChannel, BUILD_INFO, 'Epoch 0 Alpha')}${date ? ` (${date})` : ''}`;
   if (buildText) footVer.title = buildText;
 }
 document.getElementById('hdr-toggle-browser')?.addEventListener('click', () => triggerMenuAction('window:toggle-left'));
@@ -439,6 +449,14 @@ shell.updateWorkspaceHeader();
   const initialTab: WorkspaceTabId =
     rawHash === 'studio' ? 'studio' : rawHash === 'ships' || params.has('dev') || params.has('demo') ? 'ships' : 'mod';
   void shell.switchWorkspace(initialTab, { updateHash: false });
+  // Follow the URL hash after start-up too: Back / Forward and edited or pasted #mod, #studio, #ships links.
+  const followHash = (): void => {
+    const h = location.hash.replace(/^#/, '').toLowerCase();
+    const ws: WorkspaceTabId = h === 'mod' || h === 'studio' || h === 'ships' ? h : initialTab;
+    if (ws !== shell.getActiveWs()) void shell.switchWorkspace(ws, { updateHash: false });
+  };
+  window.addEventListener('hashchange', followHash);
+  window.addEventListener('popstate', followHash);
 }
 
 boot?.set(100, 'Ready');

@@ -35,7 +35,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount('overview');
 
     // Overview panel should be mounted and active
-    expect((hub as any).overviewPanel).not.toBeNull();
+    expect(hub.sectionPanel('overview')).not.toBeNull();
     const ovModId = root.querySelector('#ov-mod-id');
     expect(ovModId).toBeDefined();
 
@@ -51,7 +51,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount('blocks');
 
     // Blocks panel should be mounted
-    expect((hub as any).blocksPanel).not.toBeNull();
+    expect(hub.sectionPanel('blocks')).not.toBeNull();
     const blkSelect = root.querySelector('#blk-select');
     expect(blkSelect).toBeDefined();
 
@@ -67,7 +67,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount('atlases');
 
     // Atlases panel should be mounted
-    expect((hub as any).atlasesPanel).not.toBeNull();
+    expect(hub.sectionPanel('atlases')).not.toBeNull();
     const atlRecompile = root.querySelector('#atl-recompile-btn');
     expect(atlRecompile).toBeDefined();
 
@@ -82,7 +82,7 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount('files');
 
     // AllFiles panel should be mounted
-    expect((hub as any).allFilesPanel).not.toBeNull();
+    expect(hub.sectionPanel('files')).not.toBeNull();
     const filTree = root.querySelector('#fil-tree-container');
     expect(filTree).toBeDefined();
 
@@ -167,25 +167,25 @@ describe('ModPackHubPanel Integration & Lifecycle Tests', () => {
     hub.mount();
 
     hub.setSection('blocks');
-    expect((hub as any).blocksPanel).not.toBeNull();
+    expect(hub.sectionPanel('blocks')).not.toBeNull();
 
     hub.setSection('generation');
-    expect((hub as any).generationPanel).not.toBeNull();
+    expect(hub.sectionPanel('generation')).not.toBeNull();
 
     hub.setSection('ships');
     expect(root.querySelector('#ships-cfg-create-btn')).not.toBeNull();
 
     hub.setSection('sounds');
-    expect((hub as any).soundsPanel).not.toBeNull();
+    expect(hub.sectionPanel('sounds')).not.toBeNull();
 
     hub.setSection('atlases');
-    expect((hub as any).atlasesPanel).not.toBeNull();
+    expect(hub.sectionPanel('atlases')).not.toBeNull();
 
     hub.setSection('files');
-    expect((hub as any).allFilesPanel).not.toBeNull();
+    expect(hub.sectionPanel('files')).not.toBeNull();
 
     hub.setSection('overview');
-    expect((hub as any).overviewPanel).not.toBeNull();
+    expect(hub.sectionPanel('overview')).not.toBeNull();
 
     expect(() => hub.destroy()).not.toThrow();
   });

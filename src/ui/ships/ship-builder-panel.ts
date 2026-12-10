@@ -4,9 +4,8 @@
 import { zipSync } from 'fflate';
 import type { ManualEdit } from '../../core/edits';
 import type { FileSource, SpaceboxBlock } from '../../core/gameset';
-import { decodeOrient, type Vec3 } from '../../core/grid';
+import { countBlocks, decodeOrient, type Vec3 } from '../../core/grid';
 import type { MappingProfile } from '../../core/mapper';
-import { mcFacts } from '../../core/mcdb';
 import { parseStateKey } from '../../core/minecraft';
 import { DIR_NAMES, anchorForBox, anchorFromCell, footprint, worldExtent } from '../../core/orientation';
 import { BUILTIN_PROFILES, cloneProfile, parseProfile, serializeProfile } from '../../core/profiles';
@@ -28,7 +27,15 @@ import {
   ensureBuiltinPluginsRegistered,
   renderEntityPluginActionsHtml,
 } from '../plugins';
-import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type Row, type ShipBuilderState } from './ship-builder-core';
+import type { ShipState } from './ship-state';
+import type { ShipColumn, ShipLayout } from './ship-layout';
+import { mountPanel } from '../workspace/panel';
+import { createSourceList } from './panels/source-list-panel';
+import { settingsPanel } from './panels/settings-panel';
+import { viewportBarPanel } from './panels/viewport-bar-panel';
+import { modeLinePanel } from './panels/mode-line-panel';
+import { chunkCount } from '../../core/sbs';
+import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type ShipBuilderState } from './ship-builder-core';
 
 const ROLLS = [0, 90, 180, 270];
 const AXES = ['X', 'Y', 'Z'];
@@ -42,8 +49,45 @@ const SHAPES: [keyof MappingProfile['shapes'], string, [string, string][]][] = [
   ['decor', 'Other decor', [['drop', 'Drop'], ['full', 'Full block']]],
 ];
 
+/** Camera views of the Ship Builder viewport. */
+export type ShipView = 'fit' | 'front' | 'top' | 'side' | 'iso';
+
+/**
+ * What the Ship Builder can do, for its commands (`src/ui/ships/ship-commands.ts`). The ribbon, the command search
+ * and plugins run these instead of clicking the builder's controls.
+ */
+export interface ShipActions {
+  openStructure(): void;
+  generate(): void;
+  loadDemo(): void;
+  tool(): Tool;
+  setTool(tool: Tool): void;
+  undo(): void;
+  redo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  hollow(): boolean;
+  setHollow(on: boolean): void;
+  mirror(): boolean;
+  setMirror(on: boolean): void;
+  resetCrop(): void;
+  autoRotate(): boolean;
+  setAutoRotate(on: boolean): void;
+  view(view: ShipView): void;
+  saveProfile(): void;
+  canSaveProfile(): boolean;
+  loadProfile(): void;
+  exportSbs(): void;
+  canExport(): boolean;
+}
+
 export interface ShipBuilderController {
   readonly state: ShipBuilderState;
+  /** Shared slices: the tool, the selection and the view. */
+  readonly shipState: ShipState;
+  readonly actions: ShipActions;
+  /** The source list and settings columns, open or folded. */
+  readonly layout: ShipLayout;
   setGameSet: (src: FileSource) => Promise<void>;
   setModel: (bytes: Uint8Array, name: string) => Promise<void>;
   loadDemo: () => Promise<void>;
@@ -66,163 +110,61 @@ export function createShipBuilderController(opts: {
     store: opts.store, viewer,
     callbacks: {
       syncControls: () => syncControls(), renderCrop: () => renderCrop(), renderCropValues: () => renderCropValues(),
-      renderRows: () => renderRows(), renderPicker: () => renderPicker(), renderPickerState: () => renderPickerState(),
+      renderRows: () => sourceList.render(), renderPicker: () => renderPicker(), renderPickerState: () => renderPickerState(),
       onUpdateWorkspaceHeader: opts.onUpdateWorkspaceHeader, onStatus: status, onFail: fail,
     },
   });
   const S = core.state;
 
-  // ---------- left panel: source block rows, grouping, and filtering ----------
-  function family(id: string): string {
-    return mcFacts(id)?.baseBlock ?? id.replace(/_(stairs|slab|wall|fence_gate|fence|button|pressure_plate|trapdoor|door|wall_sign|sign|carpet|pane)$/, '');
-  }
-
-  let cachedAllRows: Row[] = [];
-  let cachedAllRowsMeta: { result: unknown; groupMode: string; rulesSig: string } | null = null;
-  let cachedFilteredRows: Row[] = [];
-  let cachedFilteredMeta: { allRows: Row[]; query: string } | null = null;
-  let filterDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function rulesSignature(): string {
-    return S.profile.rules.map((r) => `${r.match}=>${r.target}`).join('|');
-  }
-
-  function getUnfilteredRows(): Row[] {
-    if (!S.result) {
-      cachedAllRows = [];
-      cachedAllRowsMeta = null;
-      return cachedAllRows;
-    }
-    const sig = rulesSignature();
-    if (
-      cachedAllRowsMeta &&
-      cachedAllRowsMeta.result === S.result &&
-      cachedAllRowsMeta.groupMode === S.groupMode &&
-      cachedAllRowsMeta.rulesSig === sig
-    ) {
-      return cachedAllRows;
-    }
-    const map = new Map<string, Row>();
-    for (const s of S.result.report.states) {
-      const id = parseStateKey(s.key).id;
-      const key = S.groupMode === 'family' ? family(id) : id;
-      let r = map.get(key);
-      if (!r) { r = { key, ids: [], count: 0, targets: new Set(), ruled: false }; map.set(key, r); }
-      if (!r.ids.includes(id)) r.ids.push(id);
-      r.count += s.count;
-      r.targets.add(s.target);
-      if (S.profile.rules.some((x) => x.match === id || x.match.startsWith(`${id}[`))) r.ruled = true;
-    }
-    cachedAllRows = [...map.values()].sort((a, b) => b.count - a.count);
-    cachedAllRowsMeta = { result: S.result, groupMode: S.groupMode, rulesSig: sig };
-    return cachedAllRows;
-  }
-
-  function buildRows(): Row[] {
-    const allRows = getUnfilteredRows();
-    const q = S.filter.trim().toLowerCase();
-    if (cachedFilteredMeta && cachedFilteredMeta.allRows === allRows && cachedFilteredMeta.query === q) {
-      return cachedFilteredRows;
-    }
-    cachedFilteredRows = q ? allRows.filter((r) => r.key.toLowerCase().includes(q)) : allRows;
-    cachedFilteredMeta = { allRows, query: q };
-    return cachedFilteredRows;
-  }
-
-  function mcSwatch(id: string): string {
-    const c = mcFacts(id)?.color;
-    return c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#555';
-  }
-
-  function targetCell(r: Row): string {
-    const cls = r.ruled ? ' rule' : '';
-    if (r.targets.size > 1) return `<div class="tg${cls}">mixed</div>`;
-    const t = [...r.targets][0] ?? null;
-    if (t === null) return `<div class="tg air${cls}">air</div>`;
-    const b = S.gameSet.byId.get(t);
-    const icon = b ? core.iconUrl(b) : undefined;
-    const label = b?.name || t.replace(/^[^:]*:/, '');
-    return `<div class="tg${cls}" title="${escapeHtml(t)}">${icon ? `<img src="${icon}">` : ''}${escapeHtml(label)}</div>`;
-  }
-
-  function renderRows(rowsOverride?: Row[]): void {
-    const rows = rowsOverride ?? buildRows();
-    $('rows').innerHTML = rows.map((r) => {
-      const on = S.selection?.key === r.key;
-      return `<div class="row${on ? ' sel' : ''}" data-key="${escapeHtml(r.key)}"><span class="sw" style="background:${mcSwatch(r.ids[0]!)}"></span>` +
-        `<span class="nm" title="${escapeHtml(r.ids.join(', '))}">${escapeHtml(r.key.replace(/^[a-z0-9_]+:/, ''))}</span><span class="ct">${num(r.count)}</span>${targetCell(r)}</div>`;
-    }).join('');
-  }
-
-  function select(key: string | null): void {
-    const visibleRows = buildRows();
-    if (key === null) S.selection = null;
-    else {
-      const row = visibleRows.find((r) => r.key === key) ?? getUnfilteredRows().find((r) => r.key === key);
-      S.selection = { key, ids: row?.ids ?? [key], props: {} };
-    }
-    core.draw(false);
-    renderRows(visibleRows);
-    renderPickerState();
-    document.querySelector('#rows .row.sel')?.scrollIntoView({ block: 'nearest' });
-  }
-
-  $('rows').addEventListener('click', (e) => {
-    const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
-    if (row) { setTool('remap'); select(row.dataset.key!); }
+  // ---------- module panels: the source list (left), the viewport bar and the settings column (right) ----------
+  const sourceList = createSourceList({
+    state: S,
+    iconUrl: (b) => core.iconUrl(b),
+    onRowClick: () => setTool('remap'),
+    onSelect: () => { core.draw(false); renderPickerState(); },
+    onGroupChange: () => core.run(false),
   });
-  $('filter').addEventListener('input', (e) => {
-    S.filter = (e.target as HTMLInputElement).value;
-    if (filterDebounceTimer !== null) {
-      clearTimeout(filterDebounceTimer);
-      filterDebounceTimer = null;
-    }
-    if (getUnfilteredRows().length >= 150) {
-      filterDebounceTimer = setTimeout(() => {
-        filterDebounceTimer = null;
-        renderRows();
-      }, 100);
-    } else {
-      renderRows();
-    }
-  });
-  for (const [id, mode] of [['tab-id', 'id'], ['tab-family', 'family']] as const) {
-    $(id).addEventListener('click', () => {
-      S.groupMode = mode;
-      $('tab-id').classList.toggle('on', mode === 'id');
-      $('tab-family').classList.toggle('on', mode === 'family');
-      S.selection = null;
-      core.run(false);
-    });
-  }
+  mountPanel(sourceList.def, $('ships-left'), fail);
+  mountPanel(viewportBarPanel(core.shipState, () => actions), $('vhead'), fail);
+  mountPanel(settingsPanel(), $('ships-right'), fail);
+  mountPanel(modeLinePanel({
+    state: core.shipState,
+    read: () => {
+      const f = S.final;
+      const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
+      return {
+        result: f ? { blocks: countBlocks(f), size: f.size, chunks: chunkCount(f) } : null,
+        place: b ? { name: b.name || b.id, facing: DIR_NAMES[S.placeDir] ?? String(S.placeDir), roll: ROLLS[S.placeRot] ?? 0 } : null,
+      };
+    },
+    changes: [core.onResult],
+  }), $('view'), fail);
 
   // ---------- tools and 3D viewport picking ----------
+  /** Picks a tool. A change of `shipState.tool` from anywhere (a command, a plugin) applies it the same way. */
   function setTool(t: Tool): void {
-    S.tool = t;
+    if (S.tool === t) applyTool(t);
+    else S.tool = t;
+  }
+  core.shipState.tool.on((next, prev) => {
+    if (next.tool !== prev.tool) applyTool(next.tool);
+  });
+  function applyTool(t: Tool): void {
     viewer.tool = t;
     viewer.setGhost(null);
     S.lastHit = null;
-    document.querySelectorAll<HTMLElement>('#tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
     $('view').className = `tool-${t}`;
     if (t !== 'remap') viewer.setHighlight(null); else core.draw(false);
     renderPicker();
     renderPickerState();
   }
 
-  $('tools').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-tool]');
-    if (b) setTool(b.dataset.tool as Tool);
-  });
-  $('cams').addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-view]');
-    if (!b) return;
-    if (b.dataset.view === 'fit') viewer.fit(); else viewer.snap(b.dataset.view as 'front' | 'top' | 'side' | 'iso');
-  });
-  $('cam-rotate').addEventListener('click', (e) => {
-    const on = !(e.currentTarget as HTMLElement).classList.contains('on');
-    (e.currentTarget as HTMLElement).classList.toggle('on', on);
-    viewer.setAutoRotate(on);
-  });
+  function setView(v: ShipView): void {
+    if (v === 'fit') viewer.fit(); else viewer.snap(v);
+  }
+  const viewState = core.shipState.view;
+  viewState.on((next) => viewer.setAutoRotate(next.autoRotate));
+  const setAutoRotate = (on: boolean) => viewState.set({ autoRotate: on });
 
   function placementFor(hit: Hit): Placement | null {
     const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
@@ -272,10 +214,10 @@ export function createShipBuilderController(opts: {
 
   viewer.onPick = (hit) => {
     if (S.tool === 'remap') {
-      if (!hit || !S.final) return select(null);
+      if (!hit || !S.final) return sourceList.select(null);
       const id = S.source?.palette[core.sourceIndexAt(hit.cell)]?.id;
-      if (!id) return select(null);
-      return select(S.groupMode === 'family' ? family(id) : id);
+      if (!id) return sourceList.select(null);
+      return sourceList.select(sourceList.rowKey(id));
     }
     if (!hit) return;
     if (S.tool === 'erase') { viewer.setHighlight(null); addEdit({ type: 'erase', pos: hit.cell }); return; }
@@ -339,7 +281,9 @@ export function createShipBuilderController(opts: {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-prop]');
     if (!b || !S.selection) return;
     const k = b.dataset.prop!, v = b.dataset.val!;
-    if (S.selection.props[k] === v) delete S.selection.props[k]; else S.selection.props[k] = v;
+    const props = { ...S.selection.props };
+    if (props[k] === v) delete props[k]; else props[k] = v;
+    S.selection = { ...S.selection, props };
     core.draw(false);
     renderPickerState();
   });
@@ -459,8 +403,19 @@ export function createShipBuilderController(opts: {
     (S.profile.shapes as Record<string, string>)[sel.dataset.shape!] = sel.value;
     core.run(false);
   });
+  /** Shows the built-in target whose block pools the profile uses, or "Custom: name" for a loaded profile that matches none. */
+  function syncProfileSelect(): void {
+    const sel = $('sel-profile') as HTMLSelectElement;
+    const pools = JSON.stringify(S.profile.pools);
+    const key = Object.keys(BUILTIN_PROFILES).find((k) => JSON.stringify(BUILTIN_PROFILES[k]!.pools) === pools);
+    sel.innerHTML = Object.entries(BUILTIN_PROFILES).map(([k, p]) => `<option value="${k}">${escapeHtml(p.name)}</option>`).join('') +
+      (key ? '' : `<option value="custom">Custom: ${escapeHtml(S.profile.name)}</option>`);
+    sel.value = key ?? 'custom';
+  }
   $('sel-profile').addEventListener('change', (e) => {
-    const next = cloneProfile(BUILTIN_PROFILES[(e.target as HTMLSelectElement).value]!);
+    const builtin = BUILTIN_PROFILES[(e.target as HTMLSelectElement).value];
+    if (!builtin) return;
+    const next = cloneProfile(builtin);
     next.rules = S.profile.rules; next.crop = S.profile.crop; next.flipZ = S.profile.flipZ;
     S.profile = next;
     syncControls();
@@ -503,15 +458,27 @@ export function createShipBuilderController(opts: {
     S.profile.crop = [...min, ...max].some((x) => x !== null) ? { min, max } : undefined;
     core.run(false);
   });
-  $('btn-crop-reset').addEventListener('click', () => { S.profile.crop = undefined; renderCropValues(); core.run(false); });
-  $('chk-hollow').addEventListener('change', (e) => { S.profile.hollow.enabled = (e.target as HTMLInputElement).checked; core.run(false); });
+  function resetCrop(): void { S.profile.crop = undefined; renderCropValues(); core.run(false); }
+  function setHollow(on: boolean): void {
+    S.profile.hollow.enabled = on;
+    ($('chk-hollow') as HTMLInputElement).checked = on;
+    core.run(false);
+  }
+  function setMirror(on: boolean): void {
+    S.profile.flipZ = on;
+    ($('chk-flip') as HTMLInputElement).checked = on;
+    core.run(true);
+  }
+  $('btn-crop-reset').addEventListener('click', resetCrop);
+  $('chk-hollow').addEventListener('change', (e) => setHollow((e.target as HTMLInputElement).checked));
   $('num-hollow').addEventListener('input', (e) => { S.profile.hollow.thickness = Math.min(3, Math.max(1, Number((e.target as HTMLInputElement).value) || 1)); core.run(false); });
-  $('chk-flip').addEventListener('change', (e) => { S.profile.flipZ = (e.target as HTMLInputElement).checked; core.run(true); });
+  $('chk-flip').addEventListener('change', (e) => setMirror((e.target as HTMLInputElement).checked));
 
   function syncControls(): void {
     ($('chk-hollow') as HTMLInputElement).checked = S.profile.hollow.enabled;
     ($('num-hollow') as HTMLInputElement).value = String(S.profile.hollow.thickness);
     ($('chk-flip') as HTMLInputElement).checked = S.profile.flipZ;
+    syncProfileSelect();
     renderShapes();
     renderShipPluginActions();
   }
@@ -591,13 +558,24 @@ export function createShipBuilderController(opts: {
 
   // ---------- file buttons, drag & drop, extension zips, and profile I/O ----------
   $('btn-gameset').addEventListener('click', () => $('in-gameset').click());
+  // Each file input is cleared once read, so picking the same file again (to start over from it) still fires `change`.
   $('in-gameset').addEventListener('change', (e) => {
-    const files = (e.target as HTMLInputElement).files;
-    if (files?.length) void core.setGameSet(fileListSource(files));
+    const input = e.target as HTMLInputElement;
+    const files = input.files;
+    if (files?.length) {
+      const src = fileListSource(files);
+      input.value = '';
+      void core.setGameSet(src);
+    }
   });
   $('btn-model').addEventListener('click', () => $('in-model').click());
   async function openModel(f: File): Promise<void> { await core.setModel(new Uint8Array(await f.arrayBuffer()), f.name); }
-  $('in-model').addEventListener('change', (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void openModel(f); });
+  $('in-model').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (f) void openModel(f);
+  });
 
   const view = $('view');
   if (view) {
@@ -626,10 +604,13 @@ export function createShipBuilderController(opts: {
     downloadBlob(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_ChromaHull.zip');
   });
 
-  $('btn-save-profile').addEventListener('click', () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json'));
+  const saveProfile = () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json');
+  $('btn-save-profile').addEventListener('click', saveProfile);
   $('btn-load-profile').addEventListener('click', () => $('in-profile').click());
   $('in-profile').addEventListener('change', async (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
     if (!f) return;
     try { S.profile = parseProfile(decoder.decode(new Uint8Array(await f.arrayBuffer()))); syncControls(); renderCropValues(); core.run(false); }
     catch (err) { fail(`Not a valid profile: ${err instanceof Error ? err.message : String(err)}`); }
@@ -689,6 +670,17 @@ export function createShipBuilderController(opts: {
     }
   }
 
+  const splitterOf = (c: ShipColumn) => (c === 'source' ? shipsLeftSplitter : shipsRightSplitter);
+  const layout: ShipLayout = {
+    isOpen: (c) => !(splitterOf(c)?.getCollapsed() ?? false),
+    setOpen(c, open) {
+      const s = splitterOf(c);
+      if (!s || s.getCollapsed() === !open) return;
+      s.setCollapsed(!open);
+      viewer.requestRender();
+    },
+  };
+
   let shipsChromeMounted = false;
   function mountShipsChrome(): void {
     if (shipsChromeMounted) return;
@@ -721,8 +713,33 @@ export function createShipBuilderController(opts: {
     else viewer.requestRender();
   }
 
+  const actions: ShipActions = {
+    openStructure: () => $('in-model').click(),
+    generate: () => core.openGen(),
+    loadDemo: () => void core.loadDemo(),
+    tool: () => S.tool,
+    setTool,
+    undo: () => core.undo(),
+    redo: () => core.redo(),
+    canUndo: () => core.canUndo(),
+    canRedo: () => core.canRedo(),
+    hollow: () => S.profile.hollow.enabled,
+    setHollow,
+    mirror: () => Boolean(S.profile.flipZ),
+    setMirror,
+    resetCrop,
+    autoRotate: () => viewState.get().autoRotate,
+    setAutoRotate,
+    view: setView,
+    saveProfile,
+    canSaveProfile: () => Boolean(S.final),
+    loadProfile: () => $('in-profile').click(),
+    exportSbs: () => void core.exportSbs(),
+    canExport: () => core.canExport(),
+  };
+
   return {
-    state: S, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
+    state: S, shipState: core.shipState, actions, layout, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
     syncModToShipBuilder, updateGameSetBadge: core.updateGameSetBadge, renderPicker, mountShipsChrome,
     toggleLeftSplitter: () => shipsLeftSplitter?.toggleCollapsed(),
     toggleRightSplitter: () => shipsRightSplitter?.toggleCollapsed(),

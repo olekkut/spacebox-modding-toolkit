@@ -324,7 +324,8 @@ export class BlockPreview {
     const proj0 = this.currentProject;
     const projectNet = Boolean(
       proj0 && proj0.meta.sizeBaked && proj0.elements.length === 1 && proj0.elements[0]!.kind === 'box' &&
-      !isPlainCubeProject(proj0) && layerHasPixels(proj0.texture, 'on') && (flat || sx * sy * szVal > 1),
+      !isPlainCubeProject(proj0) && layerHasPixels(proj0.texture, 'on') &&
+      (flat || sx * sy * szVal > 1 || Boolean(proj0.meta.modelObj)),
     );
 
     // Wall-mounted frames and signs: a thin slab, canvas on the front face and the edge texture around it.

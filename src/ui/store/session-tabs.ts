@@ -404,6 +404,8 @@ export function addProjectOnHost(host: SessionStoreHost, proj: StudioProject, ap
       proj.meta.modelName = proj.meta.blockId;
       proj.meta.texName = `${proj.meta.blockId}Tex`;
     }
+    // History is kept per block id; a deleted block's steps must not become the new block's.
+    host.undoMap.delete(proj.meta.blockId);
     host.workspace.projects.push(proj);
     host.activeBlockIndex = host.workspace.projects.length - 1;
   }

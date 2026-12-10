@@ -377,7 +377,7 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
       '#st-block-filter', '#st-blocks', '#st-tex-box', '#st-tex-list',
       '#st-col-uv', '#st-view-layout', '#st-layers', '#st-uv-layer-pills',
       '#st-cube-map-bar', '#st-uv-edit-bar', '#st-paint-opts', '#st-draw-tools',
-      '#st-canvas-wrap', '#st-canvas', '#st-color-picker-host', '#st-quickfill-box',
+      '#st-canvas-wrap', '#st-canvas', '#st-quickfill-box',
       '#st-vp-wrap', '#st-vp-bar', '#st-mode', '#st-vp-tools', '#st-vp-dock',
       '#st-rtabs', '#st-outliner', '#st-el-props', '#st-form-fields', '#st-starter-modal',
     ];
@@ -451,6 +451,11 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
 
     const initialCount = store.project.elements.length;
 
+    // Toggle and segment buttons report their state to screen readers, not only with the .on class
+    const pressed = (sel: string) => [...root.querySelectorAll<HTMLElement>(sel)].map((b) => b.getAttribute('aria-pressed'));
+    expect(pressed('#st-layers button')).toContain('true');
+    expect(pressed('#st-layers button').filter((v) => v === 'true').length).toBe(1);
+
     // Add Box
     root.querySelector<HTMLButtonElement>('#st-add-box')!.click();
     expect(store.project.elements.length).toBe(initialCount + 1);
@@ -464,6 +469,17 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     const addedCyl = store.project.elements[store.project.elements.length - 1]!;
     expect(addedCyl.kind).toBe('cylinder');
     expect(store.selectedPartId).toBe(addedCyl.id);
+
+    // Typing a radius keeps the same field (re-rendering the inspector used to drop focus after one keystroke) and
+    // keeps the Size fields in step.
+    const rTop = root.querySelector<HTMLInputElement>('#st-el-props input[data-scalar="radiusTop"]')!;
+    const rBot = root.querySelector<HTMLInputElement>('#st-el-props input[data-scalar="radiusBottom"]')!;
+    rBot.value = '4';
+    rBot.dispatchEvent(mockDomEvent('input'));
+    rTop.value = '6';
+    rTop.dispatchEvent(mockDomEvent('input'));
+    expect(root.querySelector('#st-el-props input[data-scalar="radiusTop"]')).toBe(rTop);
+    expect(root.querySelectorAll<HTMLInputElement>('#st-el-props input[data-grp="size"]')[0]!.value).toBe('12');
 
     // Duplicate Cylinder
     root.querySelector<HTMLButtonElement>('#st-dup-el')!.click();
@@ -483,6 +499,15 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     renameInput.dispatchEvent(mockDomEvent('keydown', { key: 'Enter' }));
     expect(addedBox.name).toBe('Renamed Strut');
 
+    // F2 on a focused part row renames it too
+    const partRow = [...root.querySelectorAll<HTMLElement>('#st-outliner .ol-part')].find((r) => r.dataset.id === addedBox.id)!;
+    partRow.dispatchEvent(mockDomEvent('keydown', { key: 'F2' }));
+    const f2Input = root.querySelector<HTMLInputElement>('#st-outliner input.ol-rename')!;
+    expect(f2Input).not.toBeNull();
+    f2Input.value = 'Keyed Strut';
+    f2Input.dispatchEvent(mockDomEvent('keydown', { key: 'Enter' }));
+    expect(addedBox.name).toBe('Keyed Strut');
+
     // Toggle visibility (eye) & lock on addedBox
     const eyeBtn = root.querySelector<HTMLButtonElement>(`#st-outliner button[data-eye="${addedBox.id}"]`)!;
     eyeBtn.click();
@@ -498,6 +523,12 @@ describe('Phase 5 Target #6: ModelStudioPanel Barrel, Outliner, Inspector, UV/Pi
     expect(addedBox.locked).toBe(true);
     expect(root.querySelector('#st-el-props .ol-locked-note')).not.toBeNull();
     expect(root.querySelector<HTMLInputElement>('#st-el-name')!.disabled).toBe(true);
+
+    // A locked part is not deleted
+    const countLocked = store.project.elements.length;
+    root.querySelector<HTMLButtonElement>('#st-del-el')!.click();
+    expect(store.project.elements.length).toBe(countLocked);
+    expect(store.project.elements.some((e) => e.id === addedBox.id)).toBe(true);
 
     // Undo restores unlocked state; Redo re-applies lock
     root.querySelector<HTMLButtonElement>('#st-undo')!.click();

@@ -1,58 +1,78 @@
 // Intuitive Clean-Room Blockbench + Spacebox 3D Model & Texture Studio UI.
 // Barrel & lifecycle coordinator over cohesive modules in src/ui/studio/*.
 
-import * as THREE from 'three';
-import { getElementBounds, type TextureLayer } from '../core/model-studio';
+import { cubeCrossTexelAt, type TextureLayer } from '../core/model-studio';
 import { isEditableTarget, resolveStudioKeyAction } from '../studio/keymap';
 import { blockThumbCache } from './block-thumb-renderer';
 import { attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 import { StudioStore } from './studio-store';
-import { bindBlockExplorerAndIo, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
+import { bindBlockExplorerAndIo, createStudioBlockPropsPanel, createStudioBlocksPanel, renderBlockList, renderMeta } from './studio/block-explorer-and-io';
 import {
-  captureCompareSnap, ensureCompareSnap, getCurrentPaletteRgba,
-  renderCanvas2d, renderMini3dCanvas, syncCubeMapBar,
+  captureCompareSnap, faceAtTexturePx, getCanvasTexDims, getCurrentPaletteRgba, syncCubeMapBar,
 } from './studio/canvas-2d-renderer';
 import {
-  attachSplitters, bindOutlinerToolbar, deleteSelectedPart,
+  attachSplitters, createStudioOutlinerPanel, createStudioTransformPanel, deleteSelectedPart,
   duplicateSelected, renderElementProps, renderOutliner,
 } from './studio/outliner-and-inspector';
 import {
-  bindPixelPainterAndCanvasEvents, paintAt3dEvent, setActiveLayer,
-  setBrushSize, setDrawTool, setViewLayout,
+  setActiveLayer,
+  setViewLayout,
 } from './studio/pixel-painter';
 import {
   createStudioContext, emitStoreChange, hasBlockingModalOpen, pushStudioUndo,
   q, refreshActiveBlockThumb, renderStudioShell, selectedElement,
   syncLayerButtons, updateUndoButtons, type StudioCallbacks, type StudioContext,
 } from './studio/studio-state-and-shell';
-import { bindUvAndTextureSlotEvents, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
+import { createStudioTexturesPanel, renderTextureList, syncUvEditBar, uvPointerUp } from './studio/uv-editor-2d';
+import { refreshDoorGizmo } from './studio/viewport-3d';
+import { appCommands } from './commands/registry';
+import { createStudioCommands } from './studio/studio-commands';
+import { StudioLayoutController } from './studio/studio-layout';
+import { bindStudioPlugins } from './studio/studio-plugins';
+import { mountModeLine } from './studio/panels/mode-line';
+import { createStudioTextureEditorPanel } from './studio/texture-editor';
+import { createStudioViewportPanel } from './studio/viewport';
+import { createTextureCanvasService } from './studio/services/texture-canvas-service';
+import { createViewportService } from './studio/services/viewport-service';
+import { gridStepLabel } from '../core/studio/grid-snap';
+import type { PanelInstance } from './workspace/panel';
+import { CompactColorPicker, PRESET_COLORS } from './components/color-picker';
+import { mountPanel, type PanelDef } from './workspace/panel';
+import { createPalettePanel } from './studio/panels/palette-panel';
+import { createHistoryPanel } from './studio/panels/history-panel';
+import { createBrushPanel } from './studio/panels/brush-panel';
+import { setActiveColor, setBrushSize, setDrawTool } from './studio/pixel-painter';
+
 import {
-  allocateGpuTextures, clearStudioRenderFlag, disposeThreeViewport, initThreeViewport, raycastMain,
-  rebuildMeshOnly, refreshDoorGizmo, requestStudioRender, resizeViewport, shouldStudioRenderFrame,
-  syncGpuTextures, syncTransformGizmo, update3dHoverCursor, updateDoorTest,
-} from './studio/viewport-3d';
-import {
-  applyModalDeltaToSelected, applyOrbitKeymap, bindViewportToolbarAndGizmos,
-  cancelModalTransform, confirmModalTransform, frameSelectedPart, pickAt3dEvent,
-  setBlenderCameraView, setEditMode, setSnapInvert, setViewportTool, startModalTransform, toggleGizmoSpace,
+  applyModalDeltaToSelected, applyOrbitKeymap,
+  cancelModalTransform, cancelPendingPlacement, confirmModalTransform, frameSelectedPart, frameWholeModel, setBlenderCameraView, setEditMode, setSnapInvert, startModalTransform,
   updateModalGuidesAndHud,
 } from './studio/viewport-gizmos';
 
+import { texCanvasOf } from './studio/services/texture-canvas-service';
+import { viewportOf } from './studio/services/viewport-service';
 export type { StudioCallbacks } from './studio/studio-state-and-shell';
 
+/** Block last framed per studio, so opening another block frames it once (undo and edits never move the camera). */
+const lastFramedBlock = new WeakMap<StudioContext, string>();
+
 function syncStudioAll(ctx: StudioContext): void {
-  q(ctx, '#st-pack-badge').textContent = String(ctx.store.workspace.projects.length);
   renderBlockList(ctx);
   renderOutliner(ctx);
   renderElementProps(ctx);
   renderMeta(ctx);
-  rebuildMeshOnly(ctx);
-  syncTransformGizmo(ctx);
-  syncGpuTextures(ctx);
+  viewportOf(ctx).rebuildMesh();
+  const blockKey = `${ctx.store.activeBlockIndex}:${ctx.store.project.meta.blockId}`;
+  if (ctx.renderer && ctx.orbit && lastFramedBlock.get(ctx) !== blockKey) {
+    lastFramedBlock.set(ctx, blockKey);
+    frameWholeModel(ctx);
+  }
+  viewportOf(ctx).syncSelection();
+  viewportOf(ctx).syncTextures();
   syncCubeMapBar(ctx);
   ctx.colorPicker?.setCurrentTexture(getCurrentPaletteRgba(ctx));
-  renderCanvas2d(ctx);
-  renderMini3dCanvas(ctx);
+  texCanvasOf(ctx).render();
+  texCanvasOf(ctx).renderMini();
   updateUndoButtons(ctx);
   refreshDoorGizmo(ctx);
   renderTextureList(ctx);
@@ -61,42 +81,23 @@ function syncStudioAll(ctx: StudioContext): void {
 
 export class ModelStudioPanel {
   private readonly ctx: StudioContext;
-  private hoverRafId = 0;
-  private hoverRafQueued = false;
-  private pendingHoverEvent: PointerEvent | null = null;
+  /** Canvas background colour the 3D scene was last drawn with. */
+  /** Removes this workspace's commands from `appCommands`. */
+  private unregisterCommands: (() => void) | null = null;
+  /** Centre split and folded side columns (studio-layout.ts). */
+  private layout: StudioLayoutController | null = null;
+  /** Disconnects the plugin bridge (studio-plugins.ts). */
+  private unbindPlugins: (() => void) | null = null;
+  /** Status line under the two canvases (studio/panels/mode-line.ts). */
+  private modeLine: PanelInstance | null = null;
+  /** Shared-state listeners added on mount; removed on destroy. */
+  private stateOffs: Array<() => void> = [];
 
   constructor(root: HTMLElement, store: StudioStore, cb: StudioCallbacks) {
     this.ctx = createStudioContext(root, store, cb);
     this.ctx.syncAll = () => syncStudioAll(this.ctx);
-  }
-
-  private cancelHoverRaf(): void {
-    if (this.hoverRafId) {
-      cancelAnimationFrame(this.hoverRafId);
-      this.hoverRafId = 0;
-    }
-    this.hoverRafQueued = false;
-    this.pendingHoverEvent = null;
-  }
-
-  private startRenderLoop(): void {
-    const ctx = this.ctx;
-    if (ctx.raf || !ctx.active || ctx.disposed || !ctx.mounted) return;
-    const tick = () => {
-      ctx.raf = 0;
-      if (!ctx.active || ctx.disposed) return;
-      const doorMovingBefore = Boolean(ctx.doorVec) && Math.abs(ctx.doorProgress - ctx.doorTarget) > 1e-4;
-      updateDoorTest(ctx);
-      if (ctx.autoRotate) ctx.orbit.update();
-      if (shouldStudioRenderFrame(ctx) || doorMovingBefore) {
-        ctx.renderer.render(ctx.scene, ctx.camera);
-        clearStudioRenderFlag(ctx);
-      }
-      if (ctx.active && !ctx.disposed) {
-        ctx.raf = requestAnimationFrame(tick);
-      }
-    };
-    ctx.raf = requestAnimationFrame(tick);
+    this.ctx.texCanvas = createTextureCanvasService(this.ctx);
+    this.ctx.viewportSvc = createViewportService(this.ctx);
   }
 
   setActive(visible: boolean): void {
@@ -104,42 +105,176 @@ export class ModelStudioPanel {
     if (ctx.disposed) return;
     ctx.active = visible;
     if (!visible) {
-      if (ctx.raf) {
-        cancelAnimationFrame(ctx.raf);
-        ctx.raf = 0;
-      }
-      this.cancelHoverRaf();
+      ctx.viewportSvc?.stop();
+      ctx.viewportPanel?.onHide?.();
       if (ctx.modalTransform.active) cancelModalTransform(ctx);
       return;
     }
     if (!ctx.mounted) {
       renderStudioShell(ctx);
-      initThreeViewport(ctx);
       this.bindAllEvents();
       attachSplitters(ctx);
+      const main = ctx.root.querySelector<HTMLElement>('.st-main');
+      if (main) {
+        this.layout = new StudioLayoutController(main, () => {
+          viewportOf(ctx).resize();
+          viewportOf(ctx).requestRender();
+          ctx.texCanvas?.resize();
+        });
+
+        // Mode-scoped controls: brush settings are hidden in Edit mode (index.html, .tp-paint-only).
+        ctx.root.dataset.studioMode = ctx.editMode;
+        // Linked highlight: the selected face is filled on the model whenever the selection or mode changes.
+        this.stateOffs.push(
+          ctx.state.selection.on(() => viewportOf(ctx).syncSelection()),
+          ctx.state.tool.on((next, prev) => {
+            if (next.editMode === prev.editMode) return;
+            viewportOf(ctx).syncSelection();
+            ctx.root.dataset.studioMode = next.editMode;
+          }),
+          // ... and the face under the pointer on the texture gets a dashed outline on the model.
+          ctx.state.hover.on((next, prev) => {
+            if (next.texel2d !== prev.texel2d) {
+              viewportOf(ctx).setHoverFace(next.texel2d ? faceAtTexturePx(ctx, next.texel2d[0], next.texel2d[1]) : null);
+            }
+            // ... and the texel under the pointer on the model shows on the texture: the mini view follows every texel,
+            // the texture editor outlines the face and redraws only when that face changes.
+            const a = prev.texel3d, b = next.texel3d;
+            if (a === b) return;
+            ctx.texCanvas?.renderMini();
+            if (ctx.editMode === 'edit' && (a?.face !== b?.face || a?.elementId !== b?.elementId)) ctx.texCanvas?.render();
+          }),
+        );
+        this.modeLine = mountModeLine(main, {
+          state: ctx.state,
+          read: () => {
+            const proj = ctx.store.project;
+            const tex = proj.texture as typeof proj.texture & { name?: string };
+            return {
+              partName: selectedElement(ctx)?.name ?? null,
+              texture: tex ? { name: tex.name || `${proj.meta.texName || proj.meta.blockId}.png`, width: tex.width, height: tex.height } : null,
+              grid: gridStepLabel(ctx.gridSteps),
+              snap: ctx.snapGrid,
+            };
+          },
+          texelAt: (px, py) => {
+            // In the 6-face cross the canvas holds six faces: report the face and its own texel.
+            const cross = getCanvasTexDims(ctx).cross;
+            if (!cross) return { px, py };
+            const hit = cubeCrossTexelAt(ctx.store.project, cross, px, py);
+            return hit ? { px: hit.x, py: hit.y, face: hit.spaceboxFace } : null;
+          },
+          changes: [
+            (fn) => ctx.store.subscribe(fn),
+            (fn) => appCommands.onRun(fn),
+            // Snap and grid controls on the viewport bar are not commands yet.
+            (fn) => {
+              ctx.root.addEventListener('change', fn);
+              ctx.root.addEventListener('click', fn);
+              return () => {
+                ctx.root.removeEventListener('change', fn);
+                ctx.root.removeEventListener('click', fn);
+              };
+            },
+          ],
+        });
+      }
       attachCollapsibleBoxes(ctx.root);
       attachNumericScrubbing(ctx.root);
       ctx.unsubStore = ctx.store.subscribe((kind) => {
         if (ctx.selfNotifying || !ctx.active || !ctx.mounted || ctx.disposed || kind === 'saved') return;
+        // The store switches layers itself (block or tab change); keep the shared state in step.
+        ctx.state.tool.set({ layer: ctx.store.activeLayer as TextureLayer });
         if (kind === 'workspace') blockThumbCache.invalidate();
         else if (kind === 'meta' || kind === 'paint') blockThumbCache.invalidate(ctx.store.project.meta.blockId);
-        allocateGpuTextures(ctx);
+        viewportOf(ctx).syncTextures(true);
         syncLayerButtons(ctx);
         ctx.syncAll();
       });
       ctx.mounted = true;
+      this.unregisterCommands = appCommands.register(
+        createStudioCommands(ctx, { undo: () => this.undo(), redo: () => this.redo(), layout: () => this.layout }),
+      );
+      // Plugins: env.studio, their 3D Design commands (command search, texture toolbar) and layout presets.
+      if (ctx.cb.pluginHost) this.unbindPlugins = bindStudioPlugins(ctx, { host: ctx.cb.pluginHost, layout: () => this.layout });
+      // The texture toolbar lists commands: draw it again now that they are registered.
+      ctx.textureEditorPanel?.onShow?.();
       captureCompareSnap(ctx);
     }
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     syncLayerButtons(ctx);
-    resizeViewport(ctx);
+    viewportOf(ctx).resize();
     ctx.syncAll();
-    ctx.renderer.render(ctx.scene, ctx.camera);
-    clearStudioRenderFlag(ctx);
-    this.startRenderLoop();
+    ctx.viewportSvc?.renderNow();
+    ctx.viewportSvc?.start();
   }
 
   /** Switches the studio straight into texture painting mode (used by Mod IDE "Paint Texture"). */
+  /** 3D Design windows built as modules (docs/architecture/ui-modules.md); the shell docks them. */
+  modulePanels(): PanelDef[] {
+    const ctx = this.ctx;
+    return [
+      createPalettePanel({
+        state: ctx.state,
+        store: ctx.store,
+        textureRgba: () => getCurrentPaletteRgba(ctx),
+        setColor: (hex) => setActiveColor(ctx, hex),
+        presets: PRESET_COLORS,
+        picker: (host) => {
+          const picker = new CompactColorPicker({
+            host,
+            swatches: false,
+            initialColor: ctx.colorHex,
+            initialOpacity: ctx.brushOpacity,
+            onChange: (hex, op) => setActiveColor(ctx, hex, op),
+            onPickTool: () => setDrawTool(ctx, 'eyedropper'),
+          });
+          ctx.colorPicker = picker;
+          const off = ctx.state.tool.on((next, prev) => {
+            if (next.opacity !== prev.opacity) picker.setOpacity(next.opacity, true);
+          });
+          return () => {
+            off();
+            picker.destroy();
+            if (ctx.colorPicker === picker) ctx.colorPicker = null;
+          };
+        },
+      }),
+      createBrushPanel({
+        state: ctx.state,
+        setSize: (px) => setBrushSize(ctx, px),
+        setOpacity: (op) => setActiveColor(ctx, ctx.colorHex, op),
+        options: () => ({
+          strength: ctx.toolStrength,
+          shadeDir: ctx.shadeDir,
+          fillShapes: ctx.fillShapes,
+          symmetry: ctx.symmetryMode,
+          lockAlpha: ctx.lockAlpha,
+          clipToFace: ctx.clipToFace,
+        }),
+        setOptions: (p) => {
+          if (p.strength !== undefined) ctx.toolStrength = Math.max(0.05, Math.min(1, p.strength));
+          if (p.shadeDir) ctx.shadeDir = p.shadeDir;
+          if (p.fillShapes !== undefined) ctx.fillShapes = p.fillShapes;
+          if (p.lockAlpha !== undefined) ctx.lockAlpha = p.lockAlpha;
+          if (p.clipToFace !== undefined) ctx.clipToFace = p.clipToFace;
+          if (p.symmetry) {
+            ctx.symmetryMode = p.symmetry;
+            ctx.texCanvas?.render();
+          }
+        },
+      }),
+      createHistoryPanel({
+        timeline: () => ctx.store.historyTimeline(),
+        projectName: () => ctx.store.project.meta.name || ctx.store.project.meta.blockId,
+        undo: () => ctx.store.undo('studio'),
+        redo: () => ctx.store.redo('studio'),
+        changes: [(fn) => ctx.store.subscribe(fn), (fn) => ctx.store.onWorkChange(fn)],
+        status: (msg) => ctx.cb.onStatus(msg),
+      }),
+    ];
+  }
+
   public enterPaintMode(layer?: TextureLayer): void {
     if (layer) setActiveLayer(this.ctx, layer);
     setEditMode(this.ctx, 'paint');
@@ -159,7 +294,7 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (!ctx.store.undo('studio')) return;
     blockThumbCache.invalidate();
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     refreshActiveBlockThumb(ctx);
     emitStoreChange(ctx, 'workspace');
@@ -169,143 +304,44 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (!ctx.store.redo('studio')) return;
     blockThumbCache.invalidate();
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     refreshActiveBlockThumb(ctx);
     emitStoreChange(ctx, 'workspace');
   }
 
-  private bindViewportCanvasPointer(): void {
-    const ctx = this.ctx;
-    const glCanvas = ctx.renderer.domElement;
-    glCanvas.addEventListener('contextmenu', (e) => {
-      if (ctx.suppressNextContextMenu || ctx.modalTransform.active) {
-        e.preventDefault();
-        ctx.suppressNextContextMenu = false;
-      }
-    });
-    glCanvas.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (ctx.modalTransform.active) {
-          if (e.button === 0) {
-            e.preventDefault();
-            e.stopPropagation();
-            confirmModalTransform(ctx);
-          } else if (e.button === 2) {
-            e.preventDefault();
-            e.stopPropagation();
-            ctx.suppressNextContextMenu = true;
-            cancelModalTransform(ctx);
-          }
-          return;
-        }
-        if (ctx.keymapPreset === 'blender' && e.button === 1) {
-          e.preventDefault();
-          applyOrbitKeymap(ctx, e.shiftKey);
-          return;
-        }
-        if (e.button !== 0) return;
-        // A press on a gizmo handle belongs to the gizmo: without this, Ctrl/Shift+drag (snap invert) would also
-        // start an orbit pan that follows the cursor, so the handle never moves.
-        if (ctx.transform?.axis && ctx.vpTool !== 'paint3d') ctx.orbit.enabled = false;
-        if (ctx.vpTool === 'paint3d') {
-          const hit = raycastMain(ctx, e);
-          if (!hit) {
-            if (ctx.keymapPreset === 'default') {
-              ctx.tempOrbitLmb = true;
-              ctx.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-            }
-            return;
-          }
-          ctx.tempOrbitLmb = false;
-          applyOrbitKeymap(ctx, e.shiftKey);
-          if (ctx.drawTool !== 'eyedropper') {
-            ensureCompareSnap(ctx);
-            pushStudioUndo(ctx);
-            ctx.pendingPaintUndo = true;
-          }
-          ctx.painting3d = true;
-          ctx.paintVisited = new Set();
-          ctx.last3dPx = null;
-          paintAt3dEvent(ctx, e, hit);
-          return;
-        }
-        ctx.vpDownAt = [e.clientX, e.clientY];
-      },
-      { capture: true },
-    );
-
-    const flushHoverRaycast = () => {
-      this.hoverRafId = 0;
-      this.hoverRafQueued = false;
-      const ev = this.pendingHoverEvent;
-      this.pendingHoverEvent = null;
-      if (!ev || !ctx.active || ctx.disposed || ctx.modalTransform.active || ctx.tempOrbitLmb || ctx.transform.dragging) {
-        return;
-      }
-      const hit = raycastMain(ctx, ev);
-      if (ctx.vpTool === 'paint3d') update3dHoverCursor(ctx, hit);
-      else update3dHoverCursor(ctx, null);
-      const ro = q(ctx, '#st-vp-readout');
-      if (!hit || hit.faceIndex == null) {
-        ro.style.display = 'none';
-        return;
-      }
-      const elId = ctx.triElementIds[hit.faceIndex];
-      const el = ctx.store.project.elements.find((x) => x.id === elId);
-      if (el) {
-        const b = getElementBounds(el);
-        ro.textContent = `${el.name}, ${(b.size[0] * 16).toFixed(1)}×${(b.size[1] * 16).toFixed(1)}×${(b.size[2] * 16).toFixed(1)} px`;
-        ro.style.display = '';
-      } else {
-        ro.style.display = 'none';
-      }
-    };
-
-    glCanvas.addEventListener('pointermove', (e) => {
-      if (ctx.modalTransform.active || ctx.tempOrbitLmb) return;
-      if (ctx.painting3d && ctx.vpTool === 'paint3d') {
-        const hit = raycastMain(ctx, e);
-        update3dHoverCursor(ctx, hit);
-        if (hit) paintAt3dEvent(ctx, e, hit);
-        return;
-      }
-      if (ctx.transform.dragging || e.buttons !== 0) return;
-      this.pendingHoverEvent = e;
-      if (!this.hoverRafQueued) {
-        this.hoverRafQueued = true;
-        this.hoverRafId = requestAnimationFrame(flushHoverRaycast);
-      }
-    });
-    glCanvas.addEventListener('pointerleave', () => {
-      this.cancelHoverRaf();
-      if (!ctx.modalTransform.active) q(ctx, '#st-vp-readout').style.display = 'none';
-      update3dHoverCursor(ctx, null);
-    });
-    glCanvas.addEventListener('pointerup', (e) => {
-      if (ctx.vpTool !== 'paint3d' && e.button === 0 && ctx.vpDownAt && !ctx.transform.dragging) {
-        const moved = Math.hypot(e.clientX - ctx.vpDownAt[0], e.clientY - ctx.vpDownAt[1]);
-        if (moved < 5 && !ctx.transform.axis) pickAt3dEvent(ctx, e);
-      }
-      ctx.vpDownAt = null;
-    });
-  }
-
   private bindAllEvents(): void {
     const ctx = this.ctx;
-    bindUvAndTextureSlotEvents(ctx);
-    bindOutlinerToolbar(ctx);
+    // 3D view: a module panel in the centre; it creates the renderer, so it goes first.
+    const vpSlot = ctx.root.querySelector<HTMLElement>('#st-vp-wrap');
+    if (vpSlot) {
+      ctx.viewportPanel = mountPanel(
+        createStudioViewportPanel(ctx),
+        vpSlot,
+        (msg) => ctx.cb.onStatus(msg),
+      );
+    }
+    // Texture & UV Editor: a module panel that builds and wires itself in its column.
+    const teSlot = ctx.root.querySelector<HTMLElement>('#st-col-uv');
+    if (teSlot) ctx.textureEditorPanel = mountPanel(createStudioTextureEditorPanel(ctx), teSlot, (msg) => ctx.cb.onStatus(msg));
+    // Parts Outliner is a module panel; it builds itself in its slot so the dock finds it where it always was.
+    const blSlot = ctx.root.querySelector<HTMLElement>('#st-blocks-box');
+    if (blSlot) ctx.blocksPanel = mountPanel(createStudioBlocksPanel(ctx), blSlot, (msg) => ctx.cb.onStatus(msg));
+    const olSlot = ctx.root.querySelector<HTMLElement>('#st-outliner-box');
+    if (olSlot) ctx.outlinerPanel = mountPanel(createStudioOutlinerPanel(ctx), olSlot, (msg) => ctx.cb.onStatus(msg));
+    const txSlot = ctx.root.querySelector<HTMLElement>('#st-tex-box');
+    if (txSlot) ctx.texturesPanel = mountPanel(createStudioTexturesPanel(ctx), txSlot, (msg) => ctx.cb.onStatus(msg));
+    const trSlot = ctx.root.querySelector<HTMLElement>('#st-transform-box');
+    if (trSlot) ctx.transformPanel = mountPanel(createStudioTransformPanel(ctx), trSlot, (msg) => ctx.cb.onStatus(msg));
+    const bpSlot = ctx.root.querySelector<HTMLElement>('#st-blockdef-box');
+    if (bpSlot) ctx.blockPropsPanel = mountPanel(createStudioBlockPropsPanel(ctx), bpSlot, (msg) => ctx.cb.onStatus(msg));
     bindBlockExplorerAndIo(ctx);
-    bindViewportToolbarAndGizmos(ctx);
-    bindPixelPainterAndCanvasEvents(ctx);
-    this.bindViewportCanvasPointer();
 
     q(ctx, '#st-undo').addEventListener('click', () => this.undo());
     q(ctx, '#st-redo').addEventListener('click', () => this.redo());
     ctx.root.addEventListener('click', (e) => {
       if ((e.target as HTMLElement | null)?.closest?.('[data-ol-origin]')) {
-        requestStudioRender(ctx);
+        viewportOf(ctx).requestRender();
       }
     });
 
@@ -324,6 +360,10 @@ export class ModelStudioPanel {
       if (e.code === 'Space') {
         ctx.spaceHeld = true;
         updateSpaceCursor();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Escape' && !ctx.modalTransform.active && cancelPendingPlacement(ctx)) {
         e.preventDefault();
         return;
       }
@@ -382,37 +422,12 @@ export class ModelStudioPanel {
         }
       }
       if (ctx.modalTransform.active) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) this.redo();
-        else this.undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        this.redo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
-        e.preventDefault();
-        duplicateSelected(ctx);
-      } else if (e.key === '1') setViewportTool(ctx, 'translate');
-      else if (e.key === '2') setViewportTool(ctx, 'scale');
-      else if (e.key === '3') setViewportTool(ctx, 'rotate');
-      else if (e.key === '4') setViewportTool(ctx, 'pivot');
-      else if (e.key === '5') setViewportTool(ctx, 'paint3d');
-      else if (e.key.toLowerCase() === 'x') toggleGizmoSpace(ctx);
-      else if (e.key === 'Delete' && ctx.editMode === 'edit') deleteSelectedPart(ctx);
-      else if (e.key.toLowerCase() === 't') {
-        q<HTMLButtonElement>(ctx, '#st-prev-state').click();
-      } else if (e.key.toLowerCase() === 'b') setDrawTool(ctx, 'pencil');
-      else if (e.key.toLowerCase() === 'g') setDrawTool(ctx, 'glow');
-      else if (e.key.toLowerCase() === 'e') setDrawTool(ctx, 'eraser');
-      else if (e.key.toLowerCase() === 'f') setDrawTool(ctx, 'fill');
-      else if (e.key.toLowerCase() === 'l') setDrawTool(ctx, 'line');
-      else if (e.key.toLowerCase() === 'r') setDrawTool(ctx, 'rect');
-      else if (e.key.toLowerCase() === 'o') setDrawTool(ctx, 'circle');
-      else if (e.key.toLowerCase() === 's') setDrawTool(ctx, 'shade');
-      else if (e.key.toLowerCase() === 'n') setDrawTool(ctx, 'noise');
-      else if (e.key.toLowerCase() === 'i') setDrawTool(ctx, 'eyedropper');
-      else if (e.key === '[') setBrushSize(ctx, ctx.brushSize - 1);
-      else if (e.key === ']') setBrushSize(ctx, ctx.brushSize + 1);
+      // Every other shortcut is a 3D Design command (studio-commands.ts).
+      const cmd = appCommands.findByShortcut(e, 'studio.');
+      if (cmd) {
+        if (e.ctrlKey || e.metaKey) e.preventDefault();
+        appCommands.runCommand(cmd);
+      }
     };
     window.addEventListener('keydown', ctx.boundKeyDown);
 
@@ -471,7 +486,7 @@ export class ModelStudioPanel {
         blockThumbCache.invalidate(ctx.store.project.meta.blockId);
         refreshActiveBlockThumb(ctx);
         renderTextureList(ctx);
-        renderMini3dCanvas(ctx);
+        texCanvasOf(ctx).renderMini();
       }
       ctx.painting3d = false;
       ctx.painting2d = false;
@@ -481,7 +496,7 @@ export class ModelStudioPanel {
       ctx.shapeStartPx = null;
       ctx.lastPaintPx = null;
       ctx.last3dPx = null;
-      if (hadPaintStroke || hadUvDrag || hadPan) renderCanvas2d(ctx);
+      if (hadPaintStroke || hadUvDrag || hadPan) texCanvasOf(ctx).render();
       if (painted) emitStoreChange(ctx, 'paint');
     };
     window.addEventListener('pointerup', ctx.boundPointerUp);
@@ -491,18 +506,33 @@ export class ModelStudioPanel {
     const ctx = this.ctx;
     if (ctx.disposed) return;
     ctx.disposed = true;
+    this.unbindPlugins?.();
+    this.unbindPlugins = null;
+    this.unregisterCommands?.();
+    this.unregisterCommands = null;
+    this.ctx.outlinerPanel?.dispose();
+    this.ctx.outlinerPanel = null;
+    this.ctx.blocksPanel?.dispose();
+    this.ctx.blocksPanel = null;
+    this.ctx.blockPropsPanel?.dispose();
+    this.ctx.blockPropsPanel = null;
+    this.ctx.transformPanel?.dispose();
+    this.ctx.transformPanel = null;
+    this.ctx.texturesPanel?.dispose();
+    this.ctx.texturesPanel = null;
+    this.ctx.textureEditorPanel?.dispose();
+    this.ctx.textureEditorPanel = null;
+    this.modeLine?.dispose();
+    this.modeLine = null;
+    for (const off of this.stateOffs.splice(0)) off();
+    this.layout?.dispose();
+    this.layout = null;
     ctx.active = false;
-    if (ctx.raf) {
-      cancelAnimationFrame(ctx.raf);
-      ctx.raf = 0;
-    }
-    this.cancelHoverRaf();
+    ctx.viewportSvc?.stop();
     ctx.unsubStore?.();
     ctx.unsubStore = null;
     ctx.unsubKeymap?.();
     ctx.unsubKeymap = null;
-    ctx.resizeObs?.disconnect();
-    ctx.resizeObs = null;
     if (ctx.boundKeyDown) {
       window.removeEventListener('keydown', ctx.boundKeyDown);
       ctx.boundKeyDown = null;
@@ -519,6 +549,8 @@ export class ModelStudioPanel {
       window.removeEventListener('pointermove', ctx.boundPointerMove);
       ctx.boundPointerMove = null;
     }
-    disposeThreeViewport(ctx);
+    // Last: the 3D view panel disposes the renderer.
+    ctx.viewportPanel?.dispose();
+    ctx.viewportPanel = null;
   }
 }

@@ -289,62 +289,97 @@ export function detectCubeMapping(project: StudioProject): CubeMappingMode {
   return allFull ? 'single' : 'custom';
 }
 
-function readFaceSampleBuffer(project: StudioProject, box: StudioBox, sf: StudioFaceName, size: number): StudioTexture {
+/** Native pixel size of a face's art as the face is seen: its UV rect, width/height swapped for 90/270 rotation. */
+export function faceNativeSize(uv: UVRectPx, rotation: 0 | 90 | 180 | 270 | undefined): [number, number] {
+  const w = Math.max(1, Math.round(Math.abs(uv[2] - uv[0])));
+  const h = Math.max(1, Math.round(Math.abs(uv[3] - uv[1])));
+  return rotation === 90 || rotation === 270 ? [h, w] : [w, h];
+}
+
+/** Copies one face's art out at its native size (rotation and flips baked in), nearest-neighbour. */
+function extractFaceArt(project: StudioProject, box: StudioBox, sf: StudioFaceName, size?: [number, number]): StudioTexture {
   const slot = findTextureSlot(project, box.faces[sf].textureId);
   const uv = box.faces[sf].uv;
   const rot = box.faces[sf].rotation ?? 0;
-  const out = createStudioTexture(clamp(size, 16, 1024) as StudioTexSize);
-  out.width = size;
-  out.height = size;
-  const len = size * size * 4;
-  out.on = new Uint8Array(len);
-  out.off = new Uint8Array(len);
-  out.em = new Uint8Array(len);
-  if (rot === 0 && uv[0] === 0 && uv[1] === 0 && uv[2] === slot.width && uv[3] === slot.height && slot.width === size && slot.height === size) {
-    out.on.set(slot.on);
-    out.off.set(slot.off);
-    out.em.set(slot.em);
-    return out;
-  }
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const [ox, oy] = faceTexelAt(uv, rot, (x + 0.5) / size, (y + 0.5) / size);
-      const sxp = clamp(Math.floor(ox), 0, slot.width - 1);
-      const syp = clamp(Math.floor(oy), 0, slot.height - 1);
-      const si = (syp * slot.width + sxp) * 4;
-      const di = (y * size + x) * 4;
+  const [w, h] = size ?? faceNativeSize(uv, rot);
+  const len = w * h * 4;
+  const out: StudioTexture = { width: w, height: h, on: new Uint8Array(len), off: new Uint8Array(len), em: new Uint8Array(len) };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [ox, oy] = faceTexelAt(uv, rot, (x + 0.5) / w, (y + 0.5) / h);
+      const si = (clamp(Math.floor(oy), 0, slot.height - 1) * slot.width + clamp(Math.floor(ox), 0, slot.width - 1)) * 4;
+      const di = (y * w + x) * 4;
       for (const l of ['on', 'off', 'em'] as const) {
-        out[l][di] = slot[l][si]!;
-        out[l][di + 1] = slot[l][si + 1]!;
-        out[l][di + 2] = slot[l][si + 2]!;
-        out[l][di + 3] = slot[l][si + 3]!;
+        out[l][di] = slot[l][si]!; out[l][di + 1] = slot[l][si + 1]!; out[l][di + 2] = slot[l][si + 2]!; out[l][di + 3] = slot[l][si + 3]!;
       }
     }
   }
   return out;
 }
 
+function sameArt(a: StudioTexture, b: StudioTexture): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  for (const l of ['on', 'off', 'em'] as const) {
+    const x = a[l], y = b[l];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  }
+  return true;
+}
+
+/** Faces whose art differs from the Forward face (what `1-Face (All)` would discard). Empty when not a single box. */
+export function facesDifferingFromForward(project: StudioProject): StudioFaceName[] {
+  if (project.elements.length !== 1 || project.elements[0]!.kind !== 'box') return [];
+  const box = project.elements[0] as StudioBox;
+  const fwd = extractFaceArt(project, box, 'south');
+  return FACE_ORDER.filter((f) => f !== 'south' && !sameArt(extractFaceArt(project, box, f, [fwd.width, fwd.height]), fwd));
+}
+
 /**
- * Switches a single-box project between `1-Face (All)` and `6-Face (Unfolded Cube)` mapping while preserving
- * existing face pixel art.
+ * Textures a whole-face tool (the stamps) changes on a 6-Face cube: the selected face's texture, or every visible
+ * face's texture when no face is selected. `faces` lists every visible face that shows one of them, since a texture
+ * can be shared by several faces.
  */
-export function switchCubeMapping(project: StudioProject, mode: 'single' | 'six_face', faceSize?: StudioTexSize): boolean {
+export function cubeFaceTargets(
+  project: StudioProject,
+  face: StudioFaceName | null,
+): { slots: StudioTextureSlot[]; faces: StudioFaceName[] } {
+  if (project.elements.length !== 1 || project.elements[0]!.kind !== 'box') return { slots: [], faces: [] };
+  const box = project.elements[0] as StudioBox;
+  const visible = FACE_ORDER.filter((f) => !box.faces[f].hidden);
+  const slots: StudioTextureSlot[] = [];
+  for (const f of face ? [face] : visible) {
+    const slot = findTextureSlot(project, box.faces[f].textureId);
+    if (!slots.includes(slot)) slots.push(slot);
+  }
+  const faces = visible.filter((f) => slots.includes(findTextureSlot(project, box.faces[f].textureId)));
+  return { slots, faces };
+}
+
+/**
+ * Switches a single-box project between `1-Face (All)` and `6-Face (Unfolded Cube)` mapping. Art is never resampled:
+ * - `six_face`: every face gets its own texture, a 1:1 copy of what it shows now at its native size (a 32x64 face
+ *   stays 32x64). Switching back without edits gives back the exact same texture.
+ * - `single`: the Forward face's art goes on all six faces at its native size; the other faces' art is dropped (check
+ *   {@link facesDifferingFromForward} first and ask).
+ * `faceSize` (optional) resamples each face to that width, keeping its aspect.
+ */
+export function switchCubeMapping(project: StudioProject, mode: 'single' | 'six_face', faceSize?: number): boolean {
   if (project.elements.length !== 1 || project.elements[0]!.kind !== 'box') return false;
   const box = project.elements[0] as StudioBox;
-  const fwdSlot = findTextureSlot(project, box.faces.south.textureId);
-  const targetSize = faceSize ?? nearestStudioTexSize(
-    Math.max(16, Math.round(Math.abs(box.faces.south.uv[2] - box.faces.south.uv[0])) || fwdSlot.width),
-    Math.max(16, Math.round(Math.abs(box.faces.south.uv[3] - box.faces.south.uv[1])) || fwdSlot.height),
-  );
+  const sizeFor = (f: StudioFaceName): [number, number] | undefined => {
+    if (!faceSize) return undefined;
+    const [w, h] = faceNativeSize(box.faces[f].uv, box.faces[f].rotation);
+    return [Math.max(1, Math.round(faceSize)), Math.max(1, Math.round((faceSize * h) / w))];
+  };
 
   if (mode === 'single') {
-    const baked = readFaceSampleBuffer(project, box, 'south', targetSize);
+    const art = extractFaceArt(project, box, 'south', sizeFor('south'));
     project.textures = undefined;
-    project.texture = baked;
+    project.texture = art;
     box.uvMode = 'face';
     delete box.boxUvOffset;
     for (const f of FACE_ORDER) {
-      box.faces[f].uv = [0, 0, targetSize, targetSize];
+      box.faces[f].uv = [0, 0, art.width, art.height];
       box.faces[f].rotation = 0;
       delete box.faces[f].textureId;
       delete box.faces[f].repeat;
@@ -354,28 +389,27 @@ export function switchCubeMapping(project: StudioProject, mode: 'single' | 'six_
     return true;
   }
 
-  const faceBufs = new Map<StudioFaceName, StudioTexture>();
-  for (const cell of CUBE_CROSS_LAYOUT) {
-    faceBufs.set(cell.studioFace, readFaceSampleBuffer(project, box, cell.studioFace, targetSize));
-  }
+  const arts = new Map<StudioFaceName, StudioTexture>();
+  for (const cell of CUBE_CROSS_LAYOUT) arts.set(cell.studioFace, extractFaceArt(project, box, cell.studioFace, sizeFor(cell.studioFace)));
   const slots: StudioTextureSlot[] = [];
   for (const cell of CUBE_CROSS_LAYOUT) {
-    const art = faceBufs.get(cell.studioFace)!;
+    const art = arts.get(cell.studioFace)!;
     const slot: StudioTextureSlot = {
       id: nextTextureSlotId(),
       name: `${project.meta.blockId || 'block'}_${cell.spaceboxFace.toLowerCase()}.png`,
-      width: targetSize,
-      height: targetSize,
+      width: art.width,
+      height: art.height,
       on: art.on,
       off: art.off,
       em: art.em,
     };
     slots.push(slot);
-    box.faces[cell.studioFace].textureId = slot.id;
-    box.faces[cell.studioFace].uv = [0, 0, targetSize, targetSize];
-    box.faces[cell.studioFace].rotation = 0;
-    delete box.faces[cell.studioFace].repeat;
-    delete box.faces[cell.studioFace].hidden;
+    const face = box.faces[cell.studioFace];
+    face.textureId = slot.id;
+    face.uv = [0, 0, art.width, art.height];
+    face.rotation = 0;
+    delete face.repeat;
+    delete face.hidden;
   }
   box.uvMode = 'face';
   delete box.boxUvOffset;
@@ -386,96 +420,167 @@ export function switchCubeMapping(project: StudioProject, mode: 'single' | 'six_
   return true;
 }
 
-/** Composes the 4x3 unfolded cube cross RGBA buffer from the project's 6 faces on `layer`. */
+/** One face of the unfolded cross: where it sits on the cross canvas and which faces share its pixels. */
+export interface CubeCrossCellRect extends CubeCrossCell {
+  rect: UVRectPx;
+  /** Faces that paint into the same texture pixels (e.g. Left/Right/Back sharing one side texture). */
+  sharedWith: StudioFaceName[];
+}
+
+/** Proportional layout of the 4x3 cross: every cell is the face's size in blocks times `density` cross pixels. */
+export interface CubeCrossLayout {
+  width: number;
+  height: number;
+  /** Cross pixels per block (the densest face, so no face loses pixels). */
+  density: number;
+  cells: CubeCrossCellRect[];
+}
+
+const MAX_CROSS_EDGE = 2048;
+
+function rectsOverlap(a: UVRectPx, b: UVRectPx): boolean {
+  const ax0 = Math.min(a[0], a[2]), ax1 = Math.max(a[0], a[2]), ay0 = Math.min(a[1], a[3]), ay1 = Math.max(a[1], a[3]);
+  const bx0 = Math.min(b[0], b[2]), bx1 = Math.max(b[0], b[2]), by0 = Math.min(b[1], b[3]), by1 = Math.max(b[1], b[3]);
+  return ax0 < bx1 && bx0 < ax1 && ay0 < by1 && by0 < ay1;
+}
+
+/** Plans the unfolded cross for the project's (first) box. Faces keep the box's proportions, never squared. */
+export function planCubeCross(project: StudioProject): CubeCrossLayout {
+  const box = (project.elements.find((e) => e.kind === 'box') as StudioBox | undefined) ?? createBoxElement();
+  const size: V3 = [0, 1, 2].map((a) => Math.max(1 / 16, Math.abs(box.to[a]! - box.from[a]!))) as V3;
+  const dims = boxFaceDims(size);
+  let density = 0;
+  for (const f of FACE_ORDER) {
+    const [nw, nh] = faceNativeSize(box.faces[f].uv, box.faces[f].rotation);
+    density = Math.max(density, nw / dims[f][0], nh / dims[f][1]);
+  }
+  density = Math.max(1, Math.ceil(density - 1e-6));
+  if ((2 * size[0] + 2 * size[2]) * density > MAX_CROSS_EDGE) {
+    density = Math.max(1, Math.floor(MAX_CROSS_EDGE / (2 * size[0] + 2 * size[2])));
+  }
+  const X = Math.max(1, Math.round(size[0] * density));
+  const Y = Math.max(1, Math.round(size[1] * density));
+  const Z = Math.max(1, Math.round(size[2] * density));
+  const colX = [0, Z, Z + X, 2 * Z + X];
+  const colW = [Z, X, Z, X];
+  const rowY = [0, Z, Z + Y];
+  const rowH = [Z, Y, Z];
+  const slotOf = (f: StudioFaceName) => findTextureSlot(project, box.faces[f].textureId);
+  const cells = CUBE_CROSS_LAYOUT.map((c) => {
+    const slot = slotOf(c.studioFace);
+    const uv = box.faces[c.studioFace].uv;
+    const sharedWith = CUBE_CROSS_LAYOUT
+      .filter((o) => o.studioFace !== c.studioFace && slotOf(o.studioFace) === slot && rectsOverlap(uv, box.faces[o.studioFace].uv))
+      .map((o) => o.studioFace);
+    const x0 = colX[c.col]!, y0 = rowY[c.row]!;
+    return { ...c, rect: [x0, y0, x0 + colW[c.col]!, y0 + rowH[c.row]!] as UVRectPx, sharedWith };
+  });
+  return { width: 2 * Z + 2 * X, height: 2 * Z + Y, density, cells };
+}
+
+/** Texture slot pixel that cross pixel (x, y) inside `cell` shows. */
+function crossTexel(project: StudioProject, box: StudioBox, cell: CubeCrossCellRect, x: number, y: number): { slot: StudioTextureSlot; i: number } {
+  const face = box.faces[cell.studioFace];
+  const slot = findTextureSlot(project, face.textureId);
+  const [r0, r1, r2, r3] = cell.rect;
+  const [ox, oy] = faceTexelAt(face.uv, face.rotation, (x - r0 + 0.5) / (r2 - r0), (y - r1 + 0.5) / (r3 - r1));
+  const i = (clamp(Math.floor(oy), 0, slot.height - 1) * slot.width + clamp(Math.floor(ox), 0, slot.width - 1)) * 4;
+  return { slot, i };
+}
+
+/** Composes the unfolded cross RGBA buffer from the project's 6 faces on `layer`, faces in their real proportions. */
 export function composeCubeCross(
   project: StudioProject,
   layer: TextureLayer,
-): { width: number; height: number; faceSize: number; rgba: Uint8Array; cellRects: Record<StudioFaceName, UVRectPx> } {
+  layout: CubeCrossLayout = planCubeCross(project),
+): { width: number; height: number; layout: CubeCrossLayout; rgba: Uint8Array; cellRects: Record<StudioFaceName, UVRectPx> } {
   const box = (project.elements.find((e) => e.kind === 'box') as StudioBox | undefined) ?? createBoxElement();
-  let faceSize = 0;
-  for (const cell of CUBE_CROSS_LAYOUT) {
-    const slot = findTextureSlot(project, box.faces[cell.studioFace].textureId);
-    const span = Math.max(Math.round(Math.abs(box.faces[cell.studioFace].uv[2] - box.faces[cell.studioFace].uv[0])), slot.width);
-    if (span > faceSize) faceSize = span;
-  }
-  if (faceSize <= 0) faceSize = 32;
-  faceSize = nearestStudioTexSize(faceSize, faceSize);
-  const width = faceSize * 4;
-  const height = faceSize * 3;
+  const { width, height } = layout;
   const rgba = new Uint8Array(width * height * 4);
   const cellRects = {} as Record<StudioFaceName, UVRectPx>;
-
-  for (const cell of CUBE_CROSS_LAYOUT) {
-    const buf = readFaceSampleBuffer(project, box, cell.studioFace, faceSize);
-    const x0 = cell.col * faceSize;
-    const y0 = cell.row * faceSize;
-    cellRects[cell.studioFace] = [x0, y0, x0 + faceSize, y0 + faceSize];
-    const src = buf[layer];
-    for (let y = 0; y < faceSize; y++) {
-      const si = y * faceSize * 4;
-      const di = ((y0 + y) * width + x0) * 4;
-      rgba.set(src.subarray(si, si + faceSize * 4), di);
+  for (const cell of layout.cells) {
+    cellRects[cell.studioFace] = cell.rect;
+    for (let y = cell.rect[1]; y < cell.rect[3]; y++) {
+      for (let x = cell.rect[0]; x < cell.rect[2]; x++) {
+        const { slot, i } = crossTexel(project, box, cell, x, y);
+        const s = slot[layer], di = (y * width + x) * 4;
+        rgba[di] = s[i]!; rgba[di + 1] = s[i + 1]!; rgba[di + 2] = s[i + 2]!; rgba[di + 3] = s[i + 3]!;
+      }
     }
   }
-  return { width, height, faceSize, rgba, cellRects };
+  return { width, height, layout, rgba, cellRects };
 }
 
-/** Maps a pixel `(px, py)` on the 4x3 unfolded cross to its Spacebox face cell + local pixel coords. */
+/** The face texture pixel shown at cross pixel `(px, py)`: texture name and pixel coords, or null off the cross. */
+export function cubeCrossTexelAt(
+  project: StudioProject,
+  layout: CubeCrossLayout,
+  px: number,
+  py: number,
+): { face: StudioFaceName; spaceboxFace: string; texture: string; x: number; y: number } | null {
+  const box = project.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+  const cell = layout.cells.find((c) => px >= c.rect[0] && px < c.rect[2] && py >= c.rect[1] && py < c.rect[3]);
+  if (!box || !cell) return null;
+  const { slot, i } = crossTexel(project, box, cell, Math.floor(px), Math.floor(py));
+  const p = i / 4;
+  return { face: cell.studioFace, spaceboxFace: cell.spaceboxFace, texture: slot.name ?? '', x: p % slot.width, y: Math.floor(p / slot.width) };
+}
+
+/** Maps a pixel `(px, py)` on the unfolded cross to its face cell + local pixel coords, or null off the cross. */
 export function cubeCrossCellAt(
   px: number,
   py: number,
-  faceSize: number,
-): (CubeCrossCell & { localX: number; localY: number; cellRect: UVRectPx }) | null {
-  if (px < 0 || py < 0 || px >= faceSize * 4 || py >= faceSize * 3) return null;
-  const col = Math.floor(px / faceSize);
-  const row = Math.floor(py / faceSize);
-  const hit = CUBE_CROSS_LAYOUT.find((c) => c.col === col && c.row === row);
-  if (!hit) return null;
-  return {
-    ...hit,
-    localX: clamp(Math.floor(px - col * faceSize), 0, faceSize - 1),
-    localY: clamp(Math.floor(py - row * faceSize), 0, faceSize - 1),
-    cellRect: [col * faceSize, row * faceSize, (col + 1) * faceSize, (row + 1) * faceSize],
-  };
+  layout: CubeCrossLayout,
+): (CubeCrossCellRect & { localX: number; localY: number; cellRect: UVRectPx }) | null {
+  const cell = layout.cells.find((c) => px >= c.rect[0] && px < c.rect[2] && py >= c.rect[1] && py < c.rect[3]);
+  if (!cell) return null;
+  return { ...cell, localX: Math.floor(px - cell.rect[0]), localY: Math.floor(py - cell.rect[1]), cellRect: cell.rect };
 }
 
-/** Writes edited 4x3 unfolded cube cross pixels cleanly back into the 6 face slots. */
+/**
+ * Writes edited cross pixels back into the faces' own textures at their native resolution (no resizing). With `base`
+ * (the cross as it was composed before editing) only changed pixels are written, so faces that share a texture do
+ * not overwrite each other's edits.
+ */
 export function applyCrossBufferToSlots(
   project: StudioProject,
   layer: TextureLayer,
   crossRgba: Uint8Array,
-  faceSize: number,
+  layout: CubeCrossLayout,
+  base?: Uint8Array,
 ): void {
-  if (project.elements.length !== 1 || project.elements[0]!.kind !== 'box') return;
-  const box = project.elements[0] as StudioBox;
-  const multi = Boolean(project.textures?.length);
-  const seenSlots = new Set<string>();
-  let needsSplit = !multi;
-  if (multi) {
-    for (const cell of CUBE_CROSS_LAYOUT) {
-      const id = findTextureSlot(project, box.faces[cell.studioFace].textureId).id;
-      if (seenSlots.has(id)) { needsSplit = true; break; }
-      seenSlots.add(id);
+  const box = project.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+  if (!box) return;
+  const W = layout.width;
+  for (const cell of layout.cells) {
+    for (let y = cell.rect[1]; y < cell.rect[3]; y++) {
+      for (let x = cell.rect[0]; x < cell.rect[2]; x++) {
+        const si = (y * W + x) * 4;
+        if (base && base[si] === crossRgba[si] && base[si + 1] === crossRgba[si + 1] && base[si + 2] === crossRgba[si + 2] && base[si + 3] === crossRgba[si + 3]) continue;
+        const { slot, i } = crossTexel(project, box, cell, x, y);
+        const d = slot[layer];
+        d[i] = crossRgba[si]!; d[i + 1] = crossRgba[si + 1]!; d[i + 2] = crossRgba[si + 2]!; d[i + 3] = crossRgba[si + 3]!;
+      }
     }
   }
-  if (needsSplit) {
-    switchCubeMapping(project, 'six_face', faceSize as StudioTexSize);
+}
+
+/**
+ * Rescales every texture the box's faces use by `factor` (UV rects follow), so the six faces keep their relative
+ * resolution. Returns the new width of the Forward face's texture.
+ */
+export function scaleCubeFaceTextures(project: StudioProject, factor: number): number {
+  const box = project.elements.find((e) => e.kind === 'box') as StudioBox | undefined;
+  if (!box || !(factor > 0)) return project.texture.width;
+  const prev = project.texture;
+  const seen = new Set<StudioTexture>();
+  for (const f of FACE_ORDER) {
+    const slot = findTextureSlot(project, box.faces[f].textureId);
+    if (seen.has(slot)) continue;
+    seen.add(slot);
+    project.texture = slot;
+    resizeProjectTexture(project, Math.max(1, Math.round(slot.width * factor)), Math.max(1, Math.round(slot.height * factor)));
   }
-  const crossW = faceSize * 4;
-  for (const cell of CUBE_CROSS_LAYOUT) {
-    const slot = findTextureSlot(project, box.faces[cell.studioFace].textureId);
-    if (slot.width !== faceSize || slot.height !== faceSize) {
-      const prev = project.texture;
-      project.texture = slot;
-      resizeProjectTexture(project, faceSize, faceSize);
-      project.texture = prev;
-    }
-    const x0 = cell.col * faceSize;
-    const y0 = cell.row * faceSize;
-    const dst = slot[layer];
-    for (let y = 0; y < faceSize; y++) {
-      const si = ((y0 + y) * crossW + x0) * 4;
-      dst.set(crossRgba.subarray(si, si + faceSize * 4), y * faceSize * 4);
-    }
-  }
+  project.texture = prev;
+  return findTextureSlot(project, box.faces.south.textureId).width;
 }

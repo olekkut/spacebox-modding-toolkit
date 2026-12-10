@@ -1,15 +1,14 @@
-// Col 1 Project Blocks explorer/search/delete, Spacebox Block Definition form + Raw JSON + validation,
+// Col 1 Project Blocks explorer/search/delete, Spacebox Block window wiring (the form is panels/block-props-panel.ts),
 // starter template modal, .png/.obj/.bbmodel import + drag-drop, and .zip/.obj/.bbmodel exports.
 
 import {
   STUDIO_BLOCK_TYPES,
   buildCustomBlockModZip,
-  compileProjectToObj,
+  buildObjPngExport,
   createBoxElement,
   createPresetProject,
   createStudioTexture,
   decodePngToRgba,
-  encodeLayerPng,
   exportBbmodel,
   importBbmodel,
   layerHasPixels,
@@ -20,15 +19,18 @@ import {
   type StudioIngredient,
   type StudioPresetKey,
   type StudioProject,
+  type StudioTextureSlot,
 } from '../../core/model-studio';
+import { decode as decodePngHeader } from 'fast-png';
 import { globalProgress } from '../../core/async-progress';
 import { BLOCK_TYPE_HELP } from '../../core/spacebox-help';
 import { buildWorkspaceZip, splitMeshComponents } from '../../core/studio-workspace';
 import { escapeHtml, highlightJsonHtml } from '../../core/syntax-highlight';
 import { UV_FACES } from '../../core/uv-edit';
 import { blockThumbCache } from '../block-thumb-renderer';
+import { blockIdProblem, markIdField, resetIdField } from '../components/id-field';
 import { downloadBlob } from '../components/render-preserve';
-import { captureCompareSnap, renderCanvas2d } from './canvas-2d-renderer';
+import { captureCompareSnap, syncTexSizeSelect } from './canvas-2d-renderer';
 import {
   effectiveStudioBlockType,
   emitStoreChange,
@@ -41,8 +43,13 @@ import {
   type InspectorTab,
   type StudioContext,
 } from './studio-state-and-shell';
-import { allocateGpuTextures, syncGpuTextures } from './viewport-3d';
+import { setPressed } from './pressed';
+import type { PanelDef } from '../workspace/panel';
+import { createBlockPropsPanel, type BlockPropsView } from './panels/block-props-panel';
+import { createBlocksPanel, type BlocksView } from './panels/blocks-panel';
 
+import { texCanvasOf } from './services/texture-canvas-service';
+import { viewportOf } from './services/viewport-service';
 export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
   if (idx < 0 || idx >= ws.projects.length || idx === ctx.store.activeBlockIndex) return;
@@ -56,63 +63,104 @@ export function selectWorkspaceBlock(ctx: StudioContext, idx: number): void {
   ctx.compareSnap = null;
   ctx.compareCrossTex = null;
   captureCompareSnap(ctx, true);
-  allocateGpuTextures(ctx);
+  viewportOf(ctx).syncTextures(true);
   ctx.syncAll();
 }
 
+/** Thumbnail each block row showed last, so an edit can keep it while the new one waits. */
+const shownThumbs = new WeakMap<StudioProject, string>();
+const staleThumbs = new Set<StudioProject>();
+let thumbTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * The block's thumbnail for its row. A thumbnail is a WebGL render of the whole model (a big texture is first packed
+ * into an atlas), which took most of the time of every edit. A block that already has one keeps showing it, and the
+ * new one is drawn once edits pause.
+ */
+function blockRowThumb(ctx: StudioContext, p: StudioProject): string {
+  const cached = blockThumbCache.peekProjectThumb(p);
+  if (cached) {
+    shownThumbs.set(p, cached);
+    return cached;
+  }
+  const shown = shownThumbs.get(p);
+  if (shown) {
+    staleThumbs.add(p);
+    if (thumbTimer) clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(() => refreshStaleThumbs(ctx), 400);
+    return shown;
+  }
+  const url = thumbSrcFor(ctx, p);
+  shownThumbs.set(p, url);
+  return url;
+}
+
+function refreshStaleThumbs(ctx: StudioContext): void {
+  thumbTimer = null;
+  const projects = ctx.store.workspace.projects;
+  for (const p of staleThumbs) {
+    const idx = projects.indexOf(p);
+    if (idx < 0) continue;
+    const url = thumbSrcFor(ctx, p);
+    shownThumbs.set(p, url);
+    const img = ctx.root.querySelector<HTMLImageElement>(`.st-brow[data-bidx="${idx}"] img.st-thumb`);
+    if (img) img.src = url;
+  }
+  staleThumbs.clear();
+}
+
+/** Redraws the Project Blocks window (a module panel, see panels/blocks-panel.ts) when it is mounted. */
 export function renderBlockList(ctx: StudioContext): void {
-  const host = q(ctx, '#st-blocks');
+  ctx.blocksPanel?.onShow?.();
+}
+
+/** What the Project Blocks window shows: every block in the mod. */
+export function blocksView(ctx: StudioContext): BlocksView {
+  return {
+    rows: ctx.store.workspace.projects.map((p, index) => ({
+      index,
+      name: p.meta.name,
+      blockId: p.meta.blockId,
+      thumb: blockRowThumb(ctx, p),
+      hasOff: layerHasPixels(p.texture, 'off'),
+      hasEm: layerHasPixels(p.texture, 'em'),
+    })),
+    active: ctx.store.activeBlockIndex,
+  };
+}
+
+/** Removes a block from the mod (a mod keeps at least one). */
+export function removeWorkspaceBlock(ctx: StudioContext, idx: number): void {
   const ws = ctx.store.workspace;
-  const filter = ctx.blockFilter;
-  const rows = ws.projects
-    .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => !filter || p.meta.blockId.toLowerCase().includes(filter) || p.meta.name.toLowerCase().includes(filter));
+  const p = ws.projects[idx];
+  if (!p || ws.projects.length < 2) return;
+  const removedName = p.meta.blockId;
+  ctx.selfNotifying = true;
+  let ok = false;
+  try {
+    ok = ctx.store.deleteBlock(idx);
+  } finally {
+    ctx.selfNotifying = false;
+  }
+  if (!ok) return;
+  blockThumbCache.invalidate();
+  viewportOf(ctx).syncTextures(true);
+  ctx.syncAll();
+  emitStoreChange(ctx, 'workspace');
+  ctx.cb.onStatus(`Removed "${removedName}" from pack`);
+}
 
-  host.innerHTML = rows
-    .map(({ p, idx }) => {
-      const sel = idx === ctx.store.activeBlockIndex ? 'sel' : '';
-      const hasOff = layerHasPixels(p.texture, 'off');
-      const hasEm = layerHasPixels(p.texture, 'em');
-      return `<div class="st-brow ${sel}" data-bidx="${idx}" title="${escapeHtml(p.meta.name)} (${escapeHtml(p.meta.blockId)})">
-        <img class="st-thumb" src="${thumbSrcFor(ctx, p)}" alt="" />
-        <div class="st-bmeta">
-          <div class="st-bname">${escapeHtml(p.meta.name)}</div>
-          <div class="st-bid">${escapeHtml(p.meta.blockId)}</div>
-        </div>
-        <span class="st-bdots">
-          ${hasOff ? '<span class="st-dot off" title="Has Inactive texture">OFF</span>' : ''}
-          ${hasEm ? '<span class="st-dot em" title="Has Emissions glow map">EM</span>' : ''}
-          ${ws.projects.length > 1 ? `<button type="button" class="st-bdel" data-bdel="${idx}" title="Remove block from pack">×</button>` : ''}
-        </span>
-      </div>`;
-    })
-    .join('');
-
-  host.querySelectorAll<HTMLElement>('.st-brow').forEach((row) => {
-    const idx = Number(row.dataset.bidx);
-    const p = ws.projects[idx]!;
-    row.addEventListener('click', (ev) => {
-      const delBtn = (ev.target as HTMLElement).closest<HTMLButtonElement>('button[data-bdel]');
-      if (delBtn && ws.projects.length > 1) {
-        const removedName = p.meta.blockId;
-        ctx.selfNotifying = true;
-        let ok = false;
-        try {
-          ok = ctx.store.deleteBlock(idx);
-        } finally {
-          ctx.selfNotifying = false;
-        }
-        if (ok) {
-          blockThumbCache.invalidate();
-          allocateGpuTextures(ctx);
-          ctx.syncAll();
-          emitStoreChange(ctx, 'workspace');
-          ctx.cb.onStatus(`Removed "${removedName}" from pack`);
-        }
-        return;
-      }
-      selectWorkspaceBlock(ctx, idx);
-    });
+/** The Project Blocks window bound to this studio. Its file buttons press the toolbar's. */
+export function createStudioBlocksPanel(ctx: StudioContext): PanelDef {
+  const press = (id: string) => () => ctx.root.querySelector<HTMLElement>(`#${id}`)?.click();
+  return createBlocksPanel({
+    view: () => blocksView(ctx),
+    select: (idx) => selectWorkspaceBlock(ctx, idx),
+    remove: (idx) => removeWorkspaceBlock(ctx, idx),
+    newBlock: press('st-new-block'),
+    importFile: press('st-import'),
+    exportObj: press('st-btn-obj'),
+    exportBbmodel: press('st-btn-bb'),
   });
 }
 
@@ -120,8 +168,8 @@ function isKnownStudioBlockType(val: string): val is StudioBlockType {
   return (STUDIO_BLOCK_TYPES as readonly string[]).includes(val);
 }
 
-export function renderRawJson(ctx: StudioContext): void {
-  const proj = ctx.store.project;
+/** The block's JSON as the game will read it (the Raw JSON preview). */
+export function blockJson(proj: StudioProject): Record<string, unknown> {
   const m = proj.meta;
   const model = m.modelName || m.blockId;
   const tex = m.texName || `${m.blockId}Tex`;
@@ -155,54 +203,86 @@ export function renderRawJson(ctx: StudioContext): void {
         PowerToDrill: m.powerToDrill,
         Textures: hasOff ? { Active: faces(tex), Inactive: faces(offName) } : { Active: faces(tex) },
       };
-  q<HTMLElement>(ctx, '#st-raw-json').innerHTML = highlightJsonHtml(JSON.stringify(obj, null, 2));
+  return obj;
 }
 
-export function renderValidation(ctx: StudioContext): void {
-  const proj = ctx.store.project;
-  const cnt = q(ctx, '#st-name-cnt');
-  const len = proj.meta.name.length;
-  cnt.textContent = `${len}/20`;
-  cnt.style.color = len > 20 || len === 0 ? 'var(--bad)' : 'var(--dim)';
-
-  const check = validateStudioProject(proj);
-  const box = q(ctx, '#st-valid');
-  if (check.valid) {
-    box.style.display = 'none';
-    box.textContent = '';
-  } else {
-    box.style.display = '';
-    box.className = 'st-valid bad';
-    box.innerHTML = check.errors.map((e) => `<div>${escapeHtml(e)}</div>`).join('');
-  }
-  if (ctx.showRawJson) renderRawJson(ctx);
-}
-
+/** Redraws the Spacebox Block window (a module panel, see panels/block-props-panel.ts) when it is mounted. */
 export function renderMeta(ctx: StudioContext): void {
+  syncTexSizeSelect(ctx);
+  ctx.blockPropsPanel?.onShow?.();
+}
+
+/** What the Spacebox Block window shows, read from the open block. */
+export function blockPropsView(ctx: StudioContext): BlockPropsView {
   const proj = ctx.store.project;
   const m = proj.meta;
-  const typeSel = q<HTMLSelectElement>(ctx, '#st-type');
-  const availableTypes = getStudioAvailableBlockTypes(ctx);
-  const effType = effectiveStudioBlockType(m, ctx.store.targetVersion);
-  typeSel.innerHTML = availableTypes
-    .map((t) => `<option value="${escapeHtml(t)}" ${t === effType ? 'selected' : ''}>${escapeHtml(t)}</option>`)
-    .join('');
-  typeSel.value = effType;
-  q<HTMLInputElement>(ctx, '#st-blockid').value = m.blockId;
-  q<HTMLInputElement>(ctx, '#st-name').value = m.name;
-  q<HTMLInputElement>(ctx, '#st-desc').value = m.description;
+  const type = effectiveStudioBlockType(m, ctx.store.targetVersion);
   const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
-  q(ctx, '#st-type-help').textContent = helpMap[effType] ?? helpMap[m.type] ?? '';
-  q<HTMLInputElement>(ctx, '#st-mass').value = String(m.mass);
-  q<HTMLInputElement>(ctx, '#st-dur').value = String(m.durability);
-  q<HTMLInputElement>(ctx, '#st-drill').value = String(m.powerToDrill);
-  q<HTMLInputElement>(ctx, '#st-eff').value = String(m.efficiency ?? 1);
-  q<HTMLInputElement>(ctx, '#st-transp').checked = m.isTransparent;
-  q<HTMLInputElement>(ctx, '#st-ispatch').checked = Boolean(m.isPatch);
-  q<HTMLInputElement>(ctx, '#st-recipe').value = m.ingredients.map((r) => `${r.item}:${r.qty}`).join(', ');
-  q<HTMLSelectElement>(ctx, '#st-tex-size').value = String(proj.texture.width);
-  renderValidation(ctx);
-  if (ctx.showRawJson) renderRawJson(ctx);
+  const check = validateStudioProject(proj);
+  return {
+    blockId: m.blockId,
+    name: m.name,
+    description: m.description,
+    types: getStudioAvailableBlockTypes(ctx),
+    type,
+    typeHelp: helpMap[type] ?? helpMap[m.type] ?? '',
+    mass: m.mass,
+    durability: m.durability,
+    powerToDrill: m.powerToDrill,
+    efficiency: m.efficiency ?? 1,
+    isTransparent: m.isTransparent,
+    isPatch: Boolean(m.isPatch),
+    recipe: m.ingredients.map((r) => `${r.item}:${r.qty}`).join(', '),
+    errors: check.valid ? [] : check.errors,
+  };
+}
+
+function parseRecipe(v: string): StudioIngredient[] {
+  const items: StudioIngredient[] = [];
+  for (const tok of v.split(',')) {
+    const [item, qty] = tok.split(':').map((s) => s.trim());
+    if (item) items.push({ item, qty: Math.max(1, Math.min(255, Math.round(Number(qty) || 1))) });
+  }
+  return items.length ? items : [{ item: 'iron_panels', qty: 2 }];
+}
+
+/** The Spacebox Block window bound to this studio. */
+export function createStudioBlockPropsPanel(ctx: StudioContext): PanelDef {
+  /** A field that shows in the block list (id, name, ...) changed. */
+  const metaEdited = () => {
+    blockThumbCache.invalidate();
+    renderBlockList(ctx);
+    emitStoreChange(ctx, 'meta');
+  };
+  return createBlockPropsPanel({
+    view: () => blockPropsView(ctx),
+    json: () => blockJson(ctx.store.project),
+    renameId: (id) => {
+      const ok = ctx.store.renameProjectBlockId(ctx.store.project, id);
+      metaEdited();
+      return ok ? null : blockIdProblem(id, ctx.store.blockIdTaken(id, ctx.store.project));
+    },
+    setText: (field, v) => {
+      const m = ctx.store.project.meta;
+      if (field === 'name') m.name = v;
+      else if (field === 'description') m.description = v;
+      else if (field === 'efficiency') m.efficiency = Number(v) || 1;
+      else if (field === 'recipe') m.ingredients = parseRecipe(v);
+      else m[field] = Math.round(Number(v) || 0);
+      metaEdited();
+    },
+    setFlag: (field, on) => {
+      ctx.store.project.meta[field] = on;
+      emitStoreChange(ctx, 'meta');
+    },
+    setType: (nextType) => {
+      const m = ctx.store.project.meta;
+      m.rawType = nextType === 'cube' ? 'block' : nextType;
+      m.type = isKnownStudioBlockType(nextType) ? nextType : 'cube';
+      if (m.rawBlockJson && typeof m.rawBlockJson === 'object') m.rawBlockJson.Type = m.rawType;
+      emitStoreChange(ctx, 'meta');
+    },
+  });
 }
 
 export function bindBlockExplorerAndIo(ctx: StudioContext): void {
@@ -251,7 +331,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
       ctx.selfNotifying = false;
     }
     captureCompareSnap(ctx, true);
-    allocateGpuTextures(ctx);
+    viewportOf(ctx).syncTextures(true);
     ctx.syncAll();
     emitStoreChange(ctx, 'workspace');
     ctx.cb.onStatus(`Created "${ctx.store.project.meta.name}"`);
@@ -274,13 +354,23 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
           if (/\.png$/i.test(f.name)) {
             const bytes = new Uint8Array(await f.arrayBuffer());
             reporter.update(60, 'Decoding PNG texture...');
-            proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, proj.texture.width, proj.texture.height);
+            const { width: W, height: H } = proj.texture;
+            const src = decodePngHeader(bytes);
+            proj.texture[ctx.store.activeLayer] = decodePngToRgba(bytes, W, H);
+            ctx.activeCrossSession = null;
             blockThumbCache.invalidate(proj.meta.blockId);
-            syncGpuTextures(ctx);
-            renderCanvas2d(ctx);
+            viewportOf(ctx).syncTextures();
+            texCanvasOf(ctx).render();
             refreshActiveBlockThumb(ctx);
+            emitStoreChange(ctx, 'paint');
             reporter.update(100, 'Imported');
-            ctx.cb.onStatus(`Imported PNG onto "${ctx.store.activeLayer}" layer`);
+            const target = proj.textures?.length ? (proj.texture as StudioTextureSlot).name || 'the texture' : 'the texture';
+            const layerName = { on: 'Active', off: 'Inactive', em: 'Emissions' }[ctx.store.activeLayer];
+            const scaled = src.width !== W || src.height !== H;
+            ctx.cb.onStatus(
+              `Imported ${f.name} onto ${target} (${layerName} layer)` +
+              (scaled ? `, scaled from ${src.width}x${src.height} to ${W}x${H}. Textures > Import PNG keeps its own size.` : ''),
+            );
           } else if (/\.obj$/i.test(f.name)) {
             const text = new TextDecoder().decode(new Uint8Array(await f.arrayBuffer()));
             reporter.update(55, 'Parsing Wavefront .obj mesh...');
@@ -303,7 +393,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
             ctx.store.selectedPartId = imported.elements[0]?.id ?? null;
             blockThumbCache.invalidate();
             reporter.update(85, 'Uploading GPU textures...');
-            allocateGpuTextures(ctx);
+            viewportOf(ctx).syncTextures(true);
             ctx.syncAll();
             reporter.update(100, 'Imported');
             ctx.cb.onStatus(`Imported Blockbench model "${imported.meta.name}"`);
@@ -334,24 +424,12 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
     if (f) void importSingleFile(f);
   });
 
-  // Col 1 Search & Proxy Buttons
-  q(ctx, '#st-block-filter').addEventListener('input', (e) => {
-    ctx.blockFilter = (e.target as HTMLInputElement).value.trim().toLowerCase();
-    renderBlockList(ctx);
-  });
-  ctx.root.querySelectorAll<HTMLButtonElement>('[data-proxy-click]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.proxyClick;
-      if (targetId) (ctx.root.querySelector(`#${targetId}`) as HTMLElement | null)?.click();
-    });
-  });
-
   // Right inspector tabs & Raw JSON toggle
   q(ctx, '#st-rtabs').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rtab]');
     if (!btn) return;
     ctx.inspectorTab = btn.dataset.rtab as InspectorTab;
-    ctx.root.querySelectorAll('#st-rtabs button').forEach((b) => b.classList.toggle('on', b === btn));
+    ctx.root.querySelectorAll('#st-rtabs button').forEach((b) => setPressed(b, b === btn));
     if (typeof CustomEvent === 'function') {
       ctx.root.dispatchEvent(
         new CustomEvent('st:focus-panel', {
@@ -360,68 +438,7 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
         }),
       );
     }
-    if (ctx.inspectorTab === 'block') renderRawJson(ctx);
   });
-  q(ctx, '#st-raw-toggle').addEventListener('change', (e) => {
-    ctx.showRawJson = (e.target as HTMLInputElement).checked;
-    q(ctx, '#st-form-fields').style.display = ctx.showRawJson ? 'none' : 'block';
-    q(ctx, '#st-raw-json').style.display = ctx.showRawJson ? 'block' : 'none';
-    if (ctx.showRawJson) renderRawJson(ctx);
-  });
-
-  // Spacebox Block metadata bindings
-  const bindMeta = (sel: string, fn: (val: string) => void) => {
-    q(ctx, sel).addEventListener('input', (e) => {
-      fn((e.target as HTMLInputElement).value);
-      blockThumbCache.invalidate();
-      renderValidation(ctx);
-      renderBlockList(ctx);
-      emitStoreChange(ctx, 'meta');
-    });
-  };
-  bindMeta('#st-blockid', (v) => { ctx.store.renameProjectBlockId(ctx.store.project, v.trim()); });
-  bindMeta('#st-name', (v) => { ctx.store.project.meta.name = v; });
-  bindMeta('#st-desc', (v) => { ctx.store.project.meta.description = v; });
-  q(ctx, '#st-type').addEventListener('change', (e) => {
-    const nextType = (e.target as HTMLSelectElement).value;
-    const m = ctx.store.project.meta;
-    m.rawType = nextType === 'cube' ? 'block' : nextType;
-    if (isKnownStudioBlockType(nextType)) {
-      m.type = nextType;
-    } else {
-      m.type = 'cube';
-    }
-    if (m.rawBlockJson && typeof m.rawBlockJson === 'object') {
-      m.rawBlockJson.Type = m.rawType;
-    }
-    const helpMap = BLOCK_TYPE_HELP as Record<string, string>;
-    q(ctx, '#st-type-help').textContent = helpMap[nextType] ?? helpMap[m.type] ?? '';
-    renderValidation(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  bindMeta('#st-mass', (v) => { ctx.store.project.meta.mass = Math.round(Number(v) || 0); });
-  bindMeta('#st-dur', (v) => { ctx.store.project.meta.durability = Math.round(Number(v) || 0); });
-  bindMeta('#st-drill', (v) => { ctx.store.project.meta.powerToDrill = Math.round(Number(v) || 0); });
-  bindMeta('#st-eff', (v) => { ctx.store.project.meta.efficiency = Number(v) || 1; });
-  q(ctx, '#st-transp').addEventListener('change', (e) => {
-    ctx.store.project.meta.isTransparent = (e.target as HTMLInputElement).checked;
-    renderRawJson(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  q(ctx, '#st-ispatch').addEventListener('change', (e) => {
-    ctx.store.project.meta.isPatch = (e.target as HTMLInputElement).checked;
-    renderRawJson(ctx);
-    emitStoreChange(ctx, 'meta');
-  });
-  bindMeta('#st-recipe', (v) => {
-    const items: StudioIngredient[] = [];
-    for (const tok of v.split(',')) {
-      const [item, qty] = tok.split(':').map((s) => s.trim());
-      if (item) items.push({ item, qty: Math.max(1, Math.min(255, Math.round(Number(qty) || 1))) });
-    }
-    ctx.store.project.meta.ingredients = items.length ? items : [{ item: 'iron_panels', qty: 2 }];
-  });
-
   // Exports
   q(ctx, '#st-btn-packzip').addEventListener('click', () => {
     void ctx.store
@@ -447,11 +464,12 @@ export function bindBlockExplorerAndIo(ctx: StudioContext): void {
   });
   q(ctx, '#st-btn-obj').addEventListener('click', () => {
     const proj = ctx.store.project;
-    const obj = compileProjectToObj(proj, { yOffset: proj.meta.isPatch ? 0.5 : 0 });
+    const { obj, png } = buildObjPngExport(proj);
     downloadBlob(new Blob([obj], { type: 'text/plain' }), `${proj.meta.modelName || proj.meta.blockId}.obj`);
-    const png = encodeLayerPng(proj.texture, 'on');
     downloadBlob(new Blob([png as BlobPart], { type: 'image/png' }), `${proj.meta.texName || proj.meta.blockId}.png`);
-    ctx.cb.onStatus('Exported .obj + .png');
+    ctx.cb.onStatus(proj.textures && proj.textures.length > 1
+      ? `Exported .obj + .png (${proj.textures.length} textures baked into one image)`
+      : 'Exported .obj + .png');
   });
   q(ctx, '#st-btn-bb').addEventListener('click', () => {
     const proj = ctx.store.project;

@@ -487,7 +487,7 @@ export class TexturePackPanel {
         <div id="tp-install-ref-section" style="border-top:1px solid var(--line);background:var(--panel);">
           <div class="dcc-pane-hdr" style="background:var(--panel2);">
             <span style="display:inline-flex;align-items:center;gap:5px;">${iconSvg('lock', 11)} Reference Install Textures (Read-Only)</span>
-            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(filteredRefs.length)} install reference textures (UI / Effects / Items — never exported unless overridden)</span>
+            <span class="mono" style="font-size:10px;color:var(--dim);">${escapeHtml(filteredRefs.length)} install reference textures (UI, Effects, Items; exported only when overridden)</span>
           </div>
           ${
             installRefs.length === 0
@@ -883,25 +883,7 @@ export class TexturePackPanel {
     });
 
     const rawBtn = this.container.querySelector('#tp-raw-json-btn') as HTMLButtonElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (this.rawJsonModal) {
-        this.rawJsonModal.destroy();
-        this.rawJsonModal = null;
-      }
-      this.rawJsonModal = new RawJsonEditorComponent({
-        title: 'Raw Texture Pack Metadata — pack.json',
-        filePath: 'pack.json',
-        initialValue: packConfig,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
-            this.store.updatePackConfig(parsed as PackConfigJSON, 'Apply raw pack.json');
-            this.render();
-            this.callbacks?.onStatus('Applied raw pack.json edits');
-          }
-        },
-      });
-      this.rawJsonModal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
 
     if (this.activeSubtab === 'textures') {
       const searchInput = this.container.querySelector('#tp-tex-search') as HTMLInputElement | null;
@@ -1132,5 +1114,27 @@ export class TexturePackPanel {
 
   destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: 'Raw Texture Pack Metadata: pack.json',
+      filePath: 'pack.json',
+      initialValue: this.store.entities.packConfig,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object') {
+          this.store.updatePackConfig(parsed as PackConfigJSON, 'Apply raw pack.json');
+          this.render();
+          this.callbacks?.onStatus('Applied raw pack.json edits');
+        }
+      },
+    });
+    this.rawJsonModal.open();
+
   }
 }

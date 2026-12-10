@@ -4,8 +4,11 @@
 import type { LootTable, LootEntry, RolledLoot, MultiTrialSimulationResult } from '../../core/loot';
 import { createMulberry32, rollLootTable, simulateMultiTrialLoot } from '../../core/loot';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { freeId } from '../../core/free-id';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
+import type { EntryActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -390,8 +393,67 @@ export class LootPanel {
     installFieldTooltips(this.container, () => this.store.fieldSchema, 'LootEntry');
   }
 
+  /** List actions for the ribbon and the command search; they act on the selected table, like its row buttons. */
+  entryActions(): EntryActions {
+    const selected = () => Boolean(this.selectedTableId && this.store.entities.lootTables.has(this.selectedTableId));
+    return {
+      new: { enabled: () => true, run: () => this.newTable() },
+      duplicate: { enabled: selected, run: () => this.duplicateTable(this.selectedTableId ?? undefined) },
+      delete: { enabled: selected, run: () => this.deleteTable(this.selectedTableId ?? undefined) },
+    };
+  }
+
+  private newTable(): void {
+    const base = 'new_loot_table';
+    let c = 1;
+    while (this.store.entities.lootTables.has(`${base}_${c}`)) {
+      c++;
+    }
+    const newId = `${base}_${c}`;
+    const newTable: LootTable = [
+      { ID: 'scrap_metal', Probability: 50, MinCount: 1, MaxCount: 3 },
+    ];
+    this.store.entities.lootTables.set(newId, newTable);
+    this.selectedTableId = newId;
+    this.selectedEntryIndex = 0;
+    this.saveTableChanges(newId, 'Create Loot Table');
+    this.render();
+  }
+
+  private duplicateTable(id: string | undefined): void {
+    if (!id || !this.store.entities.lootTables.has(id)) return;
+    const src = this.store.entities.lootTables.get(id)!;
+    const cloneId = freeId(`${id}_copy`, (k) => this.store.entities.lootTables.has(k));
+    const cloneTable: LootTable = JSON.parse(JSON.stringify(src));
+    this.store.entities.lootTables.set(cloneId, cloneTable);
+    this.selectedTableId = cloneId;
+    this.selectedEntryIndex = 0;
+    this.saveTableChanges(cloneId, 'Duplicate Loot Table');
+    this.render();
+  }
+
+  private deleteTable(id: string | undefined): void {
+    if (!id || !this.store.entities.lootTables.has(id)) return;
+    const oldTable = JSON.parse(JSON.stringify(this.store.entities.lootTables.get(id)!)) as LootTable;
+    this.store.entities.lootTables.delete(id);
+    this.lastSavedTable.delete(id);
+    const remaining = Array.from(this.store.entities.lootTables.keys());
+    this.selectedTableId = remaining[0] ?? null;
+    this.selectedEntryIndex = 0;
+    const filePath = `Generation/Loot/${id}.json`;
+    this.store.pushEntityChange({
+      kind: 'loot',
+      entityId: id,
+      filePath,
+      description: `Delete Loot Table ${id}`,
+      before: oldTable,
+      after: null,
+    });
+  }
+
   private bindEvents(currentTable: LootTable | null): void {
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     // Raw JSON button
     this.container.querySelector('#lt-raw-json-btn')?.addEventListener('click', () => {
       this.openRawJson();
@@ -404,23 +466,8 @@ export class LootPanel {
       this.render();
     });
 
-    // New Table button
-    this.container.querySelector('#lt-new-table-btn')?.addEventListener('click', () => {
-      let base = 'new_loot_table';
-      let c = 1;
-      while (this.store.entities.lootTables.has(`${base}_${c}`)) {
-        c++;
-      }
-      const newId = `${base}_${c}`;
-      const newTable: LootTable = [
-        { ID: 'scrap_metal', Probability: 50, MinCount: 1, MaxCount: 3 },
-      ];
-      this.store.entities.lootTables.set(newId, newTable);
-      this.selectedTableId = newId;
-      this.selectedEntryIndex = 0;
-      this.saveTableChanges(newId, 'Create Loot Table');
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#lt-new-table-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Table card selection
     this.container.querySelectorAll<HTMLElement>('.lt-table-card').forEach((card) => {
@@ -436,45 +483,12 @@ export class LootPanel {
       });
     });
 
-    // Duplicate Table
+    // Row buttons act on their own table.
     this.container.querySelectorAll<HTMLElement>('.lt-table-dup-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.id;
-        if (id && this.store.entities.lootTables.has(id)) {
-          const src = this.store.entities.lootTables.get(id)!;
-          const cloneId = `${id}_copy`;
-          const cloneTable: LootTable = JSON.parse(JSON.stringify(src));
-          this.store.entities.lootTables.set(cloneId, cloneTable);
-          this.selectedTableId = cloneId;
-          this.selectedEntryIndex = 0;
-          this.saveTableChanges(cloneId, 'Duplicate Loot Table');
-          this.render();
-        }
-      });
+      btn.addEventListener('click', () => this.duplicateTable(btn.dataset.id));
     });
-
-    // Delete Table
     this.container.querySelectorAll<HTMLElement>('.lt-table-del-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.id;
-        if (id && this.store.entities.lootTables.has(id)) {
-          const oldTable = JSON.parse(JSON.stringify(this.store.entities.lootTables.get(id)!)) as LootTable;
-          this.store.entities.lootTables.delete(id);
-          this.lastSavedTable.delete(id);
-          const remaining = Array.from(this.store.entities.lootTables.keys());
-          this.selectedTableId = remaining[0] ?? null;
-          this.selectedEntryIndex = 0;
-          const filePath = `Generation/Loot/${id}.json`;
-          this.store.pushEntityChange({
-            kind: 'loot',
-            entityId: id,
-            filePath,
-            description: `Delete Loot Table ${id}`,
-            before: oldTable,
-            after: null,
-          });
-        }
-      });
+      btn.addEventListener('click', () => this.deleteTable(btn.dataset.id));
     });
 
     if (!currentTable || !this.selectedTableId) return;
@@ -508,6 +522,10 @@ export class LootPanel {
           before: beforeSnap,
           after: afterSnap,
         });
+      } else if (newId !== this.selectedTableId) {
+        // Said nothing before: the field kept the typed id while the table kept its old one.
+        this.cb.onError(newId ? `Another loot table already uses the id "${newId}"` : 'A loot table needs an id');
+        tableIdIn.value = this.selectedTableId ?? '';
       }
     };
     renameBtn?.addEventListener('click', handleRename);
@@ -748,7 +766,8 @@ export class LootPanel {
     });
   }
 
-  private openRawJson(): void {
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     if (!this.selectedTableId) return;
     const table = this.store.entities.lootTables.get(this.selectedTableId);
     if (!table) return;

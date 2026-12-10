@@ -8,6 +8,7 @@ import {
 } from '../../core/sounds';
 import { iconSvg } from '../components/icons';
 import { escapeHtml } from '../../core/syntax-highlight';
+import { linkPropLabels } from '../components/prop-labels';
 
 export function audioMimeForPath(path: string): string {
   const ext = (detectAudioExtension(path) || 'ogg').toLowerCase();
@@ -357,7 +358,7 @@ export class SoundsPanel {
                 </div>
                 ${
                   selectedReadOnly
-                    ? `<div style="padding:4px 8px;font-size:10.5px;color:var(--dim);">Read-only install asset — playable for reference and excluded from mod exports.</div>`
+                    ? `<div style="padding:4px 8px;font-size:10.5px;color:var(--dim);">Read-only game file: you can play it for reference, and mod exports leave it out.</div>`
                     : ''
                 }
                 <div style="padding:6px 8px;">
@@ -398,6 +399,7 @@ export class SoundsPanel {
     `;
 
     this.attachEventListeners();
+    linkPropLabels(this.container);
   }
 
   private attachEventListeners(): void {
@@ -505,6 +507,7 @@ export class SoundsPanel {
     const importInput = this.container.querySelector('#snd-import-file') as HTMLInputElement | null;
     importInput?.addEventListener('change', async () => {
       const file = importInput.files?.[0];
+      importInput.value = ''; // so picking the same file again still fires change
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         const destPath = `Sounds/${file.name}`;

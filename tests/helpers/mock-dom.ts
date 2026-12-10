@@ -35,6 +35,19 @@ export class MockElement {
     this.tagName = tagName.toUpperCase();
   }
 
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name: string): string | null {
+    return name in this.attributes ? this.attributes[name]! : null;
+  }
+  hasAttribute(name: string): boolean {
+    return name in this.attributes;
+  }
+  removeAttribute(name: string): void {
+    delete this.attributes[name];
+  }
+
   get id(): string {
     return this.attributes['id'] || '';
   }
@@ -157,6 +170,22 @@ export class MockElement {
     }
   }
 
+  replaceWith(node: MockElement): void {
+    const parent = this.parentElement;
+    if (!parent) return;
+    const idx = parent.children.indexOf(this);
+    if (idx < 0) return;
+    node.parentElement = parent;
+    parent.children[idx] = node;
+    this.parentElement = null;
+  }
+
+  focus(): void {
+    this.dispatchEvent({ type: 'focus' });
+  }
+
+  select(): void {}
+
   replaceChildren(...nodes: MockElement[]): void {
     for (const c of this.children) c.parentElement = null;
     this.children = [];
@@ -204,7 +233,11 @@ export class MockElement {
       canvas: this,
       clearRect: () => {},
       fillRect: () => {},
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
       strokeRect: () => {},
+      rect: () => {},
+      clip: () => {},
       drawImage: () => {},
       getImageData: () => ({ data: new Uint8ClampedArray(4) }),
       putImageData: () => {},
@@ -312,7 +345,7 @@ function matchesSelector(el: MockElement, sel: string): boolean {
       if (eqIdx >= 0) {
         const k = inner.slice(0, eqIdx).trim();
         const v = inner.slice(eqIdx + 1).replace(/^['"]|['"]$/g, '').trim();
-        return el.attributes[k] === v || el.dataset[k.replace(/^data-/, '')] === v;
+        return el.attributes[k] === v || el.dataset[datasetKey(k)] === v;
       } else {
         return kInAttrs(el, inner);
       }
@@ -325,7 +358,7 @@ function matchesSelector(el: MockElement, sel: string): boolean {
     if (eqIdx >= 0) {
       const k = inner.slice(0, eqIdx).trim();
       const v = inner.slice(eqIdx + 1).replace(/^['"]|['"]$/g, '').trim();
-      return el.attributes[k] === v || el.dataset[k.replace(/^data-/, '')] === v;
+      return el.attributes[k] === v || el.dataset[datasetKey(k)] === v;
     } else {
       return kInAttrs(el, inner);
     }
@@ -333,9 +366,14 @@ function matchesSelector(el: MockElement, sel: string): boolean {
   return el.tagName.toLowerCase() === sel.toLowerCase();
 }
 
+/** `data-dock-id` -> `dockId`, as `element.dataset` names it. */
+function datasetKey(attr: string): string {
+  return attr.replace(/^data-/, '').replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+}
+
 function kInAttrs(el: MockElement, k: string): boolean {
   if (k in el.attributes) return true;
-  const dKey = k.replace(/^data-/, '');
+  const dKey = datasetKey(k);
   return dKey in el.dataset;
 }
 

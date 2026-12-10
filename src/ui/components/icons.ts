@@ -271,6 +271,9 @@ const RIBBON_ICONS: Record<string, string> = {
   saveProfile: `<path d="M5 3h11l3 3v15H5z"/><path d="M8 14h8M8 17h5" stroke="${A}"/>`,
   loadProfile: `<path d="M5 3h9l5 5v13H5z"/><path d="M12 10v7M9 14l3 3 3-3" stroke="${A}"/>`,
   exportSbs: `<path d="M3 14h18l-3 6H6z"/><path d="M12 3v8M9 8l3 3 3-3" stroke="${A}"/>`,
+  balancedSplit: `<rect x="3" y="4" width="18" height="16"/><path d="M12 4v16"/><path d="M5.5 12h4M14.5 12h4M7 10.5 5.5 12 7 13.5M17 10.5l1.5 1.5-1.5 1.5" stroke="${A}"/>`,
+  panelLeft: `<rect x="3" y="4" width="18" height="16"/><path d="M8 4v16" stroke="${A}"/><path d="M5 8h1M5 11h1M5 14h1"/>`,
+  panelRight: `<rect x="3" y="4" width="18" height="16"/><path d="M16 4v16" stroke="${A}"/><path d="M18 8h1M18 11h1M18 14h1"/>`,
   uvPane: `<rect x="3" y="4" width="18" height="16"/><path d="M12 4v16"/><path d="M5 7h5v5H5z" stroke="${A}"/>`,
   grid: '<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
@@ -317,3 +320,10 @@ export function ribbonIconSvg(name: string, size = 24): string {
 }
 
 export const RIBBON_ICON_NAMES = Object.keys(RIBBON_ICONS);
+
+/** Icon for a command button: a studio icon, or a ribbon icon (plugins may name either). */
+export function commandIconSvg(name: string, size = 13): string {
+  if (name in ICON_PATHS) return iconSvg(name as StudioIconName, size);
+  if (RIBBON_ICON_NAMES.includes(name)) return ribbonIconSvg(name, size);
+  return iconSvg('file', size);
+}

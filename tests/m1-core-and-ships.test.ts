@@ -839,6 +839,44 @@ describe('Milestone 1 Core, Resources Isolation, Remote Packs, Field Help, Viewe
       doc.getElementById('btn-redo')!.click();
       expect(controller.state.profile.rules.length).toBe(0);
 
+      // Opening the same file again starts over from it: the input is cleared after each pick, so the browser fires
+      // `change` for a repeat pick of the same file.
+      doc.documentElement.querySelector('#rows .row')!.click();
+      doc.getElementById('btn-air')!.click();
+      expect(controller.state.profile.rules.length).toBe(1);
+      const inModel = doc.getElementById('in-model') as unknown as {
+        files?: Array<{ name: string; arrayBuffer: () => Promise<ArrayBuffer> }>;
+        value: string;
+        dispatchEvent: (ev: { type: string }) => void;
+      };
+      inModel.files = [{ name: 'tiny.sbs', arrayBuffer: async () => sbsBytes.slice().buffer }];
+      inModel.value = 'tiny.sbs';
+      inModel.dispatchEvent({ type: 'change' });
+      expect(inModel.value).toBe('');
+      await new Promise((r) => setTimeout(r, 60));
+      expect(controller.state.profile.rules.length).toBe(0);
+
+      // The Target menu follows the profile through undo and redo, and names a loaded profile that matches no target.
+      const selProfile = doc.getElementById('sel-profile')!;
+      selProfile.value = 'asteroid';
+      selProfile.dispatchEvent({ type: 'change' });
+      expect(controller.state.profile.hollow.enabled).toBe(true);
+      doc.getElementById('btn-undo')!.click();
+      expect(controller.state.profile.hollow.enabled).toBe(false);
+      expect(selProfile.value).toBe('ship');
+      doc.getElementById('btn-redo')!.click();
+      expect(selProfile.value).toBe('asteroid');
+      const inProfile = doc.getElementById('in-profile') as unknown as {
+        files?: Array<{ name: string; arrayBuffer: () => Promise<ArrayBuffer> }>;
+        dispatchEvent: (ev: { type: string }) => void;
+      };
+      const custom = JSON.stringify({ name: 'Moon base', pools: { solid: { categories: ['Decor'], exclude: [] } } });
+      inProfile.files = [{ name: 'moon.json', arrayBuffer: async () => new TextEncoder().encode(custom).buffer as ArrayBuffer }];
+      inProfile.dispatchEvent({ type: 'change' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(selProfile.value).toBe('custom');
+      expect(selProfile.innerHTML).toContain('Custom: Moon base');
+
       // Inject a synthetic conversion result with 160 distinct block states to verify 100ms filter debounce
       controller.state.result = {
         grid: sbsGrid,

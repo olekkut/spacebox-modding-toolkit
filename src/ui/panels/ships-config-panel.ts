@@ -284,7 +284,7 @@ export class ShipsConfigPanel {
           <div class="dcc-pane-hdr">
             <div style="display:flex;align-items:center;gap:6px;">
               ${iconSvg('fileJson', 13)}
-              <span>ships.json — ShipPhysicsSettings</span>
+              <span>ships.json: ShipPhysicsSettings</span>
             </div>
             <button type="button" id="ships-cfg-raw-btn" class="dcc-icon-btn" title="Edit Raw ships.json">{ } Raw JSON</button>
           </div>
@@ -385,24 +385,7 @@ export class ShipsConfigPanel {
       this.render();
     });
 
-    this.container.querySelector('#ships-cfg-raw-btn')?.addEventListener('click', () => {
-      if (this.rawJsonModal) {
-        this.rawJsonModal.destroy();
-        this.rawJsonModal = null;
-      }
-      this.rawJsonModal = new RawJsonEditorComponent({
-        title: 'Raw ships.json — ShipPhysicsSettings',
-        filePath: 'ships.json',
-        initialValue: serializeShipPhysicsJson(this.readRawShipPhysics() ?? cfg),
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            this.commitShipPhysics(parsed as Record<string, unknown>, 'Applied raw ships.json changes');
-            this.render();
-          }
-        },
-      });
-      this.rawJsonModal.open();
-    });
+    this.container.querySelector('#ships-cfg-raw-btn')?.addEventListener('click', () => this.openRawJson());
   }
 
   public unmount(): void {
@@ -423,6 +406,29 @@ export class ShipsConfigPanel {
 
   public destroy(): void {
     this.unmount();
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    const raw = this.readRawShipPhysics();
+    if (!raw) return;
+    if (this.rawJsonModal) {
+      this.rawJsonModal.destroy();
+      this.rawJsonModal = null;
+    }
+    this.rawJsonModal = new RawJsonEditorComponent({
+      title: 'Raw ships.json: ShipPhysicsSettings',
+      filePath: 'ships.json',
+      initialValue: serializeShipPhysicsJson(raw),
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.commitShipPhysics(parsed as Record<string, unknown>, 'Applied raw ships.json changes');
+          this.render();
+        }
+      },
+    });
+    this.rawJsonModal.open();
+
   }
 }
 

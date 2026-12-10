@@ -9,6 +9,7 @@ import type { Viewer } from '../../viewer/viewer';
 import type { StudioStore, WorkspaceTabId } from '../studio-store';
 import type { ModHubSection, ModPackHubPanel } from '../mod-hub-panel';
 import type { ModelStudioPanel } from '../studio-panel';
+import { mountPanel } from '../workspace/panel';
 import { showInfoModal } from '../components/menu-bar';
 import type { Ribbon } from '../components/ribbon';
 import { NavBar, type NavBarPrefs } from '../components/nav-bar';
@@ -63,6 +64,8 @@ export interface WorkspaceShell {
   switchWorkspace: (tab: WorkspaceTabId, opts?: SwitchWorkspaceOptions) => Promise<void>;
   refreshChrome: () => void;
   refreshModHub?: () => void;
+  /** The Mod IDE hub once it has been opened (its shared state and the open section's list actions). */
+  getModHub?: () => ModPackHubPanel | null;
   notifyStaleDeploy?: (context: string) => void;
   destroy?: () => void;
 }
@@ -272,6 +275,10 @@ export function createWorkspaceShell(opts: {
           });
           modHubPanel = p;
           p.mount(sec);
+          // Plugins read the Mod IDE as `env.mod` from now on (the hub lives as long as the app).
+          void import('../mod/mod-plugins')
+            .then(({ bindModPlugins }) => bindModPlugins(p, pluginHost))
+            .catch((err) => console.warn('Mod IDE plugin API not available:', err));
           return p;
         })
         .catch((err) => {
@@ -309,7 +316,7 @@ export function createWorkspaceShell(opts: {
                   ships.renderPicker();
                 }
                 status(
-                  `Synced ${studioStore.workspace.modName} (${studioStore.workspace.projects.length} blocks) to Ship Builder — selected ${targetKey}`,
+                  `Synced ${studioStore.workspace.modName} (${studioStore.workspace.projects.length} blocks) to Ship Builder, selected ${targetKey}`,
                 );
               });
             },
@@ -318,6 +325,7 @@ export function createWorkspaceShell(opts: {
             onClose: () => {
               void switchWorkspace('mod');
             },
+            pluginHost,
           });
           studioPanel = p;
           return p;
@@ -363,58 +371,29 @@ export function createWorkspaceShell(opts: {
       const list = nodes.filter((n): n is HTMLElement => Boolean(n));
       if (list.length === nodes.length) dm.register(id, title, list);
     };
-    reg('st-blocks', 'Project Blocks', [box('#st-block-filter'), root.querySelector<HTMLElement>('#st-blocks')]);
+    reg('st-blocks', 'Project Blocks', [box('#st-blocks')]);
     reg('st-textures', 'Textures', [root.querySelector<HTMLElement>('#st-tex-box')]);
     reg('st-uv', 'Texture & UV Editor', [root.querySelector<HTMLElement>('#st-pane-uv')]);
     reg('st-outliner', 'Parts Outliner', [box('#st-outliner')]);
-    const olBox = box('#st-outliner');
-    if (olBox?.parentElement) {
-      const hist = document.createElement('div');
-      hist.className = 'box';
-      hist.id = 'st-history-box';
-      hist.innerHTML =
-        '<div class="st-rowhead"><h2>History</h2><small class="muted" id="st-history-count"></small></div><div id="st-history" class="st-history" role="list"></div>';
-      olBox.parentElement.insertBefore(hist, olBox.nextSibling);
-      reg('st-history', 'History', [hist]);
-      dm.setDefaultTab('st-history', 'st-outliner');
-      const list = hist.querySelector('#st-history') as HTMLElement;
-      const render = () => {
-        const t = studioStore.historyTimeline();
-        const when = (at?: number) =>
-          at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-        const rows: string[] = [];
-        rows.push(
-          `<div class="hist-row${t.past.length === 0 ? ' cur' : ''}" data-hist="${t.past.length}"><span class="hist-dot"></span><span>Opened ${escapeHtml(studioStore.project.meta.name || studioStore.project.meta.blockId)}</span></div>`,
-        );
-        t.past.forEach((e, i) =>
-          rows.push(
-            `<div class="hist-row${i === t.past.length - 1 ? ' cur' : ''}" data-hist="${t.past.length - 1 - i}"><span class="hist-dot"></span><span>${escapeHtml(e.label)} ${i + 1}${e.parts !== undefined ? ` <small>${e.parts} parts before</small>` : ''}</span><small>${when(e.at)}</small></div>`,
-          ),
-        );
-        for (let i = 0; i < t.future; i++) {
-          rows.push(`<div class="hist-row redo" data-hist="${-(i + 1)}"><span class="hist-dot"></span><span>Redo step ${i + 1}</span></div>`);
-        }
-        list.innerHTML = rows.join('');
-        const cnt = hist.querySelector('#st-history-count');
-        if (cnt) cnt.textContent = `${t.past.length} steps`;
-      };
-      list.addEventListener('click', (e) => {
-        const row = (e.target as HTMLElement).closest<HTMLElement>('[data-hist]');
-        if (!row) return;
-        const n = Number(row.dataset.hist);
-        for (let i = 0; i < Math.abs(n); i++) {
-          if (!(n > 0 ? studioStore.undo('studio') : studioStore.redo('studio'))) break;
-        }
-        render();
-        status(n > 0 ? `Undid ${n} step${n === 1 ? '' : 's'}` : n < 0 ? `Redid ${-n} step${n === -1 ? '' : 's'}` : 'Already at this step');
-      });
-      studioStore.subscribe(() => render());
-      studioStore.onWorkChange(() => render());
-      render();
-    }
     reg('st-transform', 'Transform', [box('#st-el-props')]);
     reg('st-blockdef', 'Spacebox Block', [box('#st-form-fields')]);
     dm.setDefaultTab('st-blockdef', 'st-transform');
+    // Windows built as modules: each gets an empty box in its default column and builds itself inside it.
+    const zoneEls = { left: cols[0], right: cols[cols.length - 1], bottom };
+    for (const def of studioPanel?.modulePanels() ?? []) {
+      // A window that shares tabs with another starts right after it; the rest go to the end of their column.
+      const mate = def.defaultTabWith ? root.querySelector<HTMLElement>(`[data-dock-id="${def.defaultTabWith}"]`) : null;
+      const zoneEl = zoneEls[def.defaultZone ?? 'right'];
+      if (!mate?.parentElement && !zoneEl) continue;
+      const boxEl = document.createElement('div');
+      boxEl.className = 'box module-panel';
+      boxEl.dataset.modulePanel = def.id;
+      if (mate?.parentElement) mate.parentElement.insertBefore(boxEl, mate.nextSibling);
+      else zoneEl!.appendChild(boxEl);
+      if (!mountPanel(def, boxEl, fail)) continue;
+      dm.register(def.id, def.title, [boxEl]);
+      if (def.defaultTabWith) dm.setDefaultTab(def.id, def.defaultTabWith);
+    }
     root.addEventListener('st:focus-panel', (e) => dm.focus((e as CustomEvent<string>).detail));
     dm.restore();
     applyWmPrefsToDock(dm, currentWmPrefs);
@@ -444,9 +423,14 @@ export function createWorkspaceShell(opts: {
     $('ws-ships').classList.toggle('on', tab === 'ships');
     updateWorkspaceHeader();
 
-    if (swOpts?.updateHash !== false && typeof window !== 'undefined' && window.location && window.history?.replaceState) {
+    if (swOpts?.updateHash !== false && typeof window !== 'undefined' && window.location && window.history) {
+      // A new history entry per workspace switch, so Back / Forward move between workspaces (see main.ts).
       const nextHash = `#${tab}`;
-      if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash);
+      const h = window.history;
+      if (window.location.hash !== nextHash) {
+        if (typeof h.pushState === 'function') h.pushState(null, '', nextHash);
+        else h.replaceState?.(null, '', nextHash);
+      }
     }
 
     if (modHubPanel && tab !== 'mod') modHubPanel.setActive(false);
@@ -535,7 +519,7 @@ export function createWorkspaceShell(opts: {
     const text = document.getElementById('app-state-text');
     const pill = document.getElementById('app-state-pill');
     const recentAutosave = studioStore.lastAutosaveAt > 0 && Date.now() - studioStore.lastAutosaveAt < 30000;
-    const msg = working ? (label ? `Applying: ${label}...` : 'Applying changes...') : recentAutosave ? 'Autosaved · Ready' : 'Ready';
+    const msg = working ? (label ? `Applying: ${label}...` : 'Applying changes...') : recentAutosave ? 'Autosaved' : 'Ready';
     if (dot) dot.style.background = working ? '#d9a54c' : '#68b86a';
     if (text) {
       text.textContent = msg;
@@ -549,7 +533,7 @@ export function createWorkspaceShell(opts: {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     if (studioStore.isWorking()) return;
     const text = document.getElementById('app-state-text');
-    if (text) text.textContent = 'Autosaved · Ready';
+    if (text) text.textContent = 'Autosaved';
   });
 
   studioStore.subscribe((kind) => {
@@ -559,7 +543,7 @@ export function createWorkspaceShell(opts: {
     if (kind !== 'saved' && kind !== 'block') {
       modShipsStale = true;
       if (activeWs === 'ships' && ships.state.syncModToShips) syncModToShipsNow(false);
-      else if (activeWs !== 'ships' && studioStore.dirty) status('Unsaved mod edits — Export or Save Folder');
+      else if (activeWs !== 'ships' && studioStore.dirty) status('Unsaved mod edits: Export or Save Folder to keep them');
     }
   });
 
@@ -746,6 +730,7 @@ export function createWorkspaceShell(opts: {
     updateWorkspaceHeader,
     switchWorkspace,
     refreshChrome,
+    getModHub: () => modHubPanel,
     refreshModHub: () => {
       if (modHubPanel && activeWs === 'mod') {
         modHubPanel.mount();

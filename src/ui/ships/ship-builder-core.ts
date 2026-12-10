@@ -23,9 +23,12 @@ import type { Viewer, BlockLook, Hit, Tool } from '../../viewer/viewer';
 import type { StudioStore } from '../studio-store';
 import { blockThumbCache } from '../block-thumb-renderer';
 import { downloadBlob } from '../components/render-preserve';
+import { bridgeShipState, createShipState } from './ship-state';
 
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 export const num = (n: number): string => n.toLocaleString('en-US');
+/** An input of the settings column, or null while that panel is not mounted. */
+const field = (id: string): HTMLInputElement | null => document.getElementById(id) as HTMLInputElement | null;
 
 /** Revokes an object URL after images that are still loading from it have had time to finish. */
 export function revokeLater(url: string): void {
@@ -107,6 +110,9 @@ export const usesMod = (g: VoxelGrid, modId: string): boolean => g.palette.some(
 export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer; callbacks: ShipBuilderCoreCallbacks }) {
   const { store: studioStore, viewer, callbacks: cb } = deps;
   const S = createShipBuilderState();
+  // The tool, the selection and the view are shared slices; `S.tool`, `S.placeId` and `S.selection` read and write them.
+  const shipState = createShipState();
+  bridgeShipState(S, shipState);
   const sizeOf = (id: string): Vec3 => S.gameSet.byId.get(id)?.size ?? [1, 1, 1];
 
   // ---------- history (rules, shape, crop, hollow and manual edits) ----------
@@ -254,10 +260,13 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     S.profile.crop = undefined;
     S.profile.rules = [];
     const base = name.replace(/\.[^.]+$/, '');
-    ($('meta-name') as HTMLInputElement).value = meta.name || base.replace(/[_-]+/g, ' ');
-    if (meta.author) ($('meta-author') as HTMLInputElement).value = meta.author;
-    if (meta.description) ($('meta-desc') as HTMLInputElement).value = meta.description;
-    else if (!S.descTouched) ($('meta-desc') as HTMLInputElement).value = `Converted from ${name} with Spacebox Studio`;
+    const nameEl = field('meta-name'), authorEl = field('meta-author'), descEl = field('meta-desc');
+    if (nameEl) nameEl.value = meta.name || base.replace(/[_-]+/g, ' ');
+    if (meta.author && authorEl) authorEl.value = meta.author;
+    if (descEl) {
+      if (meta.description) descEl.value = meta.description;
+      else if (!S.descTouched) descEl.value = `Converted from ${name} with Spacebox Studio`;
+    }
     cb.renderCrop();
     history = new History();
     run(true);
@@ -400,9 +409,11 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
 
   function renderStats(): void {
     const r = S.result?.report, f = S.final;
-    if (!r || !f) { $('stats').innerHTML = ''; return; }
+    const statsEl = $('stats') as HTMLElement | null;
+    if (!statsEl) return;
+    if (!r || !f) { statsEl.innerHTML = ''; return; }
     const pill = (label: string, value: string, cls = '') => `<span class="pill ${cls}"><b>${label}</b><span>${value}</span></span>`;
-    $('stats').innerHTML = [
+    statsEl.innerHTML = [
       pill('Input', num(r.inputBlocks)),
       pill('Output Blocks', num(countBlocks(f))),
       pill('Dropped', num(r.dropped), r.dropped > 0 ? 'bad' : ''),
@@ -411,8 +422,20 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     ].join('');
   }
 
+  // Listeners for a new conversion result (the mode line).
+  const resultListeners = new Set<() => void>();
+  function onResult(fn: () => void): () => void {
+    resultListeners.add(fn);
+    return () => resultListeners.delete(fn);
+  }
+  function emitResult(): void {
+    for (const fn of [...resultListeners]) {
+      try { fn(); } catch (err) { console.error(err); }
+    }
+  }
+
   function run(refit: boolean): void {
-    if (!S.source) { $('empty').style.display = 'flex'; return; }
+    if (!S.source) { $('empty').style.display = 'flex'; emitResult(); return; }
     $('empty').style.display = 'none';
     try {
       S.result = convert(S.source, S.gameSet, S.profile);
@@ -425,6 +448,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     renderStats();
     cb.renderRows();
     cb.renderPickerState();
+    emitResult();
     recordSoon();
   }
 
@@ -471,66 +495,73 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     toastTimer = window.setTimeout(() => { $('toast').classList.remove('on', 'done'); noteEl.style.display = 'none'; }, 30000);
   }
 
+  const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
+  /** Exports the structure as a Spacebox .sbs blueprint (the Export button and the ribbon run this). */
+  async function exportSbs(): Promise<void> {
+    const f = S.final;
+    if (!f) return;
+    const name = field('meta-name')?.value.trim() || 'Structure';
+    const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
+    openToast();
+    const reporter = globalProgress.beginTask({
+      label: `Exporting ${file}`,
+      scope: 'viewport',
+      targetId: 'view',
+      progress: 0,
+    });
+    const stepProgress = async (pct: number, text: string): Promise<void> => {
+      reporter.update(pct, text);
+      await progress(pct, text);
+    };
+    try {
+      await stepProgress(20, 'Rendering clean 3D thumbnail...');
+      const thumb = await thumbnail();
+      await stepProgress(60, 'Packing chunks & compressing .sbs...');
+      const bytes = writeSbs(f, {
+        id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
+        name,
+        author: field('meta-author')?.value ?? '',
+        description: field('meta-desc')?.value ?? '',
+        gameVersion: S.gameSet.version,
+        gamesets: [
+          S.gameSet.modId,
+          ...(usesMod(f, CHROMA_MOD_ID) ? [CHROMA_MOD_ID] : []),
+          ...(usesMod(f, AERO_MOD_ID) ? [AERO_MOD_ID] : []),
+          ...(usesMod(f, DOORS_MOD_ID) ? [DOORS_MOD_ID] : []),
+          ...(S.syncModToShips && studioStore.workspace.modId && studioStore.workspace.modId !== S.gameSet.modId && usesMod(f, studioStore.workspace.modId)
+            ? [studioStore.workspace.modId] : []),
+        ],
+        voidName: `${S.gameSet.modId}:void`,
+        picture: thumb.bytes,
+      });
+      lastBytes = { bytes, name: file };
+      await stepProgress(90, 'Starting browser download...');
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
+      await stepProgress(100, 'Export complete!');
+      finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
+      cb.onStatus(`Exported ${file}`);
+    } catch (e) {
+      $('toast').classList.remove('on', 'done');
+      ($('toast-note') as HTMLElement).style.display = 'none';
+      cb.onFail(`Export failed: ${describe(e)}`);
+    } finally {
+      reporter.finish();
+    }
+
+  }
+
   function bindExportAndToastControls(): void {
     $('toast-x').addEventListener('click', () => { $('toast').classList.remove('on', 'done'); ($('toast-note') as HTMLElement).style.display = 'none'; });
     $('toast-dl').addEventListener('click', () => { if (lastBytes) downloadBlob(new Blob([lastBytes.bytes as BlobPart], { type: 'application/octet-stream' }), lastBytes.name); });
-    const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
-    $('btn-export').addEventListener('click', async () => {
-      const f = S.final;
-      if (!f) return;
-      const name = ($('meta-name') as HTMLInputElement).value.trim() || 'Structure';
-      const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
-      openToast();
-      const reporter = globalProgress.beginTask({
-        label: `Exporting ${file}`,
-        scope: 'viewport',
-        targetId: 'view',
-        progress: 0,
-      });
-      const stepProgress = async (pct: number, text: string): Promise<void> => {
-        reporter.update(pct, text);
-        await progress(pct, text);
-      };
-      try {
-        await stepProgress(20, 'Rendering clean 3D thumbnail...');
-        const thumb = await thumbnail();
-        await stepProgress(60, 'Packing chunks & compressing .sbs...');
-        const bytes = writeSbs(f, {
-          id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
-          name,
-          author: ($('meta-author') as HTMLInputElement).value,
-          description: ($('meta-desc') as HTMLInputElement).value,
-          gameVersion: S.gameSet.version,
-          gamesets: [
-            S.gameSet.modId,
-            ...(usesMod(f, CHROMA_MOD_ID) ? [CHROMA_MOD_ID] : []),
-            ...(usesMod(f, AERO_MOD_ID) ? [AERO_MOD_ID] : []),
-            ...(usesMod(f, DOORS_MOD_ID) ? [DOORS_MOD_ID] : []),
-            ...(S.syncModToShips && studioStore.workspace.modId && studioStore.workspace.modId !== S.gameSet.modId && usesMod(f, studioStore.workspace.modId)
-              ? [studioStore.workspace.modId] : []),
-          ],
-          voidName: `${S.gameSet.modId}:void`,
-          picture: thumb.bytes,
-        });
-        lastBytes = { bytes, name: file };
-        await stepProgress(90, 'Starting browser download...');
-        downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
-        await stepProgress(100, 'Export complete!');
-        finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
-        cb.onStatus(`Exported ${file}`);
-      } catch (e) {
-        $('toast').classList.remove('on', 'done');
-        ($('toast-note') as HTMLElement).style.display = 'none';
-        cb.onFail(`Export failed: ${describe(e)}`);
-      } finally {
-        reporter.finish();
-      }
-    });
+    $('btn-export').addEventListener('click', () => void exportSbs());
   }
 
   // ---------- procedural 3D SDF / WorldEdit generator modal ----------
   function closeGen(): void { $('gen-modal').classList.remove('on'); }
+  /** Opens the 3D generator (the Generate button and the ribbon run this). */
+  function openGen(): void { $('gen-err').textContent = ''; $('gen-modal').classList.add('on'); }
 
   function bindShipGeneratorModal(): void {
     const genEl = {
@@ -553,7 +584,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     genEl.expr.addEventListener('input', () => { if (PRESETS.find((x) => x.id === genEl.preset.value)) genEl.preset.value = ''; });
     genEl.t.addEventListener('input', () => { $('gen-t-val').textContent = genEl.t.value; });
     genEl.size.addEventListener('change', () => { $('gen-custom').style.display = genEl.size.value === 'custom' ? 'block' : 'none'; });
-    $('btn-generate').addEventListener('click', () => { $('gen-err').textContent = ''; $('gen-modal').classList.add('on'); });
+    $('btn-generate').addEventListener('click', openGen);
     $('gen-cancel').addEventListener('click', closeGen);
     $('gen-modal').addEventListener('mousedown', (e) => { if (e.target === $('gen-modal')) closeGen(); });
     $('gen-go').addEventListener('click', async () => {
@@ -575,7 +606,8 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
         const g = generate({ expr: genEl.expr.value, preset: preset?.id, size: n, scale: Number(genEl.scale.value) || 1, t: Number(genEl.t.value), layers: genEl.layers.value as LayerMode });
         reporter.update(75, 'Converting generated grid...');
         S.profile.flipZ = false;
-        ($('chk-flip') as HTMLInputElement).checked = false;
+        const flipEl = field('chk-flip');
+        if (flipEl) flipEl.checked = false;
         const label = g.label === 'Expression' ? 'Generated structure' : g.label;
         useSource(g.grid, `${label}.generated`, { name: label, description: `Generated with Spacebox Studio: ${label}` });
         reporter.update(100, 'Generation complete');
@@ -591,8 +623,9 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   return {
-    state: S, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
+    state: S, shipState, onResult, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
     useSource, setModel, loadDemo, iconUrl, looks, invalidateLooks, inSelection, sourceIndexAt, draw, run,
-    bindExportAndToastControls, bindShipGeneratorModal, closeGen,
+    bindExportAndToastControls, bindShipGeneratorModal, closeGen, openGen, exportSbs,
+    canUndo: () => history.canUndo, canRedo: () => history.canRedo, canExport: () => (S.final ? countBlocks(S.final) > 0 : false),
   };
 }

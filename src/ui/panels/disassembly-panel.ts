@@ -5,7 +5,9 @@ import type { DisassemblyConfig, DisassemblyItemJSON, DisassemblyProductJSON, Ca
 import { calculateDisassemblyReturn } from '../../core/disassembly';
 import { escapeHtml } from '../../core/syntax-highlight';
 import { bindStopClick } from '../components/stop-click';
+import { linkPropLabels } from '../components/prop-labels';
 import { StudioStore } from '../studio-store';
+import type { ListActions } from '../mod/mod-state';
 import type { ModHubCallbacks } from '../mod-hub-types';
 import { DynamicParamsEditor } from '../components/dynamic-params';
 import { RawJsonEditorComponent } from '../components/raw-json-editor';
@@ -349,6 +351,7 @@ export class DisassemblyPanel {
 
   private bindEvents(cfg: DisassemblyConfig): void {
     bindStopClick(this.container);
+    linkPropLabels(this.container);
     // Navigation Subtabs
     this.container.querySelector('#dis-subtab-items')?.addEventListener('click', () => {
       this.setSubtab('items');
@@ -369,6 +372,82 @@ export class DisassemblyPanel {
     }
   }
 
+  private rules(): DisassemblyItemJSON[] {
+    return this.store.entities.disassemblyConfig?.Items ?? [];
+  }
+
+  /** List actions for the ribbon and the command search; they act on the selected rule, like its row buttons. */
+  entryActions(): Required<ListActions> {
+    const at = (offset: number) => {
+      const i = this.selectedItemIndex + offset;
+      return i >= 0 && i < this.rules().length;
+    };
+    return {
+      new: { enabled: () => Boolean(this.store.entities.disassemblyConfig), run: () => this.newRule() },
+      duplicate: { enabled: () => at(0), run: () => this.duplicateRule(this.selectedItemIndex) },
+      delete: { enabled: () => at(0), run: () => this.deleteRule(this.selectedItemIndex) },
+      moveUp: { enabled: () => at(0) && at(-1), run: () => this.moveRule(this.selectedItemIndex, -1) },
+      moveDown: { enabled: () => at(0) && at(1), run: () => this.moveRule(this.selectedItemIndex, 1) },
+    };
+  }
+
+  private newRule(): void {
+    const cfg = this.store.entities.disassemblyConfig;
+    if (!cfg) return;
+    const items = (cfg.Items ??= []);
+    const baseId = 'new_item';
+    let counter = 1;
+    while (items.some((it) => it.Item === `${baseId}_${counter}`)) {
+      counter++;
+    }
+    items.push({
+      Item: `${baseId}_${counter}`,
+      ReturnPercent: cfg.DefaultReturnPercent ?? 50,
+      DurationSec: cfg.DefaultDurationSec ?? 10,
+      InputQuantity: 1,
+    });
+    this.selectedItemIndex = items.length - 1;
+    this.saveChanges('Create Disassembly Item Rule');
+    this.render();
+  }
+
+  private moveRule(idx: number, delta: -1 | 1): void {
+    const items = this.rules();
+    const to = idx + delta;
+    if (isNaN(idx) || idx < 0 || idx >= items.length || to < 0 || to >= items.length) return;
+    const temp = items[idx]!;
+    items[idx] = items[to]!;
+    items[to] = temp;
+    this.selectedItemIndex = to;
+    this.saveChanges(delta < 0 ? 'Move Disassembly Item Up' : 'Move Disassembly Item Down');
+    this.render();
+  }
+
+  private duplicateRule(idx: number): void {
+    const items = this.rules();
+    if (isNaN(idx) || idx < 0 || idx >= items.length) return;
+    const clone: DisassemblyItemJSON = JSON.parse(JSON.stringify(items[idx]!));
+    clone.Item = `${clone.Item}_copy`;
+    items.splice(idx + 1, 0, clone);
+    this.selectedItemIndex = idx + 1;
+    this.saveChanges('Duplicate Disassembly Item Rule');
+    this.render();
+  }
+
+  private deleteRule(idx: number): void {
+    const items = this.rules();
+    if (isNaN(idx) || idx < 0 || idx >= items.length) return;
+    const [removed] = items.splice(idx, 1);
+    if (removed) {
+      this.store.entities.disassemblyItems.delete(removed.Item);
+    }
+    if (this.selectedItemIndex >= items.length) {
+      this.selectedItemIndex = Math.max(0, items.length - 1);
+    }
+    this.saveChanges('Delete Disassembly Item Rule');
+    this.render();
+  }
+
   private bindItemsEvents(cfg: DisassemblyConfig): void {
     const items = cfg.Items ?? [];
 
@@ -379,24 +458,8 @@ export class DisassemblyPanel {
       this.render();
     });
 
-    // New Item Rule
-    this.container.querySelector('#dis-add-item-btn')?.addEventListener('click', () => {
-      let baseId = 'new_item';
-      let counter = 1;
-      while (items.some((it) => it.Item === `${baseId}_${counter}`)) {
-        counter++;
-      }
-      const newItem: DisassemblyItemJSON = {
-        Item: `${baseId}_${counter}`,
-        ReturnPercent: cfg.DefaultReturnPercent ?? 50,
-        DurationSec: cfg.DefaultDurationSec ?? 10,
-        InputQuantity: 1,
-      };
-      items.push(newItem);
-      this.selectedItemIndex = items.length - 1;
-      this.saveChanges('Create Disassembly Item Rule');
-      this.render();
-    });
+    const entry = this.entryActions();
+    this.container.querySelector('#dis-add-item-btn')?.addEventListener('click', () => entry.new.run());
 
     // Item card clicks
     this.container.querySelectorAll<HTMLElement>('.dis-item-card').forEach((card) => {
@@ -409,68 +472,19 @@ export class DisassemblyPanel {
       });
     });
 
-    // Move Up
+    // Row buttons act on their own row.
+    const rowIndex = (btn: HTMLElement): number => Number(btn.dataset.index);
     this.container.querySelectorAll<HTMLElement>('.dis-move-up-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.index);
-        if (!isNaN(idx) && idx > 0 && idx < items.length) {
-          const temp = items[idx]!;
-          items[idx] = items[idx - 1]!;
-          items[idx - 1] = temp;
-          this.selectedItemIndex = idx - 1;
-          this.saveChanges('Move Disassembly Item Up');
-          this.render();
-        }
-      });
+      btn.addEventListener('click', () => this.moveRule(rowIndex(btn), -1));
     });
-
-    // Move Down
     this.container.querySelectorAll<HTMLElement>('.dis-move-down-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.index);
-        if (!isNaN(idx) && idx >= 0 && idx < items.length - 1) {
-          const temp = items[idx]!;
-          items[idx] = items[idx + 1]!;
-          items[idx + 1] = temp;
-          this.selectedItemIndex = idx + 1;
-          this.saveChanges('Move Disassembly Item Down');
-          this.render();
-        }
-      });
+      btn.addEventListener('click', () => this.moveRule(rowIndex(btn), 1));
     });
-
-    // Duplicate
     this.container.querySelectorAll<HTMLElement>('.dis-dup-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.index);
-        if (!isNaN(idx) && idx >= 0 && idx < items.length) {
-          const source = items[idx]!;
-          const clone: DisassemblyItemJSON = JSON.parse(JSON.stringify(source));
-          clone.Item = `${clone.Item}_copy`;
-          items.splice(idx + 1, 0, clone);
-          this.selectedItemIndex = idx + 1;
-          this.saveChanges('Duplicate Disassembly Item Rule');
-          this.render();
-        }
-      });
+      btn.addEventListener('click', () => this.duplicateRule(rowIndex(btn)));
     });
-
-    // Delete
     this.container.querySelectorAll<HTMLElement>('.dis-delete-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.index);
-        if (!isNaN(idx) && idx >= 0 && idx < items.length) {
-          const [removed] = items.splice(idx, 1);
-          if (removed) {
-            this.store.entities.disassemblyItems.delete(removed.Item);
-          }
-          if (this.selectedItemIndex >= items.length) {
-            this.selectedItemIndex = Math.max(0, items.length - 1);
-          }
-          this.saveChanges('Delete Disassembly Item Rule');
-          this.render();
-        }
-      });
+      btn.addEventListener('click', () => this.deleteRule(rowIndex(btn)));
     });
 
     const selectedItem = items[this.selectedItemIndex];
@@ -691,7 +705,8 @@ export class DisassemblyPanel {
     });
   }
 
-  private openRawJson(): void {
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
     const cfg = this.store.entities.disassemblyConfig!;
     const filePath = 'disassembly.json';
     const modal = new RawJsonEditorComponent({

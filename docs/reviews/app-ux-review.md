@@ -85,6 +85,28 @@ Scripted checks in the page also looked for controls without an accessible name,
 
 Done in the follow-up change: items 1–6 below, plus the missing snap quarters and keeping floating windows inside the viewport from item 8. For item 4, ships.json only exists from Spacebox 0.1.6, so the button now reads "Reset to Defaults" and the panel notes when the target version ignores the file. The panel-local Undo in the empty Ships state (after removing ships.json) is kept as a contextual recovery button.
 
+Done in the second follow-up: item 7 (the shell switches workspace on `hashchange` and `popstate`, and workspace switches push a history entry, so Back, Forward and pasted links work), and the rest of item 8: property captions in the Recipes, Disassembly, Loot, Generation, Tutorials and Sounds panels are tied to their fields with `for`, the progress bar's icon-only Cancel button has a name, and the texture painter's colour picker has an H/S/L row next to Hex and RGB.
+
+Done in a third pass (Ship Builder, file pickers, Blocks panel and leaving the page):
+
+- **Same file twice.** Picking the same file again in a file picker did nothing, because the browser sends no change event for an unchanged value. The Ship Builder (GameSet, model, profile), Mobs, Overview and Sounds pickers now clear the value after reading it, so a file edited outside the app can be loaded again.
+- **Ship Builder Target menu.** After Undo, Redo or Load Profile the Target menu still showed the old profile. It now follows the profile, and a loaded custom profile is listed as "Custom: <name>".
+- **Blocks panel.** Duplicating the same block twice gave two blocks with one id, whose files overwrite each other on export, and New Block could take an existing id after a delete. Undo did not remove the new block either. New Block and Duplicate now make the id unique, and one Undo removes the block.
+- **Leaving the page.** Closing or reloading with unsaved changes gave no warning. The browser now asks first, and a recovery snapshot that is waiting to be written is written as soon as the page is hidden.
+- Checked and fine in the Ship Builder: export and generator limits, crop, and undo of place and erase.
+- **Blocks panel order and delete.** Move Up, Move Down and Delete recorded their undo step in the selected block's own model history, so Undo neither put the order back nor brought a deleted block back. One Undo now reverts each.
+- **Second copies.** Duplicating a loot table or a tutorial track always used `<id>_copy`, so a second duplicate replaced the first copy and any edits made to it. Game-mode copies shared one Key, and so one file under GameModes. Tutorial chapter and step copies, and new chapters and steps after a delete, could repeat an id. All of these now take the first free id (`<id>_copy`, `<id>_copy_2`, and so on), and a duplicated chapter's steps get new ids too. Items, projectiles, mobs and asteroids already did this.
+
+Done in a fourth pass (ids, renames and fields that saved nothing):
+
+- **Block ids.** The id fields in the Blocks panel and 3D Design renamed the block on every keystroke with no check, so typing another block's id gave two blocks one id. Typing through another id on the way to a longer one also moved undo histories between the two blocks. An empty or taken id is now refused: the field is outlined, its tooltip says why, and leaving it puts the id in use back. A taken id in the Raw JSON editor is reported and not applied.
+- **Tutorial settings.** The Tutorial Configuration section showed only for a tutorial with no chapters, and its Id, Display Name and Description fields had no handlers. It now sits above the chapter and step inspectors. The Id field renames the tutorial and its file (a taken id is refused, and Undo renames it back), and Name and Description are saved.
+- **Chapter reward.** The Completion Reward item and count in the Chapter inspector had no handlers either. They now set the chapter's first reward, and an empty item removes it.
+- **Fields nothing reads.** A scan of every input, select, textarea and button with an id found no other control that nothing reads. The rest are wired through data attributes.
+- **Loot table rename.** Renaming onto a taken id did nothing and said nothing. It now reports the clash and puts the real id back in the field.
+- **Deleting an item.** Recipes, machine recipes, disassembly rules, loot tables, mobs, tutorials, projectiles and block drops or ingredients could be left naming an item that no longer exists, with no word from the app or the validator. Delete stays one undoable step, and the status now lists what still names the item.
+- Left as is: Duplicate in the Disassembly panel points the copy at `<item>_copy`, an item that does not exist, presumably so the copy does not clash with the original rule. Whether it should open the item picker instead is a design choice.
+
 ## Recommendations (priority order)
 
 1. **Use one Undo/Redo.** The panel-local Undo/Redo buttons in Recipes, Disassembly, Loot, Tutorials and Ships duplicate the title-bar Undo/Redo, and some of them also reset the "last saved" snapshot. Route them through the shared history and remove the panel buttons.

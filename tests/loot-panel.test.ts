@@ -42,6 +42,33 @@ describe('LootPanel Component Unit Tests', () => {
     vi.restoreAllMocks();
   });
 
+  it('renaming a table onto a taken id says so and keeps the field in step', () => {
+    const errors: string[] = [];
+    const panel = new LootPanel(container as any, store, { ...cb, onError: (m: string) => errors.push(m) });
+    panel.mount();
+    const idIn = container.querySelector<MockElement>('#lt-table-id-in')!;
+    const current = idIn.value;
+    const other = current === 'alien_chest' ? 'spacer_salvage' : 'alien_chest';
+    idIn.value = other;
+    idIn.dispatchEvent({ type: 'change' } as any);
+    expect(errors.at(-1)).toContain('already uses');
+    expect(idIn.value).toBe(current);
+    expect(store.entities.lootTables.size).toBe(2);
+    panel.destroy();
+  });
+
+  it('duplicating one table twice keeps both copies', () => {
+    const panel = new LootPanel(container as any, store, cb);
+    panel.mount();
+    const dupOf = (id: string) => [...container.querySelectorAll<MockElement>('.lt-table-dup-btn')].find((b) => b.dataset.id === id)!;
+    dupOf('alien_chest').click();
+    store.entities.lootTables.get('alien_chest_copy')![0]!.MaxCount = 99; // an edit to the first copy
+    dupOf('alien_chest').click();
+    expect(store.entities.lootTables.has('alien_chest_copy_2')).toBe(true);
+    expect(store.entities.lootTables.get('alien_chest_copy')![0]!.MaxCount).toBe(99);
+    panel.destroy();
+  });
+
   it('mounts LootPanel and displays drop tables catalog', () => {
     const panel = new LootPanel(container as any, store, cb);
     panel.mount();

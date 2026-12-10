@@ -1,3 +1,4 @@
+import type { EntryActions } from '../mod/mod-state';
 import {
   resolveMobAsset,
   type MobDeathParticlesJSON,
@@ -1133,6 +1134,100 @@ export class MobsPanel {
     this.dynamicParams.mount();
   }
 
+  /**
+   * The list actions of this section (mobs; they have no order, so no Move Up / Down). The section's buttons and the Mod IDE commands (`mod.entry.*`,
+   * src/ui/mod/mod-commands.ts) both run these.
+   */
+  entryActions(): EntryActions {
+    const selected = () => Boolean(this.selectedId && this.store.entities.mobs.has(this.selectedId));
+    return {
+      // The preview's Reset button: back to the default camera.
+      reset: { enabled: () => Boolean(this.preview), run: () => this.preview?.resetCamera() },
+      new: {
+        enabled: () => true,
+        run: () => {
+          const baseId = 'new_mob';
+          let id = baseId;
+          let counter = 2;
+          while (this.store.entities.mobs.has(id)) {
+            id = `${baseId}_${counter++}`;
+          }
+          const newMob: MobJSON = {
+            Id: id,
+            Name: 'New Mob',
+            Behaviour: 'parasite',
+            Model: 'Resources/Models/Mobs/mineral_parasite.obj',
+            Texture: 'Resources/Textures/Mobs/mineral_parasite.png',
+            Health: 30,
+            MinDamage: 5,
+            MaxDamage: 10,
+            AttackRange: 1.6,
+            AttackCooldown: 1.2,
+          };
+          this.store.entities.mobs.set(id, newMob);
+          this.selectedId = id;
+          const filePath = `Mobs/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'mob',
+            entityId: id,
+            filePath,
+            description: `Create mob ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(newMob)) as MobJSON,
+          });
+        },
+      },
+      duplicate: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const original = this.store.entities.mobs.get(this.selectedId);
+          if (!original) return;
+          const cloned: MobJSON = JSON.parse(JSON.stringify(original));
+          let id = `${original.Id}_copy`;
+          let counter = 2;
+          while (this.store.entities.mobs.has(id)) {
+            id = `${original.Id}_copy_${counter++}`;
+          }
+          cloned.Id = id;
+          cloned.Name = `${original.Name} (Copy)`;
+          this.store.entities.mobs.set(id, cloned);
+          this.selectedId = id;
+          const filePath = `Mobs/${id}.json`;
+          this.store.pushEntityChange({
+            kind: 'mob',
+            entityId: id,
+            filePath,
+            description: `Duplicate mob to ${id}`,
+            before: null,
+            after: JSON.parse(JSON.stringify(cloned)) as MobJSON,
+          });
+        },
+      },
+      delete: {
+        enabled: selected,
+        run: () => {
+          if (!this.selectedId) return;
+          const id = this.selectedId;
+          const deleted = this.store.entities.mobs.get(id);
+          if (!deleted) return;
+          const beforeSnap = JSON.parse(JSON.stringify(deleted)) as MobJSON;
+          const filePath = `Mobs/${id}.json`;
+          this.store.entities.mobs.delete(id);
+          this.selectedId = Array.from(this.store.entities.mobs.keys())[0] ?? null;
+          this.store.pushEntityChange({
+            kind: 'mob',
+            entityId: id,
+            filePath,
+            description: `Delete mob ${id}`,
+            before: beforeSnap,
+            after: null,
+          });
+        },
+      },
+    };
+  }
+
   private bindEvents(): void {
     const searchIn = this.container.querySelector('#mo-search-in') as HTMLInputElement | null;
     searchIn?.addEventListener('input', () => {
@@ -1145,86 +1240,14 @@ export class MobsPanel {
     this.bindListClicks();
 
     // New Mob
-    const newBtn = this.container.querySelector('#mo-new-btn') as HTMLElement | null;
-    newBtn?.addEventListener('click', () => {
-      const baseId = 'new_mob';
-      let id = baseId;
-      let counter = 2;
-      while (this.store.entities.mobs.has(id)) {
-        id = `${baseId}_${counter++}`;
-      }
-      const newMob: MobJSON = {
-        Id: id,
-        Name: 'New Mob',
-        Behaviour: 'parasite',
-        Model: 'Resources/Models/Mobs/mineral_parasite.obj',
-        Texture: 'Resources/Textures/Mobs/mineral_parasite.png',
-        Health: 30,
-        MinDamage: 5,
-        MaxDamage: 10,
-        AttackRange: 1.6,
-        AttackCooldown: 1.2,
-      };
-      this.store.entities.mobs.set(id, newMob);
-      this.selectedId = id;
-      const filePath = `Mobs/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'mob',
-        entityId: id,
-        filePath,
-        description: `Create mob ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(newMob)) as MobJSON,
-      });
-    });
+    const entry = this.entryActions();
+    this.container.querySelector<HTMLElement>('#mo-new-btn')?.addEventListener('click', () => entry.new?.run());
 
     // Duplicate
-    const dupBtn = this.container.querySelector('#mo-dup-btn') as HTMLElement | null;
-    dupBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const original = this.store.entities.mobs.get(this.selectedId);
-      if (!original) return;
-      const cloned: MobJSON = JSON.parse(JSON.stringify(original));
-      let id = `${original.Id}_copy`;
-      let counter = 2;
-      while (this.store.entities.mobs.has(id)) {
-        id = `${original.Id}_copy_${counter++}`;
-      }
-      cloned.Id = id;
-      cloned.Name = `${original.Name} (Copy)`;
-      this.store.entities.mobs.set(id, cloned);
-      this.selectedId = id;
-      const filePath = `Mobs/${id}.json`;
-      this.store.pushEntityChange({
-        kind: 'mob',
-        entityId: id,
-        filePath,
-        description: `Duplicate mob to ${id}`,
-        before: null,
-        after: JSON.parse(JSON.stringify(cloned)) as MobJSON,
-      });
-    });
+    this.container.querySelector<HTMLElement>('#mo-dup-btn')?.addEventListener('click', () => entry.duplicate?.run());
 
     // Delete
-    const delBtn = this.container.querySelector('#mo-del-btn') as HTMLElement | null;
-    delBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const id = this.selectedId;
-      const deleted = this.store.entities.mobs.get(id);
-      if (!deleted) return;
-      const beforeSnap = JSON.parse(JSON.stringify(deleted)) as MobJSON;
-      const filePath = `Mobs/${id}.json`;
-      this.store.entities.mobs.delete(id);
-      this.selectedId = Array.from(this.store.entities.mobs.keys())[0] ?? null;
-      this.store.pushEntityChange({
-        kind: 'mob',
-        entityId: id,
-        filePath,
-        description: `Delete mob ${id}`,
-        before: beforeSnap,
-        after: null,
-      });
-    });
+    this.container.querySelector<HTMLElement>('#mo-del-btn')?.addEventListener('click', () => entry.delete?.run());
 
     const linkResBtn = this.container.querySelector('#mo-link-resources-btn') as HTMLElement | null;
     linkResBtn?.addEventListener('click', () => {
@@ -1243,8 +1266,10 @@ export class MobsPanel {
     (this.container.querySelector('#mo-load-files-top-btn') as HTMLElement | null)?.addEventListener('click', triggerFilePick);
     assetFileIn?.addEventListener('change', () => {
       if (!assetFileIn.files || assetFileIn.files.length === 0) return;
+      const files = Array.from(assetFileIn.files);
+      assetFileIn.value = ''; // so picking the same files again still fires change
       const m = this.selectedId ? this.store.entities.mobs.get(this.selectedId) : null;
-      void this.store.loadMobAssetFiles(assetFileIn.files, m).then((msg) => this.cb.onStatus(msg));
+      void this.store.loadMobAssetFiles(files, m).then((msg) => this.cb.onStatus(msg));
     });
 
     bindEntityPluginActions(
@@ -1268,25 +1293,7 @@ export class MobsPanel {
     );
 
     const rawBtn = this.container.querySelector('#mo-raw-json-btn') as HTMLElement | null;
-    rawBtn?.addEventListener('click', () => {
-      if (!this.selectedId) return;
-      const m = this.store.entities.mobs.get(this.selectedId);
-      if (!m) return;
-      const filePath = `Mobs/${this.selectedId}.json`;
-      const modal = new RawJsonEditorComponent({
-        title: filePath,
-        filePath,
-        initialValue: m,
-        onApply: (parsed) => {
-          if (parsed && typeof parsed === 'object') {
-            this.store.entities.mobs.set(this.selectedId!, parsed as MobJSON);
-            this.saveMobChanges(`Raw JSON edit ${filePath}`);
-            this.render();
-          }
-        },
-      });
-      modal.open();
-    });
+    rawBtn?.addEventListener('click', () => this.openRawJson());
 
     const animSel = this.container.querySelector('#mo-anim-sel') as HTMLSelectElement | null;
     animSel?.addEventListener('change', () => {
@@ -2006,5 +2013,27 @@ export class MobsPanel {
       before: JSON.parse(JSON.stringify(m)),
       after: JSON.parse(JSON.stringify(m)),
     });
+  }
+
+  /** Opens the raw JSON editor for what the section shows (the Raw JSON button and the ribbon run this). */
+  openRawJson(): void {
+    if (!this.selectedId) return;
+    const m = this.store.entities.mobs.get(this.selectedId);
+    if (!m) return;
+    const filePath = `Mobs/${this.selectedId}.json`;
+    const modal = new RawJsonEditorComponent({
+      title: filePath,
+      filePath,
+      initialValue: m,
+      onApply: (parsed) => {
+        if (parsed && typeof parsed === 'object') {
+          this.store.entities.mobs.set(this.selectedId!, parsed as MobJSON);
+          this.saveMobChanges(`Raw JSON edit ${filePath}`);
+          this.render();
+        }
+      },
+    });
+    modal.open();
+
   }
 }

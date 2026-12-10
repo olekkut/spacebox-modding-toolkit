@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mobAnimationStyle, mobModelMotion, type MobAnimationStyle } from '../../core/mob-animation';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { decode as decodePng } from 'fast-png';
 import { resolveMobAsset, type MobJSON } from '../../core/mobs';
@@ -124,6 +125,8 @@ export class MobPreview {
   // Range Spheres & Overlays
   private rangesGroup = new THREE.Group();
   private modelMinY = 0;
+  /** x position that centres the loaded model; the mechanical jolt moves around it. */
+  private modelBaseX = 0;
   private modelHeight = 0;
   private sightSphere: THREE.LineSegments | null = null;
   private hearingSphere: THREE.LineSegments | null = null;
@@ -664,6 +667,10 @@ export class MobPreview {
     }
   }
 
+  private animStyle(): MobAnimationStyle {
+    return mobAnimationStyle(this.currentMob?.Animation);
+  }
+
   private updateAnimation(dt: number): void {
     this.animTimer += dt;
     const time = this.animTimer;
@@ -681,6 +688,12 @@ export class MobPreview {
 
     switch (this.animState) {
       case 'Walk': {
+        if (this.animStyle() === 'mechanical') {
+          // A machine glides: a slight lean into the move, no bounce or wobble.
+          this.bodyGroup.position.y += Math.sin(time * 2) * 0.01 * scale;
+          this.bodyGroup.rotation.x = 0.06;
+          break;
+        }
         this.bodyGroup.position.y += Math.abs(Math.sin(time * 7)) * 0.06 * scale;
         this.bodyGroup.rotation.z = Math.sin(time * 7) * 0.1;
         this.bodyGroup.rotation.y = Math.sin(time * 3.5) * 0.12;
@@ -727,7 +740,8 @@ export class MobPreview {
       }
       case 'Hurt': {
         this.bodyGroup.position.z -= 0.2 * scale;
-        this.bodyGroup.rotation.z = Math.sin(time * 25.0) * 0.12;
+        // Mechanical mobs jolt sideways (mob-animation.ts) instead of wobbling.
+        if (this.animStyle() !== 'mechanical') this.bodyGroup.rotation.z = Math.sin(time * 25.0) * 0.12;
         break;
       }
     }
@@ -735,10 +749,10 @@ export class MobPreview {
     this.applyPartPoseTransforms(time);
 
     if (this.modelRoot) {
-      const rate = this.animState === 'Walk' ? 7 : this.animState === 'Bite' ? 10 : 2.5;
-      const amp = this.animState === 'Walk' ? 0.05 : this.animState === 'Hurt' ? 0.08 : 0.03;
-      const k = Math.sin(time * rate) * amp;
-      this.modelRoot.scale.set(1 - k * 0.5, 1 + k, 1 - k * 0.5);
+      // Organic mobs breathe, pulse mobs swell, mechanical ones keep their size (mob-animation.ts).
+      const motion = mobModelMotion(this.animStyle(), this.animState, time);
+      this.modelRoot.scale.set(...motion.scale);
+      this.modelRoot.position.x = this.modelBaseX + motion.offsetX * scale;
       this.modelRoot.position.y = -this.modelRoot.scale.y * this.modelMinY;
       this.bodyGroup.position.y = Math.max(0, this.bodyGroup.position.y - this.restBodyY());
     }
@@ -901,6 +915,7 @@ export class MobPreview {
           const maxY = Math.max(bodyBbox.max.y, fullBbox.max.y);
 
           obj.position.set(-center.x, -minY, -center.z);
+          this.modelBaseX = -center.x;
           this.modelMinY = minY;
           this.modelHeight = maxY - minY;
           this.bodyGroup.add(obj);

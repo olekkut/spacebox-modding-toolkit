@@ -280,15 +280,27 @@ const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
   return true;
 };
 
-/** Returns true when this project represents a native 1x1x1 Spacebox cubic block (1-Face All or 6-Face Unfolded Cube). */
+/**
+ * True when the block can be written the way the game draws a plain block: a single unrotated box with no hidden face
+ * that fills the block's cells exactly (1x1x1, or its Size for a block such as a 1x2x1 vending machine), showing one
+ * texture on every face (1-Face) or a texture per face (6-Face). The mode is the one the cube-map bar shows, whether it
+ * was picked or detected. Anything else (a slab, a panel, a rotated or multi-part model) needs an .obj model.
+ */
 export function shouldExportAsNativeCube(project: StudioProject): boolean {
   const m = project.meta;
   if (m.isPatch || m.modelObj) return false;
-  if (m.cubeMapping !== 'single' && m.cubeMapping !== 'six_face') return false;
   if (project.elements.length !== 1) return false;
   const el = project.elements[0]!;
   if (el.kind !== 'box') return false;
-  return el.rotation[0] === 0 && el.rotation[1] === 0 && el.rotation[2] === 0;
+  if (el.rotation[0] !== 0 || el.rotation[1] !== 0 || el.rotation[2] !== 0) return false;
+  if (FACE_ORDER.some((f) => el.faces[f].hidden)) return false;
+  const c = m.sizeBaked ? blockCellSize(m) : { x: 1, y: 1, z: 1 };
+  const want = [c.x, c.y, c.z];
+  const fills = [0, 1, 2].every((a) =>
+    Math.abs(el.to[a]! - el.from[a]! - want[a]!) < 1e-6 && Math.abs(el.to[a]! + el.from[a]!) < 1e-6);
+  if (!fills) return false;
+  const mode = detectCubeMapping(project);
+  return mode === 'single' || mode === 'six_face';
 }
 
 /**
@@ -357,7 +369,13 @@ export function emitNativeCubeBlockFiles(
         activeMap[cell.spaceboxFace] = existing.name;
         inactiveMap[cell.spaceboxFace] = existing.hasOff ? existing.offName : existing.name;
       } else {
-        const name = `${id}_${cell.spaceboxFace.toLowerCase()}`;
+        // A face that shows a whole texture keeps that texture's file name (vendingMachineFront stays
+        // vendingMachineFront); faces cut from part of a texture get a per-face name.
+        const slot = findTextureSlot(projectIn, box.faces[cell.studioFace].textureId);
+        const faceName = `${id}_${cell.spaceboxFace.toLowerCase()}`;
+        const own = ft === slot && slot.name ? slot.name.replace(/\.png$/i, '').replace(/[^A-Za-z0-9_-]/g, '_') : '';
+        let name = own && !uniqueFaces.some((u) => u.name === own) ? own : faceName;
+        while (uniqueFaces.some((u) => u.name === name)) name += '_b';
         const offName = `${name}Off`;
         const hasOff = layerHasPixels(ft, 'off');
         const hasEm = layerHasPixels(ft, 'em');
@@ -378,8 +396,12 @@ export function emitNativeCubeBlockFiles(
     };
   }
 
-  const project = flattenTextureSlots(projectIn);
-  const { texture } = project;
+  // 1-Face: every face shows the whole of one texture. Write that texture as it is: baking slots would also bake the
+  // per-cell repeats of a multi-cell block, which the game then repeats a second time.
+  const box = projectIn.elements[0] as StudioBox;
+  const texture: StudioTexture = projectIn.textures?.length
+    ? findTextureSlot(projectIn, box.faces.south.textureId)
+    : flattenTextureSlots(projectIn).texture;
   const texName = projectIn.meta.texName || `${id}Tex`;
   const hasOff = layerHasPixels(texture, 'off');
   const hasEm = layerHasPixels(texture, 'em');
@@ -448,6 +470,18 @@ export function buildCustomBlockModFiles(projectIn: StudioProject): Record<strin
   return files;
 }
 
+/**
+ * The ".obj + .png" download: texture slots and repeated faces are baked into one atlas first,
+ * so the UVs in the .obj point into the one .png that goes with it.
+ */
+export function buildObjPngExport(project: StudioProject): { obj: string; png: Uint8Array } {
+  const flat = flattenTextureSlots(project);
+  return {
+    obj: compileProjectToObj(flat, { yOffset: project.meta.isPatch ? 0.5 : 0 }),
+    png: encodeLayerPng(flat.texture, 'on'),
+  };
+}
+
 export function buildCustomBlockModZip(project: StudioProject): Uint8Array {
   const raw = buildCustomBlockModFiles(project);
   const rawFolder = project.meta.modName.replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '_').trim().replace(/^\.+|\.+$/g, '').trim();
@@ -480,7 +514,7 @@ export function isPlainCubeProject(project: StudioProject): boolean {
 }
 
 /** A copy whose box elements are divided by the block's Size, so a model registered with `size` is not scaled twice. */
-function withSizeUnbaked(project: StudioProject): StudioProject {
+export function withSizeUnbaked(project: StudioProject): StudioProject {
   if (!project.meta.sizeBaked) return project;
   const c = blockCellSize(project.meta);
   const div = (v: V3): V3 => [v[0] / c.x, v[1] / c.y, v[2] / c.z];

@@ -223,6 +223,8 @@ export function mountGlobalProgressBar(
     wrap.appendChild(cancelBtn);
   }
   cancelBtn.innerHTML = iconSvg('stop', 10);
+  cancelBtn.title = 'Cancel';
+  cancelBtn.setAttribute?.('aria-label', 'Cancel');
 
   let topTrack = root.querySelector('#app-top-progress') as HTMLElement | null;
   let createdTop = false;
@@ -296,7 +298,7 @@ export function mountGlobalProgressBar(
       setVisible(pctEl!, false, 'inline');
     }
 
-    const baseText = snap.step ? `${snap.label} — ${snap.step}` : snap.label;
+    const baseText = snap.step ? `${snap.label}: ${snap.step}` : snap.label;
     labelEl!.textContent = snap.count > 1 ? `${baseText} (+${snap.count - 1})` : baseText;
 
     cancellableId = snap.cancellableId;
@@ -389,6 +391,8 @@ export function mountInlineProgress(
   cancelBtn.className = 'dcc-inline-progress-cancel';
   (cancelBtn as unknown as { type?: string }).type = 'button';
   cancelBtn.innerHTML = iconSvg('stop', 10);
+  cancelBtn.title = 'Cancel';
+  cancelBtn.setAttribute?.('aria-label', 'Cancel');
 
   row.appendChild(spinnerEl);
   row.appendChild(labelEl);
@@ -462,7 +466,7 @@ export function mountInlineProgress(
       setVisible(pctEl, false, 'inline');
     }
 
-    labelEl.textContent = head.step ? `${head.label} — ${head.step}` : head.label;
+    labelEl.textContent = head.step ? `${head.label}: ${head.step}` : head.label;
     cancellableId = nextCancel;
     setVisible(spinnerEl, true, 'inline-flex');
     setVisible(cancelBtn, Boolean(cancellableId), 'inline-flex');

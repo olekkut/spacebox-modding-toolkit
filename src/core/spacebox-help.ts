@@ -41,7 +41,7 @@ export type ExtendedSpaceboxType =
   | 'invisible';
 
 export const BLOCK_TYPE_HELP: Record<ExtendedSpaceboxType, string> = {
-  cube: 'Plain building block with no machine behavior — hull plates, trim, frames, or decoration.',
+  cube: 'Plain building block with no machine behavior: hull plates, trim, frames or decoration.',
   block: 'Standard structural hull or decorative block without active machine logic.',
   interactive: 'Toggleable prop block switching between Active and Inactive visual states when used.',
   mineral: 'Natural resource deposit block generated inside asteroid layers and ore veins.',
@@ -89,7 +89,7 @@ export const BLOCK_TYPE_HELP: Record<ExtendedSpaceboxType, string> = {
 export const BLOCK_FIELD_HELP = {
   ID: 'Unique lowercase block id inside this Mod (no spaces). Existing worlds save this id.',
   Name: 'Display name in tooltips and crafting menus (max 20 printable ASCII chars).',
-  Description: 'Short tooltip description (max 72 ASCII chars, no digits — Spacebox appends numeric stats).',
+  Description: 'Short tooltip description (max 72 ASCII chars, no digits; Spacebox appends numeric stats).',
   Type: 'Spacebox block behavior and automatically generated config section. Default: "block".',
   Category: 'Crafting tab name where this block appears (machines, devices, ships, building, power).',
   Mass: 'Block weight in range 1-255. Default: 5. Heavier ships accelerate and turn slower.',

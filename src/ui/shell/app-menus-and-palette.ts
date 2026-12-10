@@ -56,6 +56,8 @@ import {
 import { $ } from '../ships/ship-builder-core';
 import type { ShipBuilderController } from '../ships/ship-builder-panel';
 import type { WorkspaceShell } from './workspace-shell';
+import { appCommands } from '../commands/registry';
+import { MOD_COMMAND_ACTIONS, createModCommands, sectionAction } from '../mod/mod-commands';
 
 const MENU_GROUP_LABELS = ['File', 'Edit', 'View', 'Window', 'Tools', 'Help'] as const;
 
@@ -492,11 +494,25 @@ export function mountAppMenusAndPalette(opts: {
       prefs: loadRibbonPrefs(),
       searchEl: document.getElementById('hdr-search'),
     });
+    // Mod IDE commands: what the Mod IDE ribbon buttons run (src/ui/mod/mod-commands.ts).
+    appCommands.register(createModCommands({
+      action: (a) => triggerMenuAction(a as MenuActionId),
+      scope: () => document.getElementById('ws-mod'),
+      doc: () => document,
+      entryAction: (kind) => {
+        if (shell.getActiveWs() !== 'mod') return null;
+        const acts = shell.getModHub?.()?.entryActions();
+        return sectionAction(acts ?? null, kind);
+      },
+      layout: () => (shell.getActiveWs() === 'mod' ? shell.getModHub?.()?.layout ?? null : null),
+    }));
     shell.setRibbon(ribbon);
     ribbon.setWorkspace(shell.getActiveWs());
     document.getElementById('ws-stage')?.addEventListener('click', () => shell.refreshChrome(), true);
     document.getElementById('ws-stage')?.addEventListener('change', () => shell.refreshChrome(), true);
     studioStore.subscribe(() => shell.refreshChrome());
+    // Keyboard shortcuts run commands without a click on the page: relight the ribbon after each one.
+    appCommands.onRun(() => shell.refreshChrome());
     // Panels enable controls after async work (a ship finished loading, a file was read): keep the ribbon in step.
     const stage = document.getElementById('ws-stage');
     if (stage && typeof MutationObserver !== 'undefined') {
@@ -790,7 +806,8 @@ export function mountAppMenusAndPalette(opts: {
       if (c.group === 'Window' && c.ws !== 'mod') continue;
       if (!wikiActive && (c.button.id === 'rb-wiki' || c.button.id === 'rb-wikipack')) continue;
       const t = c.button.target;
-      const sameAs = 'action' in t ? t.action : (RIBBON_MENU_TWINS[c.button.id] ?? '');
+      const sameAs =
+        'action' in t ? t.action : 'command' in t && MOD_COMMAND_ACTIONS[t.command] ? MOD_COMMAND_ACTIONS[t.command]! : (RIBBON_MENU_TWINS[c.button.id] ?? '');
       if (sameAs && menuIds.has(sameAs)) {
         ribbonAliases.set(sameAs, [...(ribbonAliases.get(sameAs) ?? []), c.button.label]);
         continue;

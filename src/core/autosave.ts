@@ -2,7 +2,7 @@
 // entities edited as JSON. Large asset maps (sounds, raw textures, sprites, extra files) are left out; on restore they
 // come from the GameSet that is loaded at that time. Pure logic: no DOM, no Three.js, no storage.
 
-import { base64ToBytes, bytesToBase64 } from './model-studio';
+import { base64ToBytes, bytesToBase64, repairDuplicateSlotIds } from './model-studio';
 import type { StudioWorkspace } from './studio-workspace';
 
 export const AUTOSAVE_FORMAT = 1;
@@ -102,6 +102,7 @@ export function deserializeAutosaveSnapshot(text: string): AutosaveSnapshot {
       p.texture = p.textures[p.activeTextureIndex] ?? p.textures[0]!;
       delete p.activeTextureIndex;
     }
+    repairDuplicateSlotIds(p);
   }
   return { meta: raw.meta, workspace: raw.workspace, entities: raw.entities ?? {} };
 }

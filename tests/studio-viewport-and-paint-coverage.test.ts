@@ -12,6 +12,7 @@ import {
   createBoxElement,
   createCylinderElement,
   createPresetProject,
+  detectCubeMapping,
   parseObjToStudioMesh,
   switchCubeMapping,
   type StudioBox,
@@ -59,7 +60,6 @@ import {
 import {
   renderBlockList,
   renderMeta,
-  renderRawJson,
   selectWorkspaceBlock,
 } from '../src/ui/studio/block-explorer-and-io';
 
@@ -467,6 +467,14 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     store.selectedPartId = firstBox.id;
     ctx.syncAll();
 
+    // A click on the gizmo that moves nothing adds no undo step
+    setViewportTool(ctx, 'translate');
+    const undoableBeforeClick = store.canUndo('studio');
+    fireTransformEvent('dragging-changed', { value: true });
+    fireTransformEvent('dragging-changed', { value: false });
+    expect(store.canUndo('studio')).toBe(undoableBeforeClick);
+    expect(undoableBeforeClick).toBe(false);
+
     // Translate drag
     setViewportTool(ctx, 'translate');
     ctx.snapGrid = true;
@@ -516,7 +524,7 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
 
     store.selectedPartId = null;
     frameSelectedPart(ctx);
-    expect(statuses.some((s) => s.includes('Framed origin'))).toBe(true);
+    expect(statuses.some((s) => s.includes('Framed the whole model'))).toBe(true);
 
     // Modal transforms (G / R / S) + axis guides + confirm / cancel + guards
     startModalTransform(ctx, 'grab');
@@ -825,6 +833,42 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     slotRows[1]!.click();
     expect(activeTextureSlotId(store.project)).toBe(secondSlotId);
 
+    // Textures panel: rename by double-click, delete an unused texture, keep a used one.
+    addBtn?.click();
+    renderTextureList(ctx);
+    const spareId = activeTextureSlotId(store.project);
+    const nameSpan = [...root.querySelectorAll<HTMLElement>('#st-tex-list [data-slot-rename]')].find((el) => el.dataset.slotRename === spareId)!;
+    nameSpan.dispatchEvent(domEv('dblclick'));
+    const renameInput = root.querySelector<HTMLInputElement>('#st-tex-list .st-tex-rename')!;
+    renameInput.value = 'Spare Panel';
+    renameInput.dispatchEvent(domEv('keydown', { key: 'Enter' }));
+    expect(store.project.textures!.find((t) => t.id === spareId)!.name).toBe('Spare Panel.png');
+    const slotCount = store.project.textures!.length;
+    const delFor = (id: string) => [...root.querySelectorAll<HTMLElement>('#st-tex-list [data-slot-del]')].find((b) => b.dataset.slotDel === id)!;
+    const usedId = store.project.textures![0]!.id;
+    delFor(usedId).click();
+    expect(store.project.textures!.length).toBe(slotCount);
+    delFor(spareId).click();
+    expect(store.project.textures!.length).toBe(slotCount - 1);
+    expect(statuses.at(-1)).toBe('Deleted Spare Panel.png');
+
+    // The same from the keyboard: F2 renames the focused texture, Delete removes it when unused and keeps it when used.
+    addBtn?.click();
+    renderTextureList(ctx);
+    const keyId = activeTextureSlotId(store.project);
+    const rowFor = (id: string) => [...root.querySelectorAll<HTMLElement>('#st-tex-list .st-tex-row')].find((r) => r.dataset.slot === id)!;
+    rowFor(keyId).dispatchEvent(domEv('keydown', { key: 'F2' }));
+    const keyRename = root.querySelector<HTMLInputElement>('#st-tex-list .st-tex-rename')!;
+    expect(keyRename).not.toBeNull();
+    keyRename.value = 'Keyed';
+    keyRename.dispatchEvent(domEv('keydown', { key: 'Enter' }));
+    expect(store.project.textures!.find((t) => t.id === keyId)!.name).toBe('Keyed.png');
+    const countBeforeKeyDelete = store.project.textures!.length;
+    rowFor(usedId).dispatchEvent(domEv('keydown', { key: 'Delete' }));
+    expect(store.project.textures!.length).toBe(countBeforeKeyDelete);
+    rowFor(keyId).dispatchEvent(domEv('keydown', { key: 'Delete' }));
+    expect(store.project.textures!.length).toBe(countBeforeKeyDelete - 1);
+
     const cyl = createCylinderElement({ name: 'UvCyl' });
     const meshEl = parseObjToStudioMesh(
       'o UvMesh\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0.1 0.1\nvt 0.9 0.1\nvt 0.5 0.9\nf 1/1 2/2 3/3\n',
@@ -963,6 +1007,30 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
     renderMini3dCanvas(ctx);
     flushCrossSession(ctx, true);
     ctx.activeCrossSession = null;
+
+    // Box UV on a 6-Face cube is a custom layout: the 6-Face mode must not stay on.
+    const boxUvCube = createPresetProject(STUDIO_PRESETS[0]!.key);
+    boxUvCube.elements = [createBoxElement({ from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] })];
+    expect(switchCubeMapping(boxUvCube, 'six_face')).toBe(true);
+    store.addProject(boxUvCube, true);
+    ctx.syncAll();
+    expect(detectCubeMapping(store.project)).toBe('six_face');
+    store.selectedPartId = store.project.elements[0]!.id;
+    const uvModeSel = root.querySelector<HTMLSelectElement>('#st-uv-mode')!;
+    uvModeSel.value = 'box';
+    uvModeSel.dispatchEvent(domEv('change'));
+    expect((store.project.elements[0] as StudioBox).uvMode).toBe('box');
+    expect(detectCubeMapping(store.project)).toBe('custom');
+
+    // Auto-UV on a 1-Face cube packs the faces into a net: the 1-Face mode must not stay on either.
+    const unwrapCube = createPresetProject(STUDIO_PRESETS[0]!.key);
+    unwrapCube.elements = [createBoxElement({ from: [-0.5, -0.5, -0.5], to: [0.5, 0.5, 0.5] })];
+    unwrapCube.meta.cubeMapping = 'single';
+    store.addProject(unwrapCube, true);
+    ctx.syncAll();
+    expect(detectCubeMapping(store.project)).toBe('single');
+    root.querySelector<HTMLElement>('#st-unwrap')!.click();
+    expect(detectCubeMapping(store.project)).toBe('custom');
   });
 
   it('covers block-explorer-and-io: block filter/select/delete, starter modal, file/drop imports, inspector tabs, raw JSON, metadata inputs, and exports', async () => {
@@ -1004,11 +1072,13 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
       rawChk.checked = true;
       rawChk.dispatchEvent(domEv('change'));
     }
-    expect(ctx.showRawJson).toBe(true);
+    expect(root.querySelector<HTMLElement>('#st-raw-json')!.style.display).toBe('block');
     store.project.meta.isPatch = true;
-    renderRawJson(ctx);
+    renderMeta(ctx);
+    expect(root.querySelector('#st-raw-json')!.textContent).not.toContain('Durability');
     store.project.meta.isPatch = false;
-    renderRawJson(ctx);
+    renderMeta(ctx);
+    expect(root.querySelector('#st-raw-json')!.textContent).toContain('Durability');
 
     // Block metadata fields
     selectWorkspaceBlock(ctx, 1);
@@ -1098,7 +1168,7 @@ describe('Studio viewport gizmos, pixel painter, UV editor, canvas compositor, a
       vpWrap.dispatchEvent(domEv<DragEvent>('drop', { dataTransfer: { files: [file] } }));
       await new Promise((r) => setTimeout(r, 25));
     }
-    expect(statuses.some((s) => s.includes('Imported PNG'))).toBe(true);
+    expect(statuses.some((s) => s.startsWith('Imported layer.png onto ') && s.includes('Active layer'))).toBe(true);
     expect(statuses.some((s) => s.includes('Imported .obj mesh'))).toBe(true);
     expect(statuses.some((s) => s.includes('Imported Blockbench model'))).toBe(true);
     expect(errors.length).toBeGreaterThan(0);

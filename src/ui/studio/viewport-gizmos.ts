@@ -27,13 +27,12 @@ import {
   type ElementTransformSnapshot,
   type ModalTransformDelta,
 } from '../../studio/keymap';
-import { renderCanvas2d, renderMini3dCanvas } from './canvas-2d-renderer';
 import { renderElementProps, renderOutliner } from './outliner-and-inspector';
 import {
   cloneElement,
   emitStoreChange,
   pushStudioUndo,
-  q,
+  q, qIn,
   saveSnapPrefs,
   selectedElement,
   snapButtonTitle,
@@ -50,7 +49,12 @@ import {
   syncTransformGizmo,
   toggleDoorTest,
 } from './viewport-3d';
+import { syncPaintGrid } from './paint-grid-3d';
+import { maybeShowSnapHint } from './snap-hint';
+import { isStickToSurface, normalAxis, pendingPlacement, setPendingPlacement, setStickToSurface, surfacePlacementCenter } from './surface-placement';
+import { setPressed } from './pressed';
 
+import { texCanvasOf } from './services/texture-canvas-service';
 export function applyOrbitKeymap(ctx: StudioContext, shiftHeld = false): void {
   if (!ctx.orbit) return;
   if (ctx.modalTransform.active) {
@@ -79,7 +83,7 @@ export function toggleGizmoSpace(ctx: StudioContext): void {
   const local = ctx.gizmoSpace === 'local';
   const b = q<HTMLButtonElement>(ctx, '#st-gizmo-space');
   b.textContent = local ? 'Local' : 'World';
-  b.classList.toggle('on', local);
+  setPressed(b, local);
   b.setAttribute('aria-pressed', String(local));
   b.title = `Gizmo axes: ${local ? 'Local' : 'World'}. Click or press X for ${local ? 'World' : 'Local'}`;
   syncTransformGizmo(ctx);
@@ -89,7 +93,7 @@ export function toggleGizmoSpace(ctx: StudioContext): void {
 export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
   ctx.editMode = mode;
   ctx.root.querySelectorAll('#st-mode button').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.mode === mode),
+    setPressed(b, (b as HTMLButtonElement).dataset.mode === mode),
   );
   if (mode === 'paint' && ctx.vpTool !== 'paint3d') setViewportTool(ctx, 'paint3d');
   if (mode === 'edit' && ctx.vpTool === 'paint3d') setViewportTool(ctx, 'translate');
@@ -98,8 +102,8 @@ export function setEditMode(ctx: StudioContext, mode: 'edit' | 'paint'): void {
   ctx.uvDrag = null;
   ctx.activeCrossSession = null;
   syncUvEditBar(ctx);
-  renderCanvas2d(ctx);
-  renderMini3dCanvas(ctx);
+  texCanvasOf(ctx).render();
+  texCanvasOf(ctx).renderMini();
   ctx.cb.onStatus(mode === 'edit' ? 'Edit mode: drag UV rectangles, click faces' : 'Paint mode: brush on the texture or the 3D model');
 }
 
@@ -108,8 +112,9 @@ export function setViewportTool(ctx: StudioContext, tool: ViewportTool): void {
   ctx.vpTool = tool;
   if (tool === 'paint3d' && ctx.editMode !== 'paint') setEditMode(ctx, 'paint');
   ctx.root.querySelectorAll('#st-vp-tools button').forEach((b) =>
-    b.classList.toggle('on', (b as HTMLButtonElement).dataset.vptool === tool),
+    setPressed(b, (b as HTMLButtonElement).dataset.vptool === tool),
   );
+  syncPaintGrid(ctx);
   if (tool !== 'paint3d') {
     if (ctx.cursor3dMesh && ctx.cursor3dMesh.visible) {
       ctx.cursor3dMesh.visible = false;
@@ -216,7 +221,7 @@ export function setSnapInvert(ctx: StudioContext, held: boolean): void {
 export function syncSnapControls(ctx: StudioContext): void {
   const btn = ctx.root.querySelector<HTMLButtonElement>('#st-snap-grid');
   if (btn) {
-    btn.classList.toggle('on', ctx.snapGrid);
+    setPressed(btn, ctx.snapGrid);
     btn.setAttribute('aria-pressed', String(ctx.snapGrid));
     btn.title = snapButtonTitle(ctx.snapGrid, ctx.gridSteps);
   }
@@ -241,19 +246,42 @@ export function setBlenderCameraView(ctx: StudioContext, view: BlenderCameraView
   ctx.cb.onStatus(`Camera: ${view[0]!.toUpperCase()}${view.slice(1)}`);
 }
 
+/**
+ * Frames the whole model (at least the 1x1x1 block cell), keeping the current view direction. Used when a block is
+ * opened, so a 2x3x2 block does not start with the camera inside it.
+ */
+export function frameWholeModel(ctx: StudioContext): void {
+  const min = [-0.5, -0.5, -0.5], max = [0.5, 0.5, 0.5];
+  for (const el of ctx.store.project.elements) {
+    if (el.visible === false) continue;
+    const b = getElementBounds(el);
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a]!, b.center[a]! - b.size[a]! / 2);
+      max[a] = Math.max(max[a]!, b.center[a]! + b.size[a]! / 2);
+    }
+  }
+  const center = [0, 1, 2].map((a) => (min[a]! + max[a]!) / 2);
+  const radius = Math.max(0.45, Math.hypot(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) * 0.85);
+  const dir = ctx.camera.position.clone().sub(ctx.orbit.target);
+  if (dir.lengthSq() < 1e-4) dir.set(1.3, 1.05, 1.55);
+  dir.normalize();
+  ctx.orbit.target.set(center[0]!, center[1]!, center[2]!);
+  ctx.camera.position.copy(ctx.orbit.target).addScaledVector(dir, radius * 2.2);
+  ctx.orbit.update();
+  requestStudioRender(ctx);
+}
+
 export function frameSelectedPart(ctx: StudioContext): void {
   const sel = selectedElement(ctx);
   if (!sel) {
-    ctx.orbit.target.set(0, 0, 0);
-    ctx.camera.position.set(1.3, 1.05, 1.55);
-    ctx.orbit.update();
-    requestStudioRender(ctx);
-    ctx.cb.onStatus('Framed origin');
+    frameWholeModel(ctx);
+    ctx.cb.onStatus('Framed the whole model');
     return;
   }
   const center = getElementWorldCenter(sel);
   const b = getElementBounds(sel);
-  const radius = Math.max(0.25, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
+  // Small parts get a floor on the framing radius so thin pieces keep some context around them.
+  const radius = Math.max(0.45, Math.hypot(b.size[0], b.size[1], b.size[2]) * 0.85);
   const dir = ctx.camera.position.clone().sub(ctx.orbit.target);
   if (dir.lengthSq() < 1e-4) dir.set(0.6, 0.5, 0.7);
   dir.normalize();
@@ -373,6 +401,7 @@ export function startModalTransform(ctx: StudioContext, mode: 'grab' | 'rotate' 
   ctx.transform.detach();
   applyOrbitKeymap(ctx, false);
   updateModalGuidesAndHud(ctx);
+  maybeShowSnapHint(ctx);
 }
 
 export function confirmModalTransform(ctx: StudioContext): void {
@@ -402,6 +431,51 @@ export function cancelModalTransform(ctx: StudioContext): void {
   ctx.syncAll();
 }
 
+/**
+ * Places the part waiting from "Stick to surface" flush on the face under the click.
+ * Returns false when no part is waiting, so the click is handled as a normal pick.
+ */
+export function placePendingAt3dEvent(ctx: StudioContext, e: PointerEvent): boolean {
+  const id = pendingPlacement(ctx);
+  if (!id) return false;
+  const el = ctx.store.project.elements.find((x) => x.id === id);
+  if (!el) {
+    setPendingPlacement(ctx, null);
+    return false;
+  }
+  // The new part may cover the click; take the first hit on any other part.
+  const first = raycastMain(ctx, e);
+  const hits = first && ctx.mainMesh ? ctx.raycaster.intersectObject(ctx.mainMesh, false) : [];
+  const hit = hits.find((h) => h.faceIndex != null && ctx.triElementIds[h.faceIndex] !== id);
+  if (!hit || !hit.face || !ctx.mainMesh) {
+    ctx.cb.onStatus(`Click a face of another part to place "${el.name}", or press Esc to leave it where it is`);
+    return true;
+  }
+  const n = hit.face.normal.clone().transformDirection(ctx.mainMesh.matrixWorld);
+  const { axis, sign } = normalAxis(n);
+  const size = getElementBounds(el).size;
+  const center = surfacePlacementCenter([hit.point.x, hit.point.y, hit.point.z], axis, sign, size, activeSnapSteps(ctx));
+  setElementPosition(el, center);
+  setPendingPlacement(ctx, null);
+  ctx.store.selectedPartId = el.id;
+  rebuildMeshOnly(ctx);
+  syncTransformGizmo(ctx);
+  renderOutliner(ctx);
+  renderElementProps(ctx);
+  texCanvasOf(ctx).render();
+  emitStoreChange(ctx, 'paint');
+  ctx.cb.onStatus(`Placed "${el.name}" on the surface`);
+  return true;
+}
+
+/** Leaves a waiting part where it was created. */
+export function cancelPendingPlacement(ctx: StudioContext): boolean {
+  if (!pendingPlacement(ctx)) return false;
+  setPendingPlacement(ctx, null);
+  ctx.cb.onStatus('Placement cancelled; the part stays where it was added');
+  return true;
+}
+
 export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
   const hit = raycastMain(ctx, e);
   if (!hit || hit.faceIndex == null) return;
@@ -414,21 +488,21 @@ export function pickAt3dEvent(ctx: StudioContext, e: PointerEvent): void {
     renderElementProps(ctx);
     rebuildMeshOnly(ctx);
     syncTransformGizmo(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   }
   if (el?.kind === 'cylinder' && (face === 'side' || face === 'top' || face === 'bottom')) {
     ctx.selectedCylSurface = face;
     syncUvEditBar(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   } else if (face && el?.kind === 'box') {
     selectFace(ctx, face as StudioFaceName);
   } else if (el?.kind === 'mesh') {
     syncUvEditBar(ctx);
-    renderCanvas2d(ctx);
+    texCanvasOf(ctx).render();
   }
 }
 
-export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
+export function bindViewportToolbarAndGizmos(ctx: StudioContext, host: ParentNode): void {
   applyOrbitKeymap(ctx, false);
   ctx.unsubKeymap?.();
   ctx.unsubKeymap = onStudioKeymapChange((preset) => {
@@ -438,55 +512,77 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
   });
 
   const rt = getStudioViewportRuntime(ctx);
+  // The undo step is taken on the first movement, so a click on the gizmo that moves nothing leaves the history
+  // (and the redo stack) alone.
+  let undoPending = false;
   const onDragChanged = (ev: unknown) => {
     const dragging = Boolean((ev as { value?: unknown })?.value);
     ctx.orbit.enabled = !dragging;
     if (dragging) {
-      pushStudioUndo(ctx);
+      undoPending = true;
       const el = selectedElement(ctx);
       ctx.dragStartPos.copy(ctx.transformProxy.position);
       ctx.dragBaseElement = el ? cloneElement(el) : null;
       ctx.dragStartSize = el ? getElementBounds(el).size : [0, 0, 0];
       ctx.dragPivotSnapshot = ctx.vpTool === 'pivot';
       ctx.transformProxy.scale.set(1, 1, 1);
+      maybeShowSnapHint(ctx);
       requestStudioRender(ctx);
     } else {
+      const moved = !undoPending;
+      undoPending = false;
       ctx.dragBaseElement = null;
       ctx.dragPivotSnapshot = false;
       ctx.transformProxy.scale.set(1, 1, 1);
       syncTransformGizmo(ctx);
       renderElementProps(ctx);
-      renderCanvas2d(ctx);
-      emitStoreChange(ctx, 'paint');
+      texCanvasOf(ctx).render();
+      if (moved) emitStoreChange(ctx, 'paint');
       requestStudioRender(ctx);
     }
   };
-  const onObjectChange = () => applyTransformDrag(ctx);
+  const onObjectChange = () => {
+    if (undoPending) {
+      undoPending = false;
+      pushStudioUndo(ctx);
+    }
+    applyTransformDrag(ctx);
+  };
   rt.onTransformDragChanged = onDragChanged;
   rt.onTransformObjectChange = onObjectChange;
   ctx.transform.addEventListener('dragging-changed', onDragChanged as never);
   ctx.transform.addEventListener('objectChange', onObjectChange);
 
-  q(ctx, '#st-mode').addEventListener('click', (e) => {
+  qIn(host, '#st-mode').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mode]');
     if (b) setEditMode(ctx, b.dataset.mode as 'edit' | 'paint');
   });
-  q(ctx, '#st-grid-vis').addEventListener('click', (e) => {
-    const on = (e.currentTarget as HTMLElement).classList.toggle('on');
+  qIn(host, '#st-grid-vis').addEventListener('click', (e) => {
+    const on = !(e.currentTarget as HTMLElement).classList.contains('on');
+    setPressed(e.currentTarget as HTMLElement, on);
     if (ctx.floorGrid) ctx.floorGrid.visible = on;
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-vp-tools').addEventListener('click', (e) => {
+  qIn(host, '#st-vp-tools').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-vptool]');
     if (btn) setViewportTool(ctx, btn.dataset.vptool as ViewportTool);
   });
-  q(ctx, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
-  q(ctx, '#st-snap-grid').addEventListener('click', () => {
+  qIn(host, '#st-gizmo-space').addEventListener('click', () => toggleGizmoSpace(ctx));
+  qIn(host, '#st-stick').addEventListener('click', (e) => {
+    const on = !isStickToSurface();
+    setStickToSurface(on);
+    const b = e.currentTarget as HTMLButtonElement;
+    setPressed(b, on);
+    b.setAttribute('aria-pressed', String(on));
+    if (!on) setPendingPlacement(ctx, null);
+    ctx.cb.onStatus(on ? 'Stick to surface on: new parts are placed on the face you click' : 'Stick to surface off');
+  });
+  qIn(host, '#st-snap-grid').addEventListener('click', () => {
     ctx.snapGrid = !ctx.snapGrid;
     syncSnapControls(ctx);
     ctx.cb.onStatus(ctx.snapGrid ? `Snap on (${gridStepLabel(ctx.gridSteps)} block)` : 'Snap off');
   });
-  q(ctx, '#st-snap-step').addEventListener('change', (e) => {
+  qIn(host, '#st-snap-step').addEventListener('change', (e) => {
     const n = Number((e.target as HTMLSelectElement).value);
     if (!isGridSteps(n)) return;
     ctx.gridSteps = n;
@@ -494,34 +590,40 @@ export function bindViewportToolbarAndGizmos(ctx: StudioContext): void {
     syncSnapControls(ctx);
     ctx.cb.onStatus(`Snap on, grid step ${gridStepLabel(n)} block`);
   });
-  q(ctx, '#st-prev-state').addEventListener('click', (e) => {
+  qIn(host, '#st-prev-state').addEventListener('click', (e) => {
     ctx.previewInactive = !ctx.previewInactive;
-    const b = e.target as HTMLButtonElement;
-    b.classList.toggle('on', ctx.previewInactive);
+    const b = e.currentTarget as HTMLButtonElement;
+    setPressed(b, ctx.previewInactive);
     b.textContent = ctx.previewInactive ? 'State: Inactive (Off)' : 'State: Active';
     syncMaterialPreview(ctx);
   });
-  q(ctx, '#st-wire-vis').addEventListener('click', (e) => {
+  qIn(host, '#st-wire-vis').addEventListener('click', (e) => {
     ctx.showMeshWire = !ctx.showMeshWire;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showMeshWire);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showMeshWire);
     rebuildMeshOnly(ctx);
   });
-  q(ctx, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
-  q(ctx, '#st-auto-rot').addEventListener('click', (e) => {
+  qIn(host, '#st-paint-grid').addEventListener('click', (e) => {
+    ctx.showPaintGrid3d = !ctx.showPaintGrid3d;
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showPaintGrid3d);
+    syncPaintGrid(ctx);
+    ctx.cb.onStatus(ctx.showPaintGrid3d ? 'Pixel grid on the model while painting' : 'Pixel grid off');
+  });
+  qIn(host, '#st-door-test').addEventListener('click', () => toggleDoorTest(ctx));
+  qIn(host, '#st-auto-rot').addEventListener('click', (e) => {
     ctx.autoRotate = !ctx.autoRotate;
     ctx.orbit.autoRotate = ctx.autoRotate;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.autoRotate);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.autoRotate);
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-cell-vis').addEventListener('click', (e) => {
+  qIn(host, '#st-cell-vis').addEventListener('click', (e) => {
     ctx.showCellBounds = !ctx.showCellBounds;
     // Only the 1x1x1 cell wireframe: the floor grid and origin axes have their own toggles.
     const cell = ctx.boundsGroup.getObjectByName('cell-bounds');
     if (cell) cell.visible = ctx.showCellBounds;
-    (e.target as HTMLButtonElement).classList.toggle('on', ctx.showCellBounds);
+    setPressed(e.currentTarget as HTMLButtonElement, ctx.showCellBounds);
     requestStudioRender(ctx);
   });
-  q(ctx, '#st-cam-btns').addEventListener('click', (e) => {
+  qIn(host, '#st-cam-btns').addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-cam]');
     if (!btn) return;
     const c = btn.dataset.cam;

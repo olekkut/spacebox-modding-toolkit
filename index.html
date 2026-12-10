@@ -39,7 +39,7 @@
       ::-webkit-scrollbar-thumb:hover { background: #50505c; }
       html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 13px/1.38 "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
       code, .mono { font-family: "Cascadia Mono", Consolas, monospace; }
-      #app { display: grid; grid-template-rows: 30px 64px 1fr 22px; height: calc(100vh / var(--ui-scale, 1)); width: calc(100vw / var(--ui-scale, 1)); }
+      #app { display: grid; grid-template-rows: 30px 64px 1fr 22px; grid-template-columns: minmax(0, 1fr); height: calc(100vh / var(--ui-scale, 1)); width: calc(100vw / var(--ui-scale, 1)); }
       header, footer { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
       footer { border-bottom: 0; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; justify-content: space-between; gap: 10px; }
       footer a { color: var(--text); text-decoration: none; }
@@ -445,6 +445,13 @@
       .mh-nav button:hover:not(:disabled) { background: var(--panel2); color: var(--text); }
       .mh-nav button.on { background: var(--sel); color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
       .mh-nav .cnt { font-size: 10px; padding: 0 4px; border-radius: 2px; background: var(--panel2); color: var(--dim); font-variant-numeric: tabular-nums; }
+      /* Folded section list (Mod IDE layout, src/ui/mod/mod-layout.ts): icons only, names in the tooltips. */
+      .mh-body.nav-folded { grid-template-columns: 38px 1fr; }
+      .mh-body.nav-folded .mh-nav button { justify-content: center; padding: 4px 0; }
+      .mh-body.nav-folded .mh-nav button > span { font-size: 0; gap: 0 !important; }
+      .mh-body.nav-folded .mh-nav button > small,
+      .mh-body.nav-folded .mh-nav > :not(button),
+      .mh-body.nav-folded .mh-nav .ui-splitter { display: none; }
       .mh-stage { min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--bg); }
       .mh-sec { position: relative; display: none; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
       .mh-sec.on { display: block; }
@@ -458,7 +465,7 @@
       .st-main { display: grid; grid-template-columns: var(--st-c1, var(--st-col1-w, 210px)) var(--st-c2, var(--st-col2-w, 272px)) 1fr var(--st-c4, var(--st-col4-w, 304px)); min-height: 0; height: 100%; }
       .st-col { background: var(--panel); overflow: auto; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
       .st-col:last-child { border-right: 0; border-left: 1px solid var(--line); }
-      .st-center { position: relative; min-width: 0; min-height: 0; background: var(--bg); }
+      .st-center { position: relative; min-width: 0; min-height: 0; background: var(--bg); container-type: inline-size; container-name: stvp; }
       .st-center canvas { display: block; width: 100%; height: 100%; }
       .st-center.painting canvas { cursor: crosshair; }
       .st-center.over::after { content: "Drop .bbmodel, .obj, or .png here"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.75); color: var(--accent); font-size: 14px; font-weight: 600; pointer-events: none; z-index: 5; }
@@ -468,9 +475,13 @@
       /* Mouse/keyboard hints live in Help > Keyboard shortcuts; the viewport overlays collided with the nav bar. */
       .st-vp-hint, #hint { display: none !important; }
       .st-vp-readout { position: absolute; right: 8px; bottom: 8px; color: var(--text); font: 11px/1.25 "Cascadia Mono", Consolas, monospace; background: rgba(20, 20, 22, 0.88); border: 1px solid var(--line2); border-radius: 2px; padding: 3px 7px; pointer-events: none; }
+      .st-vp-hint { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); color: var(--text); font-size: 11.5px; background: rgba(20, 20, 22, 0.92); border: 1px solid var(--accent, var(--line2)); border-radius: 3px; padding: 4px 10px; pointer-events: none; animation: st-hint-fade 4.5s ease forwards; }
+      @keyframes st-hint-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
       .st-bsearch { display: flex; gap: 4px; }
       .st-bsearch input { flex: 1; min-width: 0; padding: 2px 6px; font-size: 11.5px; }
       .st-blocks { flex: 1; overflow: auto; min-height: 0; }
+      /* The Project Blocks window: header and search stay put, the list scrolls. */
+      #st-blocks-box { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
       .st-brow { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-bottom: 1px solid #19191d; cursor: pointer; font-size: 11.5px; }
       .st-brow:hover { background: var(--panel2); }
       .st-brow.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
@@ -497,8 +508,10 @@
       .st-tgroup { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 5px; }
       .st-thead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; font-size: 11px; color: var(--dim); }
       .st-thead b { color: var(--text); font-weight: 600; font-size: 10.5px; letter-spacing: .03em; text-transform: uppercase; }
-      .st-tacts { display: inline-flex; gap: 3px; }
+      .st-tacts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
       .st-tacts button { padding: 1px 5px; font-size: 10px; line-height: 1.25; }
+      .st-tacts select { padding: 0 2px; font-size: 10px; height: 18px; max-width: 64px; }
+      .st-density-warn { margin-top: 6px; padding: 4px 6px; font-size: 10.5px; line-height: 1.35; color: var(--warn, #e8a321); background: rgba(232, 163, 33, 0.08); border-left: 2px solid var(--warn, #e8a321); border-radius: 2px; }
       .st-trow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 3px; }
       .st-axis { display: grid; grid-template-columns: 15px 1fr; align-items: center; background: #141417; border: 1px solid #2c2c34; border-radius: 2px; overflow: hidden; height: 20px; }
       .st-axis:focus-within { border-color: var(--accent); }
@@ -533,8 +546,70 @@
       .st-colorrow input[type=color] { width: 30px; height: 22px; padding: 1px; cursor: pointer; }
       .st-swatches { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
       .st-swatch { width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 2px; border: 1px solid #0009; }
-      .st-canvas-wrap { padding: 6px; border-bottom: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; flex: 1; min-height: 200px; background: var(--bg); }
+      /* Folded side columns (src/ui/studio/studio-layout.ts): a 28 px strip with a vertical label. */
+      .st-main.side-folded-left { --st-c1: 28px; }
+      .st-main.side-folded-right { --st-c4: 28px; }
+      .st-main.side-folded-left > .st-side-left > :not(.st-side-strip),
+      .st-main.side-folded-right > .st-side-right > :not(.st-side-strip) { display: none !important; }
+      .st-side-strip { display: none; }
+      .st-main.side-folded-left > .st-side-left > .st-side-strip,
+      .st-main.side-folded-right > .st-side-right > .st-side-strip {
+        display: flex; align-items: center; justify-content: flex-start; width: 28px; min-width: 28px; height: 100%;
+        padding: 10px 0; margin: 0; border: 0; border-radius: 0; background: var(--panel); color: var(--dim);
+        writing-mode: vertical-rl; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+      }
+      .st-main.side-folded-left > .st-side-left > .st-side-strip { transform: rotate(180deg); border-left: 1px solid var(--line); }
+      .st-main.side-folded-right > .st-side-right > .st-side-strip { border-left: 1px solid var(--line); }
+      .st-side-strip:hover, .st-side-strip:focus-visible { color: var(--text); background: var(--panel2); }
+      /* Brush settings only in Paint mode, so Edit mode's texture toolbar keeps to the view options. */
+      [data-studio-mode="edit"] .tp-paint-only { display: none !important; }
+      /* Mode line under the two canvases (src/ui/studio/panels/mode-line.ts): a second grid row. */
+      .st-main { grid-template-rows: minmax(0, 1fr) auto; }
+      .st-main > * { grid-row: 1; min-height: 0; }
+      .st-main > .st-side-left { grid-column: 1; grid-row: 1 / span 2; }
+      .st-main > .st-side-right { grid-column: 4; grid-row: 1 / span 2; }
+      .st-main > .st-mode-line {
+        grid-column: 2 / 4; grid-row: 2; height: 20px; line-height: 20px; padding: 0 10px; overflow: hidden;
+        white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
+        background: var(--panel); border-top: 1px solid var(--line);
+      }
+      /* Ship Builder mode line along the bottom of the viewport (src/ui/ships/panels/mode-line-panel.ts). */
+      #view > .ships-mode-line {
+        position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 18px; line-height: 18px; padding: 0 10px;
+        overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
+        background: var(--panel); border-top: 1px solid var(--line); pointer-events: none;
+      }
+      /* Mode-line items (src/ui/workspace/mode-line-items.ts): a thin divider between values instead of a dot. */
+      .ml-item + .ml-item { margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--line2); }
+      /* Palette strip (module panel, src/ui/studio/panels/palette-panel.ts) */
+      .pal-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 7px; font-size: 11px; }
+      .pal-cur { display: flex; align-items: center; gap: 6px; }
+      .pal-chip { width: 26px; height: 22px; border: 1px solid var(--line2); border-radius: 2px; flex: none; }
+      .pal-cur input { flex: 1; min-width: 0; font-family: var(--mono, monospace); font-size: 11px; }
+      .pal-sec { color: var(--dim); font-size: 10.5px; margin-top: 2px; }
+      .pal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16px, 1fr)); gap: 2px; }
+      .pal-sw { aspect-ratio: 1; min-width: 0; min-height: 0; height: auto; padding: 0; border: 1px solid #0009; border-radius: 1px; cursor: pointer; }
+      .pal-sw[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+      .pal-sw:focus-visible { outline: 2px solid var(--text); outline-offset: -1px; }
+      .pal-picker .cp-wrap { margin: 0; }
+      /* Brush window (module panel, src/ui/studio/panels/brush-panel.ts) */
+      .brush-win { display: flex; flex-direction: column; gap: 5px; padding: 6px 7px; font-size: 11px; }
+      .brush-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .brush-lbl { flex: 0 0 52px; color: var(--dim); }
+      .brush-row input[type="range"] { flex: 1; min-width: 0; }
+      .brush-row select { flex: 1; min-width: 0; }
+      .brush-val { flex: 0 0 34px; text-align: right; color: var(--dim); }
+      .brush-sizes { flex: 1; display: flex; }
+      .brush-sizes button { flex: 1; min-width: 0; padding: 1px 0; }
+      .brush-sizes button[aria-pressed="true"], #st-shade-dir button[aria-pressed="true"] { background: var(--accent); color: #111; }
+      #st-brush-px { width: 40px; flex: none; }
+      .brush-check { gap: 5px; }
+      .st-canvas-wrap { padding: 6px; border-bottom: 1px solid var(--line); overflow: auto; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; flex: 1; min-height: 200px; background: var(--canvas-bg, #3a3a40); }
       #st-canvas, #st-atlas-canvas { image-rendering: pixelated; border: 1px solid var(--line2); cursor: crosshair; }
+      /* Auto margins centre the texture while it fits and fall to 0 when it is zoomed past the view, so every edge
+         stays reachable by scrolling (centring with align-items would push the left edge out of reach). */
+      .st-canvas-wrap > #st-canvas { flex: none; margin: 0 auto; }
+      .st-canvas-wrap > #st-px-readout { align-self: stretch; }
       #st-atlas-canvas { cursor: pointer; }
       .st-texlist { border-top: 1px solid var(--line); padding: 5px 7px; background: var(--panel); display: grid; gap: 3px; }
       .st-texitem { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel2); font-size: 11px; cursor: pointer; }
@@ -668,6 +743,22 @@
       .tp-rail button:hover { color: var(--text); background: var(--panel3); border-color: var(--line2); }
       .tp-rail button.on { color: #fff; background: var(--sel); border-color: var(--accent); }
       .tp-stage-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+      /* One-row command toolbar (src/ui/commands/command-toolbar.ts): what does not fit goes into More. */
+      .cmd-tb { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; overflow: hidden; min-width: 0; padding: 3px 6px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 10.5px; }
+      .cmd-tb:empty { display: none; }
+      .cmd-tb-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; min-width: 22px; padding: 0 5px; justify-content: center; white-space: nowrap; }
+      .cmd-tb-btn.on { background: var(--sel); box-shadow: inset 0 -2px 0 var(--accent); color: var(--text); }
+      .cmd-tb-sep { flex: none; width: 1px; height: 16px; margin: 0 3px; background: var(--line2); }
+      .cmd-tb-morewrap { position: relative; flex: none; margin-left: auto; }
+      .cmd-tb-more { height: 22px; padding: 0 6px; white-space: nowrap; }
+      .cmd-tb-menu { position: fixed; z-index: 1001; display: flex; flex-direction: column; min-width: 170px; padding: 4px 0; background: #1d2027; border: 1px solid var(--line2); box-shadow: 0 10px 28px rgba(0,0,0,0.55); }
+      .cmd-tb-menu[hidden] { display: none; }
+      .cmd-tb-menu .cmd-tb-btn { justify-content: flex-start; height: 24px; padding: 0 10px; background: transparent; border: 0; border-radius: 0; text-align: left; }
+      .cmd-tb-menu .cmd-tb-btn:hover:not(:disabled) { background: var(--panel2); }
+      /* The toolbar replaces the tool rail and the layer pills (kept, hidden, for code that still reads them). */
+      #st-pane-uv.has-cmd-toolbar #st-draw-tools, #st-pane-uv.has-cmd-toolbar #st-uv-layer-pills { display: none !important; }
+      /* Without the rail the canvas takes the whole row (the grid would otherwise squeeze it into the rail's 32 px track). */
+      #st-pane-uv.has-cmd-toolbar .tp-split { grid-template-columns: minmax(0, 1fr); }
       .tp-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 6px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 10.5px; color: var(--dim); }
       .tp-opts label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
       .tp-opts input[type=range] { width: 54px; accent-color: var(--accent); cursor: pointer; }
@@ -682,6 +773,8 @@
       .cp-wrap { display: flex; flex-direction: column; gap: 5px; padding: 6px; background: var(--panel); border-top: 1px solid var(--line); }
       .cp-sv-box { position: relative; width: 100%; height: 92px; border: 1px solid var(--line2); border-radius: 2px; overflow: hidden; cursor: crosshair; }
       .cp-sv { display: block; width: 100%; height: 100%; }
+      /* Short screens: a flatter colour square leaves the texture canvas room to fit at 2x or more. */
+      @media (max-height: 900px) { .cp-sv-box { height: 52px; } .cp-wrap { gap: 4px; padding: 5px 6px; } }
       .cp-sv-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; }
       .cp-bars { display: flex; align-items: center; gap: 6px; }
       .cp-chip { width: 24px; height: 24px; flex: none; border-radius: 2px; border: 1px solid var(--line2); background-image: linear-gradient(45deg, #2a2a30 25%, transparent 25%), linear-gradient(-45deg, #2a2a30 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2a30 75%), linear-gradient(-45deg, transparent 75%, #2a2a30 75%); background-size: 8px 8px; }
@@ -691,6 +784,7 @@
       .cp-inputs { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 3px; }
       .cp-hex-wrap { display: grid; grid-template-columns: 24px 1fr; align-items: center; background: #141417; border: 1px solid #2c2c34; border-radius: 2px; height: 20px; padding-left: 4px; font-size: 9.5px; color: var(--dim); }
       .cp-hex-wrap input { border: 0; background: transparent; color: var(--text); min-width: 0; width: 100%; font-size: 10.5px; padding: 0 3px; }
+      .cp-row-tag { display: flex; align-items: center; padding-left: 4px; font-size: 9.5px; color: var(--dim); letter-spacing: .04em; }
       .cp-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
       .cp-tabs button { flex: 1; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 2px 4px; font-size: 10.5px; color: var(--dim); min-height: 20px; }
       .cp-tabs button.on { color: var(--text); border-bottom-color: var(--accent); background: var(--panel2); }
@@ -722,6 +816,13 @@
       .st-vp-cams button#st-snap-grid.on { background: var(--sel); border-color: var(--accent); color: var(--text); }
       .st-vp-cams select { font-size: 11px; padding: 1px 2px; min-height: 0; height: 22px; }
       .st-vp-cams .st-vp-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: var(--line2); }
+      /* Narrow viewport (a wide UV editor beside it): toolbars wrap or drop their labels instead of running off the edge. */
+      .st-vp-cams { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 16px); }
+      @container stvp (max-width: 720px) {
+        .st-vp-dock { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+        .st-vp-dock button { font-size: 0; gap: 0; padding: 4px 6px; }
+        .st-vp-dock button svg { width: 14px; height: 14px; }
+      }
     
       /* ---- Desktop CAD layout: doc tabs, ribbon tabs, preferences, navigation bar, docking, IDE tree ---- */
       #app { grid-template-rows: 30px auto 1fr 22px !important; }
@@ -876,7 +977,8 @@
       #ws-studio .st-main.layout-2d > #st-vp-wrap { margin: 0 !important; border: 0 !important; }
       #ws-studio .st-col:last-child:not(.dock-zone-empty):not(.is-collapsed) { margin-left: var(--dock-inner-gap, 6px); }
       #st-pane-parts, #st-pane-block { display: flex; flex-direction: column; gap: var(--dock-inner-gap, 6px); min-height: 0; }
-      #st-pane-parts { flex: 1 1 auto; }
+      /* Never shrinks below its windows (they would spill over the ones below); the column scrolls instead. */
+      #st-pane-parts { flex: 1 0 auto; }
       #st-pane-parts:not(:has(.dock-panel:not(.dock-closed))),
       #st-pane-block:not(:has(.dock-panel:not(.dock-closed))) { display: none; }
       #ws-studio .st-center { border-radius: var(--dock-radius, 8px); border: 1px solid #2e2e36; overflow: hidden; }
@@ -1479,33 +1581,9 @@
             <input id="in-profile" type="file" accept=".json" hidden />
           </div>
           <main>
-        <aside class="left">
-          <div class="box">
-            <h2>Blocks in the structure</h2>
-            <div class="tabs"><button id="tab-id" class="on">By block</button><button id="tab-family">By material</button></div>
-            <input id="filter" type="text" placeholder="Filter blocks" />
-          </div>
-          <div id="rows" style="overflow:auto;flex:1"></div>
-        </aside>
+        <aside class="left" id="ships-left"></aside>
         <div id="view">
-          <div id="vhead">
-            <div class="toolbar rb-hook">
-              <div class="seg" id="tools">
-                <button data-tool="remap" class="on" title="Click a block to select its Minecraft type">Remap</button>
-                <button data-tool="place" title="Click a face to attach the selected Spacebox block">Place</button>
-                <button data-tool="erase" title="Click a block to remove it">Erase</button>
-              </div>
-              <div class="seg" id="cams">
-                <button id="cam-rotate" title="Turntable">Auto-Rotate</button>
-                <button data-view="fit">Fit</button>
-                <button data-view="front">Front</button>
-                <button data-view="top">Top</button>
-                <button data-view="side">Side</button>
-                <button data-view="iso">Iso</button>
-              </div>
-            </div>
-            <div id="stats"></div>
-          </div>
+          <div id="vhead"></div>
           <div id="hint">
             <span><kbd>LMB</kbd> Orbit</span><span><kbd>RMB</kbd> Pan</span><span><kbd>Wheel</kbd> Zoom</span>
             <span><kbd>R</kbd> Rotate Block</span><span><kbd>Ctrl+Z</kbd> Undo</span>
@@ -1514,43 +1592,7 @@
           <div id="demo">Demo preview (built-in block colors). Use Load GameSet for Spacebox textures.</div>
           <div id="drop">Drop a Minecraft structure</div>
         </div>
-        <aside class="right">
-          <div class="box">
-            <h2 id="pick-title">Remap</h2>
-            <div class="muted" id="pick-sub">Select a block on the left or click it in the 3D view.</div>
-            <div class="chips" id="remap-chips">
-              <button id="btn-auto" disabled>Automatic</button>
-              <button id="btn-air" disabled>Make Air</button>
-              <button id="btn-reset-rules" style="display:none">Reset all remaps</button>
-              <label><input id="chk-isolate" type="checkbox" /> Show only this</label>
-            </div>
-            <div class="chips"><label><input id="chk-multi" type="checkbox" /> Show multi-block</label></div>
-            <div id="place-ctl"></div>
-            <div id="states"></div>
-            <div id="picker"></div>
-          </div>
-          <div class="box">
-            <h2>Profile</h2>
-            <label class="f">Target <select id="sel-profile"><option value="ship">Spaceship / station</option><option value="asteroid">Asteroid / terrain</option></select></label>
-            <div class="ext-row"><label><input id="chk-chroma" type="checkbox" />ChromaHull Colors (16)</label><button id="btn-chroma-zip" title="Download ChromaHull Extension (.zip)">.zip</button></div>
-            <div class="ext-row"><label><input id="chk-aero" type="checkbox" />AeroShapes Slopes</label><button id="btn-aero-zip" title="Download AeroShapes Extension (.zip)">.zip</button></div>
-            <div class="ext-row"><label><input id="chk-doors" type="checkbox" />Blast Doors</label><button id="btn-doors-zip" title="Download Blast Doors Extension (.zip)">.zip</button></div>
-            <div id="shapes"></div>
-          </div>
-          <div class="box">
-            <h2>Cross-section (source coordinates)</h2>
-            <div class="crop" id="crop"></div>
-            <div class="chips"><button id="btn-crop-reset">Reset</button></div>
-            <label class="f"><span>Hollow</span><span><input id="chk-hollow" type="checkbox" /> thickness <input id="num-hollow" type="number" min="1" max="3" value="1" aria-label="Hollow wall thickness" /></span></label>
-            <label class="f"><span>Mirror Z</span><input id="chk-flip" type="checkbox" /></label>
-          </div>
-          <div class="box">
-            <h2>Structure info</h2>
-            <label class="f">Name <input id="meta-name" type="text" /></label>
-            <label class="f">Author <input id="meta-author" type="text" /></label>
-            <label class="f">Description <input id="meta-desc" type="text" /></label>
-          </div>
-        </aside>
+        <aside class="right" id="ships-right"></aside>
       </main>
         </section>
       </div>

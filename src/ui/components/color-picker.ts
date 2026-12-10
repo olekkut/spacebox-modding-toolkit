@@ -1,7 +1,7 @@
-// Docked inline HSV Color Picker + Hex/RGB + Contextual ("This Texture / Recent / Presets") swatches.
+// Docked inline HSV Color Picker + Hex/RGB/HSL + Contextual ("This Texture / Recent / Presets") swatches.
 import { extractTexturePalette, hsvToRgb, rgbToHsv } from '../../core/pixel-paint';
 
-const PRESET_COLORS: readonly string[] = [
+export const PRESET_COLORS: readonly string[] = [
   '#1b1e26', '#2b303a', '#434a57', '#677182', '#94a0b2', '#cfd8e3', '#f2f5fa', '#7a4b31',
   '#b86f43', '#e8a321', '#f5d24c', '#d95b2b', '#e04850', '#5ec27a', '#68f848', '#30e0ff',
   '#2f7fd1', '#7866e8', '#c66bf2', '#ff8c24', '#0e4f66', '#4a2323', '#3b4a26', '#ffffff',
@@ -18,12 +18,44 @@ const parseHex = (hex: string): [number, number, number] | null => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
+/** RGB 0-255 to HSL with hue 0-360 and saturation/lightness 0-100. */
+export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l * 100];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = max === rn ? ((gn - bn) / d) % 6 : max === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return [h, s * 100, l * 100];
+}
+
+/** HSL (hue 0-360, saturation/lightness 0-100) to RGB 0-255. */
+export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const sn = clamp(s, 0, 100) / 100;
+  const ln = clamp(l, 0, 100) / 100;
+  const hn = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+  const m = ln - c / 2;
+  const [r1, g1, b1] =
+    hn < 60 ? [c, x, 0] : hn < 120 ? [x, c, 0] : hn < 180 ? [0, c, x] : hn < 240 ? [0, x, c] : hn < 300 ? [x, 0, c] : [c, 0, x];
+  return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
+}
+
 export interface CompactColorPickerOptions {
   host: HTMLElement;
   initialColor?: string;
   initialOpacity?: number;
   onChange: (hex: string, opacity: number) => void;
   onPickTool?: () => void;
+  /** Show the This Texture / Recent / Palette swatch tabs (default true). Off where a window lists swatches itself. */
+  swatches?: boolean;
 }
 
 export class CompactColorPicker {
@@ -36,20 +68,29 @@ export class CompactColorPicker {
   private opacity = 1;
   private hex = '#e8a321';
   private activeTab: 'current' | 'recent' | 'presets' = 'current';
-  private currentPalette: string[] = [];
+  private currentPaletteCache: string[] | null = [];
+  private currentRgba: Uint8Array | null = null;
+  /** Colours of the texture being edited, worked out only when the "This Texture" tab shows them (a 2048 px texture is 4 million pixels). */
+  private get currentPalette(): string[] {
+    this.currentPaletteCache ??= this.currentRgba ? extractTexturePalette(this.currentRgba, 20) : [];
+    return this.currentPaletteCache;
+  }
   private recent: string[] = ['#e8a321', '#30e0ff', '#cfd8e3', '#2b303a', '#e04850', '#68f848'];
   private svCanvas!: HTMLCanvasElement;
   private hueInput!: HTMLInputElement;
   private alphaInput!: HTMLInputElement;
   private hexInput!: HTMLInputElement;
   private rgbInputs: HTMLInputElement[] = [];
+  private hslInputs: HTMLInputElement[] = [];
   private previewChip!: HTMLElement;
   private svMarker!: HTMLElement;
   private swatchBox!: HTMLElement;
   private draggingSv = false;
+  private showSwatches: boolean;
 
   constructor(opts: CompactColorPickerOptions) {
     this.host = opts.host;
+    this.showSwatches = opts.swatches !== false;
     this.onChange = opts.onChange;
     this.onPickTool = opts.onPickTool;
     this.opacity = clamp(opts.initialOpacity ?? 1, 0, 1);
@@ -94,7 +135,8 @@ export class CompactColorPicker {
   }
 
   public setCurrentTexture(rgba: Uint8Array | null | undefined): void {
-    this.currentPalette = rgba ? extractTexturePalette(rgba, 20) : [];
+    this.currentRgba = rgba ?? null;
+    this.currentPaletteCache = null;
     if (this.activeTab === 'current') this.renderSwatches();
   }
 
@@ -119,12 +161,18 @@ export class CompactColorPicker {
           <label class="st-axis ay"><span>G</span><input type="number" class="cp-g" min="0" max="255" /></label>
           <label class="st-axis az"><span>B</span><input type="number" class="cp-b" min="0" max="255" /></label>
         </div>
-        <div class="cp-tabs">
+        <div class="cp-inputs cp-hsl">
+          <span class="cp-row-tag" title="Hue in degrees, saturation and lightness in %">HSL</span>
+          <label class="st-axis" title="Hue (0-360)"><span>H</span><input type="number" class="cp-h" min="0" max="360" /></label>
+          <label class="st-axis" title="Saturation (0-100%)"><span>S</span><input type="number" class="cp-s" min="0" max="100" /></label>
+          <label class="st-axis" title="Lightness (0-100%)"><span>L</span><input type="number" class="cp-l" min="0" max="100" /></label>
+        </div>
+        <div class="cp-tabs"${this.showSwatches ? '' : ' style="display:none"'}>
           <button type="button" data-cptab="current" class="on">This Texture</button>
           <button type="button" data-cptab="recent">Recent</button>
           <button type="button" data-cptab="presets">Palette</button>
         </div>
-        <div class="cp-swatches"></div>
+        <div class="cp-swatches"${this.showSwatches ? '' : ' style="display:none"'}></div>
       </div>
     `;
 
@@ -134,6 +182,7 @@ export class CompactColorPicker {
     this.alphaInput = this.host.querySelector('.cp-alpha') as HTMLInputElement;
     this.hexInput = this.host.querySelector('.cp-hex') as HTMLInputElement;
     this.rgbInputs = ['.cp-r', '.cp-g', '.cp-b'].map((sel) => this.host.querySelector(sel) as HTMLInputElement);
+    this.hslInputs = ['.cp-h', '.cp-s', '.cp-l'].map((sel) => this.host.querySelector(sel) as HTMLInputElement);
     this.previewChip = this.host.querySelector('.cp-chip') as HTMLElement;
     this.swatchBox = this.host.querySelector('.cp-swatches') as HTMLElement;
 
@@ -194,6 +243,21 @@ export class CompactColorPicker {
       this.recordRecent(this.hex);
     };
     this.rgbInputs.forEach((inp) => inp.addEventListener('change', onRgb));
+
+    const onHsl = () => {
+      const hh = clamp(Number(this.hslInputs[0]?.value) || 0, 0, 360);
+      const ss = clamp(Number(this.hslInputs[1]?.value) || 0, 0, 100);
+      const ll = clamp(Number(this.hslInputs[2]?.value) || 0, 0, 100);
+      const [r, g, b] = hslToRgb(hh, ss, ll);
+      this.setColor(toHex(r, g, b), this.opacity);
+      // Greys carry no hue in RGB; keep the one that was typed.
+      if (ss === 0 || ll === 0 || ll === 100) {
+        this.h = hh % 360;
+        this.syncUi();
+      }
+      this.recordRecent(this.hex);
+    };
+    this.hslInputs.forEach((inp) => inp?.addEventListener('change', onHsl));
 
     this.host.querySelector('.cp-eye-btn')?.addEventListener('click', () => this.onPickTool?.());
 
@@ -271,6 +335,11 @@ export class CompactColorPicker {
     if (this.rgbInputs[0]) this.rgbInputs[0].value = String(r);
     if (this.rgbInputs[1]) this.rgbInputs[1].value = String(g);
     if (this.rgbInputs[2]) this.rgbInputs[2].value = String(b);
+    const [hh, ss, ll] = rgbToHsl(r, g, b);
+    const hueOut = ss > 0 ? hh : this.h;
+    if (this.hslInputs[0]) this.hslInputs[0].value = String(Math.round(hueOut) % 360);
+    if (this.hslInputs[1]) this.hslInputs[1].value = String(Math.round(ss));
+    if (this.hslInputs[2]) this.hslInputs[2].value = String(Math.round(ll));
     this.previewChip.style.background = `rgba(${r},${g},${b},${this.opacity.toFixed(2)})`;
   }
 

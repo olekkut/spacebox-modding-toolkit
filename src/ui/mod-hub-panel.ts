@@ -1,6 +1,11 @@
 // Workspace 1: Spacebox-style Mod Pack & Atlas Hub
 // Modeled cleanly after Spacebox's built-in GameSet & Texture Pack Editor (Overview, Blocks, Atlases, All Files),
 // directly connected to the shared StudioStore (3D Model & Paint + Ship Builder).
+import { modSectionPanels, type SectionPanelDef, type SectionPanelInstance } from './mod/section-panels';
+import { mountPanel } from './workspace/panel';
+import { ModLayoutController } from './mod/mod-layout';
+import { createModState, type EntryActions, type ModState } from './mod/mod-state';
+import { bridgeField } from './state/slice';
 import {
   STUDIO_PRESETS,
   compileProjectToObj,
@@ -20,29 +25,12 @@ import { escapeHtml } from '../core/syntax-highlight';
 import { resolveMobAsset } from '../core/mobs';
 import { StudioStore } from './studio-store';
 import { iconSvg, ribbonIconSvg } from './components/icons';
-import { preserveRender } from './components/render-preserve';
 import { MobPreview } from './preview/mob-preview';
 import { releaseHiddenPreviews } from './preview/preview-utils';
 import { installRefDecorations } from './components/autocomplete';
 import { installFieldMenus } from './components/field-menu';
 import { installFieldTooltips } from './components/field-help-tooltip';
 import type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
-import { PlayerPanel } from './panels/player-panel';
-import { ItemsPanel } from './panels/items-panel';
-import { ProjectilesPanel } from './panels/projectiles-panel';
-import { MobsPanel } from './panels/mobs-panel';
-import { RecipesPanel } from './panels/recipes-panel';
-import { DisassemblyPanel } from './panels/disassembly-panel';
-import { LootPanel } from './panels/loot-panel';
-import { TutorialsPanel } from './panels/tutorials-panel';
-import { GenerationPanel } from './panels/generation-panel';
-import { ShipsConfigPanel } from './panels/ships-config-panel';
-import { SoundsPanel } from './panels/sounds-panel';
-import { OverviewPanel } from './panels/overview-panel';
-import { BlocksPanel } from './panels/blocks-panel';
-import { AtlasesPanel } from './panels/atlases-panel';
-import { AllFilesPanel } from './panels/all-files-panel';
-import { TexturePackPanel } from './panels/texture-pack-panel';
 import { Splitter, attachCollapsibleBoxes, attachNumericScrubbing } from './components/splitter';
 
 export type { ModHubSection, ModHubCallbacks } from './mod-hub-types';
@@ -58,28 +46,20 @@ function computeIconSig(bytes: Uint8Array): number {
 
 export class ModPackHubPanel {
   private section: ModHubSection = 'overview';
+  /** Open section and selected entries, shared with the ribbon commands and plugins (src/ui/mod/mod-state.ts). */
+  readonly state: ModState = createModState();
+  /** Sections that are module panels (src/ui/mod/section-panels.ts), and the ones mounted so far. */
+  private sectionDefs = new Map<ModHubSection, SectionPanelDef>();
+  private sectionPanels = new Map<ModHubSection, SectionPanelInstance>();
+  private mountingSections = new Set<ModHubSection>();
+  /** The section list's layout (open, folded or automatic); set when the hub is first mounted. */
+  layout: ModLayoutController | null = null;
 
   // Milestone 2 panels
-  private playerPanel: PlayerPanel | null = null;
-  private itemsPanel: ItemsPanel | null = null;
-  private projectilesPanel: ProjectilesPanel | null = null;
-  private mobsPanel: MobsPanel | null = null;
 
   // Milestone 3 panels
-  private recipesPanel: RecipesPanel | null = null;
-  private disassemblyPanel: DisassemblyPanel | null = null;
-  private lootPanel: LootPanel | null = null;
-  private tutorialsPanel: TutorialsPanel | null = null;
 
   // Milestone 4 panels
-  private overviewPanel: OverviewPanel | null = null;
-  private blocksPanel: BlocksPanel | null = null;
-  private shipsConfigPanel: ShipsConfigPanel | null = null;
-  private generationPanel: GenerationPanel | null = null;
-  private soundsPanel: SoundsPanel | null = null;
-  private atlasesPanel: AtlasesPanel | null = null;
-  private allFilesPanel: AllFilesPanel | null = null;
-  private texturePackPanel: TexturePackPanel | null = null;
 
   private cachedEntries: WorkspaceFileEntry[] | null = null;
   private workspaceRev = 0;
@@ -100,7 +80,14 @@ export class ModPackHubPanel {
   private stopFieldMenus: (() => void) | null = null;
   private unsub: (() => void) | null = null;
 
-  constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {}
+  constructor(private root: HTMLElement, private store: StudioStore, private cb: ModHubCallbacks) {
+    for (const def of modSectionPanels(store, cb, this.state)) this.sectionDefs.set(def.section, def);
+    // `section` reads and writes the shared slice; the nav and the section frames follow it.
+    bridgeField(this, 'section', this.state.section, 'section');
+    this.state.section.on(() => {
+      if (this.mounted) this.syncSectionVisibility();
+    });
+  }
 
   mount(section?: ModHubSection): void {
     if (!this.mounted) {
@@ -111,6 +98,7 @@ export class ModPackHubPanel {
           this.store.getFileBytes(path),
       );
       this.renderShell();
+      this.layout = new ModLayoutController(this.root);
       this.bindEvents();
       this.unsub = this.store.subscribe((kind) => {
         if (kind !== 'saved') {
@@ -158,6 +146,11 @@ export class ModPackHubPanel {
     this.syncAll(true);
   }
 
+  /** Whether `section` is one of the Mod IDE's sections. */
+  hasSection(section: string): section is ModHubSection {
+    return this.sectionDefs.has(section as ModHubSection);
+  }
+
   setSection(sec: ModHubSection): void {
     this.section = sec;
     this.store.activeSection = sec;
@@ -165,6 +158,17 @@ export class ModPackHubPanel {
     // At most the visible section keeps a WebGL context: free the ones of sections that were just hidden.
     releaseHiddenPreviews();
     this.syncAll(true, true);
+  }
+
+  /** A section mounted as a module panel, or null (not a panel yet, or not visited yet). */
+  sectionPanel(section: ModHubSection): SectionPanelInstance | null {
+    return this.sectionPanels.get(section) ?? null;
+  }
+
+  /** The open section's list actions, for the Mod IDE commands; null when the section has none (yet). */
+  entryActions(): EntryActions | null {
+    if (!this.active || !this.mounted) return null;
+    return this.sectionPanels.get(this.section)?.entryActions() ?? null;
   }
 
   private q<T extends HTMLElement>(sel: string): T {
@@ -195,22 +199,22 @@ export class ModPackHubPanel {
 
       <div class="mh-body">
         <nav class="mh-nav" id="mh-nav" aria-label="Mod Sections">
-          <button type="button" data-sec="overview" class="on"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('overview', 14)}Overview</span><small id="mh-nav-cfg">config.json</small></button>
-          <button type="button" data-sec="player"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('player', 14)}Player</span><small id="mh-nav-player">stats</small></button>
-          <button type="button" data-sec="blocks"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('cube', 14)}Blocks</span><small id="mh-nav-blocks">26</small></button>
-          <button type="button" data-sec="items"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('items', 14)}Items</span><small id="mh-nav-items">0</small></button>
-          <button type="button" data-sec="projectiles"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('projectile', 14)}Projectiles</span><small id="mh-nav-projectiles">0</small></button>
-          <button type="button" data-sec="recipes"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('recipe', 14)}Recipes</span><small id="mh-nav-recipes">-</small></button>
-          <button type="button" data-sec="disassembly"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('disassembly', 14)}Disassembly</span><small id="mh-nav-disassembly">-</small></button>
-          <button type="button" data-sec="loot"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('loot', 14)}Loot</span><small id="mh-nav-loot">-</small></button>
-          <button type="button" data-sec="mobs"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('mob', 14)}Mobs</span><small id="mh-nav-mobs">0</small></button>
-          <button type="button" data-sec="ships"><span style="display:inline-flex;align-items:center;gap:6px;">${ribbonIconSvg('ship', 14)}Ships</span><small id="mh-nav-ships">-</small></button>
-          <button type="button" data-sec="generation"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('generation', 14)}Generation</span><small id="mh-nav-generation">-</small></button>
-          <button type="button" data-sec="tutorials"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('tutorial', 14)}Tutorials</span><small id="mh-nav-tutorials">-</small></button>
-          <button type="button" data-sec="sounds"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('sound', 14)}Sounds</span><small id="mh-nav-sounds">-</small></button>
-          <button type="button" data-sec="atlases"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('atlas', 14)}Atlases</span><small id="mh-nav-atlases">66</small></button>
-          <button type="button" data-sec="files"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('folder', 14)}All files</span><small id="mh-nav-files">-</small></button>
-          <button type="button" data-sec="pack"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('texturePack', 14)}Texture Pack</span><small id="mh-nav-pack">-</small></button>
+          <button type="button" data-sec="overview" data-label="Overview" class="on"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('overview', 14)}Overview</span><small id="mh-nav-cfg">config.json</small></button>
+          <button type="button" data-sec="player" data-label="Player"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('player', 14)}Player</span><small id="mh-nav-player">stats</small></button>
+          <button type="button" data-sec="blocks" data-label="Blocks"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('cube', 14)}Blocks</span><small id="mh-nav-blocks">26</small></button>
+          <button type="button" data-sec="items" data-label="Items"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('items', 14)}Items</span><small id="mh-nav-items">0</small></button>
+          <button type="button" data-sec="projectiles" data-label="Projectiles"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('projectile', 14)}Projectiles</span><small id="mh-nav-projectiles">0</small></button>
+          <button type="button" data-sec="recipes" data-label="Recipes"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('recipe', 14)}Recipes</span><small id="mh-nav-recipes">-</small></button>
+          <button type="button" data-sec="disassembly" data-label="Disassembly"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('disassembly', 14)}Disassembly</span><small id="mh-nav-disassembly">-</small></button>
+          <button type="button" data-sec="loot" data-label="Loot"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('loot', 14)}Loot</span><small id="mh-nav-loot">-</small></button>
+          <button type="button" data-sec="mobs" data-label="Mobs"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('mob', 14)}Mobs</span><small id="mh-nav-mobs">0</small></button>
+          <button type="button" data-sec="ships" data-label="Ships"><span style="display:inline-flex;align-items:center;gap:6px;">${ribbonIconSvg('ship', 14)}Ships</span><small id="mh-nav-ships">-</small></button>
+          <button type="button" data-sec="generation" data-label="Generation"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('generation', 14)}Generation</span><small id="mh-nav-generation">-</small></button>
+          <button type="button" data-sec="tutorials" data-label="Tutorials"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('tutorial', 14)}Tutorials</span><small id="mh-nav-tutorials">-</small></button>
+          <button type="button" data-sec="sounds" data-label="Sounds"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('sound', 14)}Sounds</span><small id="mh-nav-sounds">-</small></button>
+          <button type="button" data-sec="atlases" data-label="Atlases"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('atlas', 14)}Atlases</span><small id="mh-nav-atlases">66</small></button>
+          <button type="button" data-sec="files" data-label="All files"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('folder', 14)}All files</span><small id="mh-nav-files">-</small></button>
+          <button type="button" data-sec="pack" data-label="Texture Pack"><span style="display:inline-flex;align-items:center;gap:6px;">${iconSvg('texturePack', 14)}Texture Pack</span><small id="mh-nav-pack">-</small></button>
         </nav>
 
         <!-- Section: Overview -->
@@ -266,7 +270,7 @@ export class ModPackHubPanel {
       <div id="mh-starter-modal" class="st-modal" role="dialog" aria-modal="true" aria-label="New 3D Block">
         <div class="st-cardbox">
           <h2>Create a New 3D Block</h2>
-          <div class="muted" style="font-size:12px">Pick a starter silhouette — you can refine its 3D boxes, cylinders, pivots, and pixel textures immediately.</div>
+          <div class="muted" style="font-size:12px">Pick a starter shape, then edit its boxes, cylinders, pivots and pixel textures.</div>
           <div class="st-cards" id="mh-tpl-cards">${starterCards}</div>
           <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">
             <button id="mh-tpl-cancel" type="button">Cancel</button>
@@ -443,9 +447,8 @@ export class ModPackHubPanel {
   }
 
   private getFastFileCount(): number {
-    if (this.allFilesPanel) {
-      return this.allFilesPanel.getFileCount();
-    }
+    const files = this.sectionPanels.get('files')?.count?.();
+    if (files !== undefined) return files;
     if (this.cachedEntries) {
       return this.cachedEntries.length;
     }
@@ -561,160 +564,28 @@ export class ModPackHubPanel {
     this.renderHeader();
     let reusedCachedDom = false;
 
-    if (this.section === 'overview') {
-      if (!this.overviewPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-overview');
-        this.overviewPanel = new OverviewPanel(wrap, this.store, this.cb);
-        preserveRender(this.overviewPanel as never, wrap);
+    const def = this.sectionDefs.get(this.section);
+    if (def) {
+      const mounted = this.sectionPanels.get(this.section);
+      if (mounted) {
+        if (mounted.refresh(fromTabSwitch)) reusedCachedDom = true;
+      } else if (!this.mountingSections.has(this.section)) {
+        // A first draw can change the store (Blocks fills in its initial data), which syncs the hub again before
+        // the panel is recorded; without this guard that sync would mount a second copy into the same frame.
+        const section = this.section;
+        const host = this.sectionEls.get(section) ?? this.q<HTMLElement>(`#mh-sec-${section}`);
+        this.mountingSections.add(section);
+        try {
+          const inst = host ? mountPanel(def, host, this.cb.onError) : null;
+          if (inst) this.sectionPanels.set(section, inst as SectionPanelInstance);
+        } finally {
+          this.mountingSections.delete(section);
+        }
       }
-      this.overviewPanel.render();
-    } else if (this.section === 'player') {
-      if (!this.playerPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-player');
-        this.playerPanel = new PlayerPanel(wrap, this.store, this.cb);
-        preserveRender(this.playerPanel as never, wrap);
-        this.playerPanel.mount();
-      } else {
-        this.playerPanel.render();
-      }
-    } else if (this.section === 'blocks') {
-      if (!this.blocksPanel) {
-        const wrap = this.sectionEls.get('blocks') ?? this.q<HTMLElement>('#mh-sec-blocks');
-        this.blocksPanel = new BlocksPanel(wrap, this.store, this.cb);
-        preserveRender(this.blocksPanel as never, wrap);
-        this.blocksPanel.mount();
-      } else if (fromTabSwitch && this.blocksPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.blocksPanel.render();
-      }
-    } else if (this.section === 'items') {
-      if (!this.itemsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-items');
-        this.itemsPanel = new ItemsPanel(wrap, this.store, this.cb);
-        preserveRender(this.itemsPanel as never, wrap);
-        this.itemsPanel.mount();
-      } else if (fromTabSwitch && this.itemsPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.itemsPanel.render();
-      }
-    } else if (this.section === 'projectiles') {
-      if (!this.projectilesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-projectiles');
-        this.projectilesPanel = new ProjectilesPanel(wrap, this.store, this.cb);
-        preserveRender(this.projectilesPanel as never, wrap);
-        this.projectilesPanel.mount();
-      } else {
-        this.projectilesPanel.render();
-      }
-    } else if (this.section === 'mobs') {
-      if (!this.mobsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-mobs');
-        this.mobsPanel = new MobsPanel(wrap, this.store, this.cb);
-        preserveRender(this.mobsPanel as never, wrap);
-        this.mobsPanel.mount();
-      } else {
-        this.mobsPanel.render();
-      }
-    } else if (this.section === 'ships') {
-      if (!this.shipsConfigPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-ships');
-        this.shipsConfigPanel = new ShipsConfigPanel(wrap, this.store, this.cb);
-        preserveRender(this.shipsConfigPanel as never, wrap);
-        this.shipsConfigPanel.mount();
-      } else {
-        this.shipsConfigPanel.render();
-      }
-    } else if (this.section === 'recipes') {
-      if (!this.recipesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-recipes');
-        this.recipesPanel = new RecipesPanel(wrap, this.store, this.cb);
-        preserveRender(this.recipesPanel as never, wrap);
-        this.recipesPanel.mount();
-      } else if (fromTabSwitch && this.recipesPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.recipesPanel.render();
-      }
-    } else if (this.section === 'disassembly') {
-      if (!this.disassemblyPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-disassembly');
-        this.disassemblyPanel = new DisassemblyPanel(wrap, this.store, this.cb);
-        preserveRender(this.disassemblyPanel as never, wrap);
-        this.disassemblyPanel.mount();
-      } else {
-        this.disassemblyPanel.render();
-      }
-    } else if (this.section === 'loot') {
-      if (!this.lootPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-loot');
-        this.lootPanel = new LootPanel(wrap, this.store, this.cb);
-        preserveRender(this.lootPanel as never, wrap);
-        this.lootPanel.mount();
-      } else {
-        this.lootPanel.render();
-      }
-    } else if (this.section === 'generation') {
-      if (!this.generationPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-generation');
-        this.generationPanel = new GenerationPanel(wrap, this.store, this.cb);
-        preserveRender(this.generationPanel as never, wrap);
-        this.generationPanel.render();
-      } else if (fromTabSwitch && this.generationPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.generationPanel.render();
-      }
-    } else if (this.section === 'tutorials') {
-      if (!this.tutorialsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-tutorials');
-        this.tutorialsPanel = new TutorialsPanel(wrap, this.store, this.cb);
-        preserveRender(this.tutorialsPanel as never, wrap);
-        this.tutorialsPanel.mount();
-      } else {
-        this.tutorialsPanel.render();
-      }
-    } else if (this.section === 'sounds') {
-      if (!this.soundsPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-sounds');
-        this.soundsPanel = new SoundsPanel(wrap, this.store, this.cb);
-        preserveRender(this.soundsPanel as never, wrap);
-      }
-      this.soundsPanel.render();
-    } else if (this.section === 'atlases') {
-      if (!this.atlasesPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-atlases');
-        this.atlasesPanel = new AtlasesPanel(wrap, this.store, this.cb);
-        preserveRender(this.atlasesPanel as never, wrap);
-        this.atlasesPanel.render();
-      } else if (fromTabSwitch && this.atlasesPanel.activateCached()) {
-        reusedCachedDom = true;
-      } else {
-        this.atlasesPanel.render();
-      }
-    } else if (this.section === 'files') {
-      const filesBadge = this.navBadges.get('mh-nav-files');
-      if (!this.allFilesPanel) {
-        const wrap = this.sectionEls.get('files') ?? this.q<HTMLElement>('#mh-sec-files');
-        this.allFilesPanel = new AllFilesPanel(wrap, this.store, this.cb);
-        preserveRender(this.allFilesPanel as never, wrap);
-        this.allFilesPanel.render();
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-      } else if (fromTabSwitch && this.allFilesPanel.activateCached()) {
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-        reusedCachedDom = true;
-      } else {
-        this.allFilesPanel.render();
-        if (filesBadge) filesBadge.textContent = String(this.allFilesPanel.getFileCount());
-      }
-    } else if (this.section === 'pack') {
-      if (!this.texturePackPanel) {
-        const wrap = this.q<HTMLElement>('#mh-sec-pack');
-        this.texturePackPanel = new TexturePackPanel(wrap, this.store, this.cb);
-        preserveRender(this.texturePackPanel as never, wrap);
-      }
-      this.texturePackPanel.render();
+      // Sections that count something (All Files) keep their nav badge current.
+      const count = this.sectionPanels.get(this.section)?.count?.();
+      const badge = this.navBadges.get(`mh-nav-${this.section}`);
+      if (count !== undefined && badge) badge.textContent = String(count);
     }
 
     if (reusedCachedDom) {
@@ -826,6 +697,8 @@ export class ModPackHubPanel {
   }
 
   destroy(): void {
+    this.layout?.dispose();
+    this.layout = null;
     this.stopDecorations?.();
     this.stopDecorations = null;
     this.stopFieldMenus?.();
@@ -847,23 +720,8 @@ export class ModPackHubPanel {
     this.lastIconBytes = null;
     this.lastIconSig = 0;
     MobPreview.setDefaultAssetResolver(null);
-    this.playerPanel?.destroy();
-    this.itemsPanel?.destroy();
-    this.projectilesPanel?.destroy();
-    this.mobsPanel?.destroy();
-    this.shipsConfigPanel?.destroy();
-    this.recipesPanel?.destroy();
-    this.disassemblyPanel?.destroy();
-    this.lootPanel?.destroy();
-    this.generationPanel?.destroy();
-    this.tutorialsPanel?.destroy();
-    this.soundsPanel?.destroy();
-    this.overviewPanel?.destroy();
-    this.blocksPanel?.destroy();
-    this.atlasesPanel?.destroy();
-    this.allFilesPanel?.destroy();
-    this.texturePackPanel?.destroy();
-    this.texturePackPanel = null;
+    for (const p of this.sectionPanels.values()) p.dispose();
+    this.sectionPanels.clear();
   }
 }
 
