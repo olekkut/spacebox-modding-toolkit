@@ -412,3 +412,23 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     `Layout: <label>` command that sets the section list (`modLayoutPresetCommands` in `src/ui/mod/mod-plugins.ts`).
   - [x] Mode toolbar: not needed. The sections have no modes of their own; each section's own toolbar row (and the
     Mod ribbon, which now runs commands) already plays that part. Revisit if a section grows modes.
+
+### Ship Builder
+
+The same steps once more, scaled to what the Ship Builder has. Today it is one closure controller
+(`src/ui/ships/ship-builder-panel.ts`) over a core (`ship-builder-core.ts`) and a fixed template in `index.html`
+(`#ws-ships`): source rows on the left, the viewport with its tool and camera bars in the middle, and the block
+picker, shapes, crop and blueprint settings on the right. Every Ships ribbon button clicks a control by its selector.
+
+- [x] 1. Command registry (`src/ui/ships/ship-commands.ts`): one `ships.*` command per Ships ribbon button (20),
+  calling the controller's `actions` (`ShipActions`) instead of clicking controls. Tools, Hollow, Mirror Z and
+  Auto-Rotate are lit from the builder's own state; Undo, Redo, Save Profile and Export are greyed out like their
+  buttons. The Ships ribbon uses `{ command }` targets. The builder's keyboard shortcuts stay where they are.
+- [ ] 2. Shared state (`src/ui/ships/ship-state.ts`): slices for the tool, the selection (the picked source row and
+  the block to place) and the view (auto-rotate), so the panels and commands read one place and hear changes.
+- [ ] 3. Panels: the source list, the viewport bars and the settings column build their own DOM as module panels
+  (the panel contract), and the `#ws-ships` template shrinks to the frames.
+- [ ] 4. Layout presets: the source list and the settings column open or folded, as presets with commands, saved.
+- [ ] 5. Mode line: the tool, the picked source block and the block counts in one line under the viewport.
+- [ ] 6. Plugin API: `env.ships` (state views, `runCommand` for `ships.*` ids) and layout presets with
+  `workspace: 'ships'`; how-to in `docs/EXTENSIONS.md`.

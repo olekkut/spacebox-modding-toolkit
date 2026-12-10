@@ -471,66 +471,73 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     toastTimer = window.setTimeout(() => { $('toast').classList.remove('on', 'done'); noteEl.style.display = 'none'; }, 30000);
   }
 
+  const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
+  /** Exports the structure as a Spacebox .sbs blueprint (the Export button and the ribbon run this). */
+  async function exportSbs(): Promise<void> {
+    const f = S.final;
+    if (!f) return;
+    const name = ($('meta-name') as HTMLInputElement).value.trim() || 'Structure';
+    const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
+    openToast();
+    const reporter = globalProgress.beginTask({
+      label: `Exporting ${file}`,
+      scope: 'viewport',
+      targetId: 'view',
+      progress: 0,
+    });
+    const stepProgress = async (pct: number, text: string): Promise<void> => {
+      reporter.update(pct, text);
+      await progress(pct, text);
+    };
+    try {
+      await stepProgress(20, 'Rendering clean 3D thumbnail...');
+      const thumb = await thumbnail();
+      await stepProgress(60, 'Packing chunks & compressing .sbs...');
+      const bytes = writeSbs(f, {
+        id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
+        name,
+        author: ($('meta-author') as HTMLInputElement).value,
+        description: ($('meta-desc') as HTMLInputElement).value,
+        gameVersion: S.gameSet.version,
+        gamesets: [
+          S.gameSet.modId,
+          ...(usesMod(f, CHROMA_MOD_ID) ? [CHROMA_MOD_ID] : []),
+          ...(usesMod(f, AERO_MOD_ID) ? [AERO_MOD_ID] : []),
+          ...(usesMod(f, DOORS_MOD_ID) ? [DOORS_MOD_ID] : []),
+          ...(S.syncModToShips && studioStore.workspace.modId && studioStore.workspace.modId !== S.gameSet.modId && usesMod(f, studioStore.workspace.modId)
+            ? [studioStore.workspace.modId] : []),
+        ],
+        voidName: `${S.gameSet.modId}:void`,
+        picture: thumb.bytes,
+      });
+      lastBytes = { bytes, name: file };
+      await stepProgress(90, 'Starting browser download...');
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
+      await stepProgress(100, 'Export complete!');
+      finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
+      cb.onStatus(`Exported ${file}`);
+    } catch (e) {
+      $('toast').classList.remove('on', 'done');
+      ($('toast-note') as HTMLElement).style.display = 'none';
+      cb.onFail(`Export failed: ${describe(e)}`);
+    } finally {
+      reporter.finish();
+    }
+
+  }
+
   function bindExportAndToastControls(): void {
     $('toast-x').addEventListener('click', () => { $('toast').classList.remove('on', 'done'); ($('toast-note') as HTMLElement).style.display = 'none'; });
     $('toast-dl').addEventListener('click', () => { if (lastBytes) downloadBlob(new Blob([lastBytes.bytes as BlobPart], { type: 'application/octet-stream' }), lastBytes.name); });
-    const describe = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
 
-    $('btn-export').addEventListener('click', async () => {
-      const f = S.final;
-      if (!f) return;
-      const name = ($('meta-name') as HTMLInputElement).value.trim() || 'Structure';
-      const file = (name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Structure') + '.sbs';
-      openToast();
-      const reporter = globalProgress.beginTask({
-        label: `Exporting ${file}`,
-        scope: 'viewport',
-        targetId: 'view',
-        progress: 0,
-      });
-      const stepProgress = async (pct: number, text: string): Promise<void> => {
-        reporter.update(pct, text);
-        await progress(pct, text);
-      };
-      try {
-        await stepProgress(20, 'Rendering clean 3D thumbnail...');
-        const thumb = await thumbnail();
-        await stepProgress(60, 'Packing chunks & compressing .sbs...');
-        const bytes = writeSbs(f, {
-          id: name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'structure',
-          name,
-          author: ($('meta-author') as HTMLInputElement).value,
-          description: ($('meta-desc') as HTMLInputElement).value,
-          gameVersion: S.gameSet.version,
-          gamesets: [
-            S.gameSet.modId,
-            ...(usesMod(f, CHROMA_MOD_ID) ? [CHROMA_MOD_ID] : []),
-            ...(usesMod(f, AERO_MOD_ID) ? [AERO_MOD_ID] : []),
-            ...(usesMod(f, DOORS_MOD_ID) ? [DOORS_MOD_ID] : []),
-            ...(S.syncModToShips && studioStore.workspace.modId && studioStore.workspace.modId !== S.gameSet.modId && usesMod(f, studioStore.workspace.modId)
-              ? [studioStore.workspace.modId] : []),
-          ],
-          voidName: `${S.gameSet.modId}:void`,
-          picture: thumb.bytes,
-        });
-        lastBytes = { bytes, name: file };
-        await stepProgress(90, 'Starting browser download...');
-        downloadBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), file);
-        await stepProgress(100, 'Export complete!');
-        finishToast({ file, sizeKb: Math.max(1, Math.round(bytes.length / 1024)), blocks: countBlocks(f), chunks: chunkCount(f), thumb: thumb.url });
-        cb.onStatus(`Exported ${file}`);
-      } catch (e) {
-        $('toast').classList.remove('on', 'done');
-        ($('toast-note') as HTMLElement).style.display = 'none';
-        cb.onFail(`Export failed: ${describe(e)}`);
-      } finally {
-        reporter.finish();
-      }
-    });
+    $('btn-export').addEventListener('click', () => void exportSbs());
   }
 
   // ---------- procedural 3D SDF / WorldEdit generator modal ----------
   function closeGen(): void { $('gen-modal').classList.remove('on'); }
+  /** Opens the 3D generator (the Generate button and the ribbon run this). */
+  function openGen(): void { $('gen-err').textContent = ''; $('gen-modal').classList.add('on'); }
 
   function bindShipGeneratorModal(): void {
     const genEl = {
@@ -553,7 +560,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     genEl.expr.addEventListener('input', () => { if (PRESETS.find((x) => x.id === genEl.preset.value)) genEl.preset.value = ''; });
     genEl.t.addEventListener('input', () => { $('gen-t-val').textContent = genEl.t.value; });
     genEl.size.addEventListener('change', () => { $('gen-custom').style.display = genEl.size.value === 'custom' ? 'block' : 'none'; });
-    $('btn-generate').addEventListener('click', () => { $('gen-err').textContent = ''; $('gen-modal').classList.add('on'); });
+    $('btn-generate').addEventListener('click', openGen);
     $('gen-cancel').addEventListener('click', closeGen);
     $('gen-modal').addEventListener('mousedown', (e) => { if (e.target === $('gen-modal')) closeGen(); });
     $('gen-go').addEventListener('click', async () => {
@@ -593,6 +600,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   return {
     state: S, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
     useSource, setModel, loadDemo, iconUrl, looks, invalidateLooks, inSelection, sourceIndexAt, draw, run,
-    bindExportAndToastControls, bindShipGeneratorModal, closeGen,
+    bindExportAndToastControls, bindShipGeneratorModal, closeGen, openGen, exportSbs,
+    canUndo: () => history.canUndo, canRedo: () => history.canRedo, canExport: () => (S.final ? countBlocks(S.final) > 0 : false),
   };
 }

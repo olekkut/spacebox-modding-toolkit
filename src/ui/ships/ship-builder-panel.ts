@@ -42,8 +42,41 @@ const SHAPES: [keyof MappingProfile['shapes'], string, [string, string][]][] = [
   ['decor', 'Other decor', [['drop', 'Drop'], ['full', 'Full block']]],
 ];
 
+/** Camera views of the Ship Builder viewport. */
+export type ShipView = 'fit' | 'front' | 'top' | 'side' | 'iso';
+
+/**
+ * What the Ship Builder can do, for its commands (`src/ui/ships/ship-commands.ts`). The ribbon, the command search
+ * and plugins run these instead of clicking the builder's controls.
+ */
+export interface ShipActions {
+  openStructure(): void;
+  generate(): void;
+  loadDemo(): void;
+  tool(): Tool;
+  setTool(tool: Tool): void;
+  undo(): void;
+  redo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  hollow(): boolean;
+  setHollow(on: boolean): void;
+  mirror(): boolean;
+  setMirror(on: boolean): void;
+  resetCrop(): void;
+  autoRotate(): boolean;
+  setAutoRotate(on: boolean): void;
+  view(view: ShipView): void;
+  saveProfile(): void;
+  canSaveProfile(): boolean;
+  loadProfile(): void;
+  exportSbs(): void;
+  canExport(): boolean;
+}
+
 export interface ShipBuilderController {
   readonly state: ShipBuilderState;
+  readonly actions: ShipActions;
   setGameSet: (src: FileSource) => Promise<void>;
   setModel: (bytes: Uint8Array, name: string) => Promise<void>;
   loadDemo: () => Promise<void>;
@@ -216,13 +249,18 @@ export function createShipBuilderController(opts: {
   $('cams').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-view]');
     if (!b) return;
-    if (b.dataset.view === 'fit') viewer.fit(); else viewer.snap(b.dataset.view as 'front' | 'top' | 'side' | 'iso');
+    setView(b.dataset.view as ShipView);
   });
-  $('cam-rotate').addEventListener('click', (e) => {
-    const on = !(e.currentTarget as HTMLElement).classList.contains('on');
-    (e.currentTarget as HTMLElement).classList.toggle('on', on);
+  function setView(v: ShipView): void {
+    if (v === 'fit') viewer.fit(); else viewer.snap(v);
+  }
+  let autoRotate = $('cam-rotate').classList.contains('on');
+  function setAutoRotate(on: boolean): void {
+    autoRotate = on;
+    $('cam-rotate').classList.toggle('on', on);
     viewer.setAutoRotate(on);
-  });
+  }
+  $('cam-rotate').addEventListener('click', () => setAutoRotate(!autoRotate));
 
   function placementFor(hit: Hit): Placement | null {
     const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
@@ -514,10 +552,21 @@ export function createShipBuilderController(opts: {
     S.profile.crop = [...min, ...max].some((x) => x !== null) ? { min, max } : undefined;
     core.run(false);
   });
-  $('btn-crop-reset').addEventListener('click', () => { S.profile.crop = undefined; renderCropValues(); core.run(false); });
-  $('chk-hollow').addEventListener('change', (e) => { S.profile.hollow.enabled = (e.target as HTMLInputElement).checked; core.run(false); });
+  function resetCrop(): void { S.profile.crop = undefined; renderCropValues(); core.run(false); }
+  function setHollow(on: boolean): void {
+    S.profile.hollow.enabled = on;
+    ($('chk-hollow') as HTMLInputElement).checked = on;
+    core.run(false);
+  }
+  function setMirror(on: boolean): void {
+    S.profile.flipZ = on;
+    ($('chk-flip') as HTMLInputElement).checked = on;
+    core.run(true);
+  }
+  $('btn-crop-reset').addEventListener('click', resetCrop);
+  $('chk-hollow').addEventListener('change', (e) => setHollow((e.target as HTMLInputElement).checked));
   $('num-hollow').addEventListener('input', (e) => { S.profile.hollow.thickness = Math.min(3, Math.max(1, Number((e.target as HTMLInputElement).value) || 1)); core.run(false); });
-  $('chk-flip').addEventListener('change', (e) => { S.profile.flipZ = (e.target as HTMLInputElement).checked; core.run(true); });
+  $('chk-flip').addEventListener('change', (e) => setMirror((e.target as HTMLInputElement).checked));
 
   function syncControls(): void {
     ($('chk-hollow') as HTMLInputElement).checked = S.profile.hollow.enabled;
@@ -649,7 +698,8 @@ export function createShipBuilderController(opts: {
     downloadBlob(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), 'olekkuts_ChromaHull.zip');
   });
 
-  $('btn-save-profile').addEventListener('click', () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json'));
+  const saveProfile = () => downloadBlob(new Blob([serializeProfile(S.profile)], { type: 'application/json' }), 'spacebox-profile.json');
+  $('btn-save-profile').addEventListener('click', saveProfile);
   $('btn-load-profile').addEventListener('click', () => $('in-profile').click());
   $('in-profile').addEventListener('change', async (e) => {
     const input = e.target as HTMLInputElement;
@@ -746,8 +796,33 @@ export function createShipBuilderController(opts: {
     else viewer.requestRender();
   }
 
+  const actions: ShipActions = {
+    openStructure: () => $('in-model').click(),
+    generate: () => core.openGen(),
+    loadDemo: () => void core.loadDemo(),
+    tool: () => S.tool,
+    setTool,
+    undo: () => core.undo(),
+    redo: () => core.redo(),
+    canUndo: () => core.canUndo(),
+    canRedo: () => core.canRedo(),
+    hollow: () => S.profile.hollow.enabled,
+    setHollow,
+    mirror: () => Boolean(S.profile.flipZ),
+    setMirror,
+    resetCrop,
+    autoRotate: () => autoRotate,
+    setAutoRotate,
+    view: setView,
+    saveProfile,
+    canSaveProfile: () => Boolean(S.final),
+    loadProfile: () => $('in-profile').click(),
+    exportSbs: () => void core.exportSbs(),
+    canExport: () => core.canExport(),
+  };
+
   return {
-    state: S, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
+    state: S, actions, setGameSet: core.setGameSet, setModel: core.setModel, loadDemo: core.loadDemo,
     syncModToShipBuilder, updateGameSetBadge: core.updateGameSetBadge, renderPicker, mountShipsChrome,
     toggleLeftSplitter: () => shipsLeftSplitter?.toggleCollapsed(),
     toggleRightSplitter: () => shipsRightSplitter?.toggleCollapsed(),
