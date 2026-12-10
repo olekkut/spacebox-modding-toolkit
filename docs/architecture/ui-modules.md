@@ -376,6 +376,10 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
     the hub shows on the nav badge.
   - [ ] Split the multi-list sections (Recipes, Generation, Tutorials, Player) into one panel per list, each with its
     own list actions.
+    - [x] Player: `PlayerPanel` is a tab host (top bar, tab buttons, Raw JSON, store subscription) for
+      `PlayerSpawnPanel` and `GameModesPanel` (`src/ui/panels/player/`). Both live as long as the section, so the
+      selected mode survives a tab switch; the open tab's panel draws into the body frame. The game modes' list actions
+      are the panel's own; the host only greys them out on the spawn tab.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
   - [x] Plugin API (`src/ui/mod/mod-plugins.ts`, how-to in `docs/EXTENSIONS.md`, section 4.7): once the Mod IDE is
     open, plugins get `env.mod` (`ModPluginApi`): read-only views of the `section` and `selection` slices,

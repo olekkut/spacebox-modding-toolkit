@@ -274,4 +274,19 @@ describe('Mod IDE shared state', () => {
     expect(sectionAction(hub.entryActions(), 'wireframe')).toBeNull();
     expect(sectionAction(hub.entryActions(), 'moveUp')).not.toBeNull();
   });
+
+  it('Player is a tab host: the game modes panel keeps its selection across a tab switch', () => {
+    const hub = new ModPackHubPanel(root as any, store, cb);
+    hub.mount('player');
+    const reg = commandsFor(hub);
+    root.querySelector<MockElement>('#pl-tab-modes')!.click();
+    reg.run('mod.entry.duplicate'); // selects the copy, which can be deleted
+    expect(reg.isEnabled('mod.entry.delete')).toBe(true);
+    root.querySelector<MockElement>('#pl-tab-spawn')!.click();
+    expect(reg.isEnabled('mod.entry.delete')).toBe(false); // no list on the spawn tab
+    expect(root.querySelector('.player-content-body #pl-mode-key')).toBeNull();
+    root.querySelector<MockElement>('#pl-tab-modes')!.click();
+    expect(reg.isEnabled('mod.entry.delete')).toBe(true); // still the copy
+    reg.run('mod.entry.delete');
+  });
 });
