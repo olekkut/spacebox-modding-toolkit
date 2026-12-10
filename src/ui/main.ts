@@ -36,7 +36,8 @@ import {
 } from './components/welcome-modal';
 import { applyUiScale, getUiScale } from './components/ui-scale';
 import { mountGlobalProgressBar } from './components/progress-bar';
-import { ensureBuiltinPluginsRegistered, syncRegistryWithStore } from './plugins';
+import { ensureBuiltinPluginsRegistered, globalPluginHost, syncRegistryWithStore } from './plugins';
+import { bindShipPlugins } from './ships/ship-plugins';
 import { fetchRemoteDefaultGameSet } from './remote-gameset-loader';
 import { $, nextFrame } from './ships/ship-builder-core';
 import { createShipBuilderController } from './ships/ship-builder-panel';
@@ -85,6 +86,8 @@ const shipBuilder = createShipBuilderController({
 });
 // Ship Builder commands: the Ships ribbon, the command search and plugins run the builder's actions through them.
 appCommands.register([...createShipCommands(() => shipBuilder.actions), ...createShipLayoutCommands(() => shipBuilder.layout)]);
+// Plugins reach the Ship Builder as env.ships; their Ship Builder layout presets become Layout: commands.
+bindShipPlugins(shipBuilder, globalPluginHost);
 
 if (new URLSearchParams(location.search).has('demo')) {
   void shipBuilder.loadDemo();

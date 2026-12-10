@@ -60,6 +60,8 @@ export interface PluginRuntimeContext extends PluginEvalContext {
   studio?: StudioPluginApi;
   /** The Mod IDE, once it has been opened (see `ModPluginApi`). */
   mod?: ModPluginApi;
+  /** The Ship Builder (see `ShipsPluginApi`). */
+  ships?: ShipsPluginApi;
 }
 
 /** Read-only view of a piece of shared workspace state: its value now, and a listener for changes. */
@@ -145,6 +147,45 @@ export interface ModPluginApi {
   commandIds(): string[];
 }
 
+/** The Ship Builder tool. */
+export type ShipTool = 'remap' | 'place' | 'erase';
+
+export interface ShipToolSnapshot {
+  tool: ShipTool;
+}
+
+/** The Ship Builder selection: the picked source row and the block the Place tool attaches. */
+export interface ShipSelectionSnapshot {
+  /** The picked source row: `key` is a Minecraft block id or a material family, `ids` the ids it covers. */
+  source: { key: string; ids: string[]; props: Record<string, string> } | null;
+  /** Spacebox block id the Place tool attaches, or null. */
+  placeId: string | null;
+  /** Facing (0 Down, 1 Up, 2 Left, 3 Right, 4 Back, 5 Forward) and roll in quarter turns (0 to 3). */
+  placeDir: number;
+  placeRot: number;
+}
+
+export interface ShipViewSnapshot {
+  /** The viewport turntable. */
+  autoRotate: boolean;
+}
+
+/**
+ * What a plugin can use in the Ship Builder: the tool, the selection and the view the built-in panels use, a way to
+ * pick the tool, and the Ship Builder commands (`ships.*`). Present on `PluginRuntimeContext.ships`.
+ */
+export interface ShipsPluginApi {
+  readonly tool: PluginStateView<ShipToolSnapshot>;
+  readonly selection: PluginStateView<ShipSelectionSnapshot>;
+  readonly view: PluginStateView<ShipViewSnapshot>;
+  /** Picks the Remap, Place or Erase tool. */
+  setTool(tool: ShipTool): void;
+  /** Runs a Ship Builder command by id (`ships.tool.place`, `ships.export.sbs`, ...). False when unknown or disabled. */
+  runCommand(id: string): boolean;
+  /** Ids of the commands `runCommand` accepts. */
+  commandIds(): string[];
+}
+
 /** Toolbars a plugin command can add a button to. */
 export type PluginToolbarSlot = 'studio.texture.paint' | 'studio.texture.edit';
 
@@ -152,8 +193,9 @@ export type PluginToolbarSlot = 'studio.texture.paint' | 'studio.texture.edit';
 export interface PluginLayoutPreset {
   id: string;
   label: string;
-  /** `studio` presets use `center`, `uvShare`, `left` and `right`; `mod` presets use `nav`. */
-  workspace: 'studio' | 'mod';
+  /** `studio` presets use `center`, `uvShare`, `left` and `right`; `mod` presets use `nav`; `ships` presets use
+   * `source` and `settings`. */
+  workspace: 'studio' | 'mod' | 'ships';
   /** Balanced keeps the texture editor's share of the centre; classic keeps its width in pixels. */
   center?: 'balanced' | 'classic';
   /** Texture editor's share of the centre in balanced mode, 0.2 to 0.8. */
@@ -162,6 +204,10 @@ export interface PluginLayoutPreset {
   right?: 'auto' | 'open' | 'folded';
   /** Mod IDE section list: automatic (folds on narrow windows), open or folded. */
   nav?: 'auto' | 'open' | 'folded';
+  /** Ship Builder source list (left column): open or folded. Left out: unchanged. */
+  source?: 'open' | 'folded';
+  /** Ship Builder settings column (right): open or folded. Left out: unchanged. */
+  settings?: 'open' | 'folded';
 }
 
 export interface PluginCommand {

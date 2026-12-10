@@ -377,7 +377,7 @@ export class PluginRegistry {
     return out;
   }
 
-  getLayoutPresets(workspace?: 'studio' | 'mod'): RegisteredPluginLayoutPreset[] {
+  getLayoutPresets(workspace?: 'studio' | 'mod' | 'ships'): RegisteredPluginLayoutPreset[] {
     const out: RegisteredPluginLayoutPreset[] = [];
     for (const entry of this.entries.values()) {
       if (!entry.active) continue;

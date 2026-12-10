@@ -354,6 +354,47 @@ ctx.registerPanel({
 Test it with `createModPluginApi(hub)` or `bindModPlugins(hub, host)` from `src/ui/mod/mod-plugins.ts` (see
 `tests/mod-plugins.test.ts`).
 
+### 4.8 Ship Builder: tool, selection, view and commands
+
+Every runtime context has `env.ships` (`ShipsPluginApi`) once the Ship Builder exists (it is built at start-up):
+
+| Member | What it gives |
+| --- | --- |
+| `tool.get()` / `tool.on(fn)` | The tool: `remap`, `place` or `erase` |
+| `selection.get()` / `selection.on(fn)` | The picked source row (`source`: `key`, `ids`, `props`), the block to place (`placeId`) and its facing (`placeDir`, 0 Down to 5 Forward) and roll (`placeRot`, quarter turns) |
+| `view.get()` / `view.on(fn)` | The viewport turntable (`autoRotate`) |
+| `setTool(tool)` | Picks Remap, Place or Erase |
+| `runCommand(id)` / `commandIds()` | The Ship Builder commands (`ships.source.open`, `ships.tool.place`, `ships.shape.hollow`, `ships.view.top`, `ships.export.sbs`, `ships.layout.viewport`, ...); other ids are refused |
+
+The built-in panels (source list, viewport bar, mode line) read the same state, so a plugin's `setTool` or
+`runCommand` shows there at once. The ids are listed in `src/ui/ships/ship-commands.ts` and
+`src/ui/ships/ship-layout.ts`.
+
+`registerLayoutPreset` with `workspace: 'ships'` adds a `Layout: <label>` command for the Ship Builder; `source` and
+`settings` fold or open the left and right columns (`open` or `folded`; a column left out stays as it is):
+
+```ts
+ctx.registerLayoutPreset({ id: 'my-plugin.picker', label: 'Picker Only', workspace: 'ships', source: 'folded', settings: 'open' });
+```
+
+A panel that shows the block the Place tool attaches:
+
+```ts
+ctx.registerPanel({
+  id: 'my-plugin.place-info', title: 'Placing', workspace: 'ships', defaultZone: 'right',
+  mount: (container, env) => {
+    const el = container as HTMLElement;
+    if (!env.ships) return;
+    const draw = (sel: ShipSelectionSnapshot) => { el.textContent = sel.placeId ?? 'Nothing to place'; };
+    draw(env.ships.selection.get());
+    return env.ships.selection.on(draw);
+  },
+});
+```
+
+Test it with `createShipsPluginApi(builder)` or `bindShipPlugins(builder, host)` from `src/ui/ships/ship-plugins.ts`
+(see `tests/ship-plugins.test.ts`).
+
 ---
 
 ## 5. Plugin Lifecycle & Error Isolation

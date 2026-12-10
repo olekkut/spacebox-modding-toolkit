@@ -442,5 +442,11 @@ picker, shapes, crop and blueprint settings on the right. Every Ships ribbon but
   picked source row (Remap) or the block to place with its facing and roll (Place), then the block count, size and
   chunks, e.g. `Place · Hull Block · Facing Up · Roll 90° · 989 blocks · 23×9×29 · 4 chunks`. It reads the slices
   (facing and roll joined the selection slice) and hears new results through the core's `onResult`.
-- [ ] 6. Plugin API: `env.ships` (state views, `runCommand` for `ships.*` ids) and layout presets with
-  `workspace: 'ships'`; how-to in `docs/EXTENSIONS.md`.
+- [x] 6. Plugin API (`src/ui/ships/ship-plugins.ts`): `env.ships` (`ShipsPluginApi`: views of the tool, selection
+  and view slices, `setTool`, `runCommand` for `ships.*` ids, `commandIds`), bound at start-up by `main.ts`. Layout
+  presets with `workspace: 'ships'` set `source` and `settings` and become `Layout:` commands. How-to in
+  `docs/EXTENSIONS.md`, section 4.8.
+
+The Ship Builder plan is done. Left for later: the settings column's own logic (the picker, profile, cross-section
+and structure info boxes) still lives in the controller and moves into the panel box by box; the builder's keyboard
+shortcuts are not commands yet.

@@ -10,7 +10,7 @@ import {
   type PluginRegistry,
   type PluginRuntimeContext,
   type RegisteredPluginPanel,
-  type ModPluginApi,
+  type ModPluginApi, type ShipsPluginApi,
   type StudioPluginApi,
 } from '../../core/plugins';
 import { TEXTURE_HELPERS_PLUGIN } from './texture-helpers-plugin';
@@ -74,6 +74,8 @@ export function createPluginRuntimeContext(
     studio?: () => StudioPluginApi | null;
     /** The Mod IDE API, read the same way. */
     mod?: () => ModPluginApi | null;
+    /** The Ship Builder API, read the same way. */
+    ships?: () => ShipsPluginApi | null;
   },
 ): PluginRuntimeContext {
   const reg = opts?.registry ?? globalPluginRegistry;
@@ -81,6 +83,7 @@ export function createPluginRuntimeContext(
   const state = reg.getState(pluginId);
   const studio = opts?.studio;
   const mod = opts?.mod;
+  const ships = opts?.ships;
   return {
     ...evalCtx,
     store,
@@ -92,6 +95,9 @@ export function createPluginRuntimeContext(
     },
     get mod() {
       return mod?.() ?? undefined;
+    },
+    get ships() {
+      return ships?.() ?? undefined;
     },
   };
 }
@@ -201,6 +207,7 @@ export class ToolkitPluginHost {
   private mountedPanels = new Map<string, MountedPanelRecord>();
   private studioApi: StudioPluginApi | null = null;
   private modApi: ModPluginApi | null = null;
+  private shipsApi: ShipsPluginApi | null = null;
 
   constructor(registry: PluginRegistry = globalPluginRegistry) {
     this.registry = ensureBuiltinPluginsRegistered(registry);
@@ -259,6 +266,16 @@ export class ToolkitPluginHost {
     return this.modApi;
   }
 
+  /** Set by the Ship Builder; plugins read it as `env.ships`. */
+  setShipsApi(api: ShipsPluginApi | null): void {
+    this.shipsApi = api;
+  }
+
+  /** The Ship Builder API, or null before the builder exists. */
+  getShipsApi(): ShipsPluginApi | null {
+    return this.shipsApi;
+  }
+
   refreshPanels(): void {
     this.reconcilePanels();
   }
@@ -274,6 +291,7 @@ export class ToolkitPluginHost {
       onError: this.cb.onError,
       studio: () => this.studioApi,
       mod: () => this.modApi,
+      ships: () => this.shipsApi,
     });
     try {
       await cmd.run(runtimeCtx);
@@ -294,6 +312,7 @@ export class ToolkitPluginHost {
       onError: this.cb.onError,
       studio: () => this.studioApi,
       mod: () => this.modApi,
+      ships: () => this.shipsApi,
     });
     try {
       await exp.exportWorkspace(runtimeCtx);
@@ -359,6 +378,7 @@ export class ToolkitPluginHost {
         onError: this.cb.onError,
         studio: () => this.studioApi,
         mod: () => this.modApi,
+        ships: () => this.shipsApi,
       });
       try {
         const cleanup = this.cb.onMountPanel(panel, runtimeCtx);
