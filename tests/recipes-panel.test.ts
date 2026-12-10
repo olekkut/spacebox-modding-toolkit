@@ -171,4 +171,23 @@ describe('RecipesPanel Component Unit Tests', () => {
 
     panel.destroy();
   });
+
+  it('each tab is its own panel and keeps its selection across a tab switch', () => {
+    store.entities.blueprints.set('second_bp', { Product: { Item: 'second_bp', Quantity: 1 }, Ingredients: [], Category: 'Blocks' });
+    const panel = new RecipesPanel(container as any, store, cb);
+    panel.mount();
+    const pick = container.querySelectorAll<MockElement>('.rcp-bp-card').find((c) => c.dataset.id === 'second_bp')!;
+    pick.click();
+    const selected = () =>
+      container.querySelectorAll<MockElement>('.rcp-bp-card').find((c) => /\bsel\b/.test(c.className))?.dataset.id;
+    expect(selected()).toBe('second_bp');
+    panel.setSubtab('categories');
+    expect(container.querySelector('.rcp-bp-card')).toBeNull();
+    expect(panel.entryActions().duplicate).toBeUndefined();
+    panel.setSubtab('processing');
+    expect(panel.entryActions().duplicate).toBeDefined();
+    panel.setSubtab('crafting');
+    expect(selected()).toBe('second_bp');
+    panel.destroy();
+  });
 });

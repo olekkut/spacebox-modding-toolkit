@@ -380,6 +380,14 @@ The same steps as 3D Design, one at a time. The Mod IDE is a list of sections (O
       `PlayerSpawnPanel` and `GameModesPanel` (`src/ui/panels/player/`). Both live as long as the section, so the
       selected mode survives a tab switch; the open tab's panel draws into the body frame. The game modes' list actions
       are the panel's own; the host only greys them out on the spawn tab.
+    - [x] Tutorials: `TutorialsPanel` keeps the top bar (track picker, New / Duplicate / Delete, Raw JSON) and the undo
+      baselines; `TutorialTreePanel` (chapters and steps) and `TutorialInspectorPanel` (the track's settings, then the
+      selected chapter or step with its tasks) draw into their own frames (`src/ui/panels/tutorials/`). They share
+      the selection and the save through `TutorialEditorContext`. The ribbon's list actions stay on the tracks.
+    - [x] Recipes: `RecipesPanel` keeps the top bar, the tab switch, the store subscription, the batched loading and
+      the reuse key; `CraftingRecipesPanel`, `ProcessingRecipesPanel` and `RecipeCategoriesPanel`
+      (`src/ui/panels/recipes/`) each own their selection, filters, list actions and Raw JSON target, and add their
+      part to the reuse key. `recipes-shared.ts` holds `RecipesContext` and the icon and equation HTML.
 - [ ] 4. Layout presets, mode toolbar and plugin API for the Mod IDE, as for 3D Design.
   - [x] Plugin API (`src/ui/mod/mod-plugins.ts`, how-to in `docs/EXTENSIONS.md`, section 4.7): once the Mod IDE is
     open, plugins get `env.mod` (`ModPluginApi`): read-only views of the `section` and `selection` slices,
