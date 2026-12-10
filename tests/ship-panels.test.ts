@@ -99,3 +99,44 @@ describe('Ship Builder panels', () => {
     }
   });
 });
+
+describe('Ship Builder mode line', () => {
+  let cleanup: () => void = () => {};
+  beforeEach(() => { cleanup = installMockDom(); });
+  afterEach(() => cleanup());
+
+  it('names the tool, what it works on and the structure', async () => {
+    const { shipModeLineItems } = await import('../src/ui/ships/panels/mode-line-panel');
+    const st = createShipState();
+    const result = { blocks: 989, size: [23, 9, 29], chunks: 4 };
+    expect(shipModeLineItems(st, { result: null, place: null })).toEqual(['Remap', 'No source block picked', 'No structure']);
+    st.selection.set({ source: { key: 'minecraft:stone_bricks', ids: ['minecraft:stone_bricks', 'minecraft:stone_brick_slab'], props: { half: 'top' } } });
+    expect(shipModeLineItems(st, { result, place: null })).toEqual(['Remap', 'Source stone_bricks (2 ids) [half=top]', '989 blocks', '23×9×29', '4 chunks']);
+    st.tool.set({ tool: 'place' });
+    expect(shipModeLineItems(st, { result, place: { name: 'Hull Block', facing: 'Up', roll: 90 } }).slice(0, 4)).toEqual(['Place', 'Hull Block', 'Facing Up', 'Roll 90°']);
+    st.tool.set({ tool: 'erase' });
+    expect(shipModeLineItems(st, { result: { ...result, chunks: 1 }, place: null })).toEqual(['Erase', '989 blocks', '23×9×29', '1 chunk']);
+  });
+
+  it('updates when the slices or the result change', async () => {
+    const { modeLinePanel, SHIP_MODE_LINE_ID } = await import('../src/ui/ships/panels/mode-line-panel');
+    const st = createShipState();
+    let blocks = 0;
+    let fire: () => void = () => {};
+    const host = (globalThis as any).document.createElement('div');
+    const inst = modeLinePanel({
+      state: st,
+      read: () => ({ result: blocks ? { blocks, size: [1, 1, 1], chunks: 1 } : null, place: null }),
+      changes: [(fn) => { fire = fn; return () => { fire = () => {}; }; }],
+    }).mount(host);
+    const line = host.querySelector(`#${SHIP_MODE_LINE_ID}`);
+    expect(line.textContent).toBe('Remap · No source block picked · No structure');
+    st.tool.set({ tool: 'erase' });
+    expect(line.textContent).toBe('Erase · No structure');
+    blocks = 12;
+    fire();
+    expect(line.textContent).toBe('Erase · 12 blocks · 1×1×1 · 1 chunk');
+    inst.dispose();
+    expect(host.querySelector(`#${SHIP_MODE_LINE_ID}`)).toBeNull();
+  });
+});

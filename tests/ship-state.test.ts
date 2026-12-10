@@ -5,7 +5,7 @@ describe('Ship Builder shared state', () => {
   it('starts on the Remap tool with nothing picked and the turntable off', () => {
     const st = createShipState();
     expect(st.tool.get()).toEqual({ tool: 'remap' });
-    expect(st.selection.get()).toEqual({ source: null, placeId: null });
+    expect(st.selection.get()).toEqual({ source: null, placeId: null, placeDir: 5, placeRot: 0 });
     expect(st.view.get()).toEqual({ autoRotate: false });
   });
 

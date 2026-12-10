@@ -438,6 +438,9 @@ picker, shapes, crop and blueprint settings on the right. Every Ships ribbon but
   (`ships.layout.sourceList`, `ships.layout.settings`, on the View ribbon tab) and three presets as `Layout:`
   commands (All Columns, Source and View, Viewport Only). They fold the column splitters, which save the choice
   with the widths in the window layout. The controller exposes the columns as `layout` (`ShipLayout`).
-- [ ] 5. Mode line: the tool, the picked source block and the block counts in one line under the viewport.
+- [x] 5. Mode line (`src/ui/ships/panels/mode-line-panel.ts`) along the bottom of the viewport: the tool, then the
+  picked source row (Remap) or the block to place with its facing and roll (Place), then the block count, size and
+  chunks, e.g. `Place · Hull Block · Facing Up · Roll 90° · 989 blocks · 23×9×29 · 4 chunks`. It reads the slices
+  (facing and roll joined the selection slice) and hears new results through the core's `onResult`.
 - [ ] 6. Plugin API: `env.ships` (state views, `runCommand` for `ships.*` ids) and layout presets with
   `workspace: 'ships'`; how-to in `docs/EXTENSIONS.md`.

@@ -4,7 +4,7 @@
 import { zipSync } from 'fflate';
 import type { ManualEdit } from '../../core/edits';
 import type { FileSource, SpaceboxBlock } from '../../core/gameset';
-import { decodeOrient, type Vec3 } from '../../core/grid';
+import { countBlocks, decodeOrient, type Vec3 } from '../../core/grid';
 import type { MappingProfile } from '../../core/mapper';
 import { parseStateKey } from '../../core/minecraft';
 import { DIR_NAMES, anchorForBox, anchorFromCell, footprint, worldExtent } from '../../core/orientation';
@@ -33,6 +33,8 @@ import { mountPanel } from '../workspace/panel';
 import { createSourceList } from './panels/source-list-panel';
 import { settingsPanel } from './panels/settings-panel';
 import { viewportBarPanel } from './panels/viewport-bar-panel';
+import { modeLinePanel } from './panels/mode-line-panel';
+import { chunkCount } from '../../core/sbs';
 import { $, num, isMulti, needsOrientation, createShipBuilderCore, type Placement, type ShipBuilderState } from './ship-builder-core';
 
 const ROLLS = [0, 90, 180, 270];
@@ -125,6 +127,18 @@ export function createShipBuilderController(opts: {
   mountPanel(sourceList.def, $('ships-left'), fail);
   mountPanel(viewportBarPanel(core.shipState, () => actions), $('vhead'), fail);
   mountPanel(settingsPanel(), $('ships-right'), fail);
+  mountPanel(modeLinePanel({
+    state: core.shipState,
+    read: () => {
+      const f = S.final;
+      const b = S.placeId ? S.gameSet.byId.get(S.placeId) : undefined;
+      return {
+        result: f ? { blocks: countBlocks(f), size: f.size, chunks: chunkCount(f) } : null,
+        place: b ? { name: b.name || b.id, facing: DIR_NAMES[S.placeDir] ?? String(S.placeDir), roll: ROLLS[S.placeRot] ?? 0 } : null,
+      };
+    },
+    changes: [core.onResult],
+  }), $('view'), fail);
 
   // ---------- tools and 3D viewport picking ----------
   /** Picks a tool. A change of `shipState.tool` from anywhere (a command, a plugin) applies it the same way. */

@@ -573,6 +573,12 @@
         white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
         background: var(--panel); border-top: 1px solid var(--line);
       }
+      /* Ship Builder mode line along the bottom of the viewport (src/ui/ships/panels/mode-line-panel.ts). */
+      #view > .ships-mode-line {
+        position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 18px; line-height: 18px; padding: 0 10px;
+        overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; color: var(--dim);
+        background: var(--panel); border-top: 1px solid var(--line); pointer-events: none;
+      }
       /* Palette strip (module panel, src/ui/studio/panels/palette-panel.ts) */
       .pal-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 7px; font-size: 11px; }
       .pal-cur { display: flex; align-items: center; gap: 6px; }

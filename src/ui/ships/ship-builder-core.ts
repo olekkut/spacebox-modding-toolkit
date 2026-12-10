@@ -422,8 +422,20 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     ].join('');
   }
 
+  // Listeners for a new conversion result (the mode line).
+  const resultListeners = new Set<() => void>();
+  function onResult(fn: () => void): () => void {
+    resultListeners.add(fn);
+    return () => resultListeners.delete(fn);
+  }
+  function emitResult(): void {
+    for (const fn of [...resultListeners]) {
+      try { fn(); } catch (err) { console.error(err); }
+    }
+  }
+
   function run(refit: boolean): void {
-    if (!S.source) { $('empty').style.display = 'flex'; return; }
+    if (!S.source) { $('empty').style.display = 'flex'; emitResult(); return; }
     $('empty').style.display = 'none';
     try {
       S.result = convert(S.source, S.gameSet, S.profile);
@@ -436,6 +448,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
     renderStats();
     cb.renderRows();
     cb.renderPickerState();
+    emitResult();
     recordSoon();
   }
 
@@ -610,7 +623,7 @@ export function createShipBuilderCore(deps: { store: StudioStore; viewer: Viewer
   }
 
   return {
-    state: S, shipState, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
+    state: S, shipState, onResult, sizeOf, updateUndo, recordNow, undo, redo, updateGameSetBadge, applyChroma, setGameSet,
     useSource, setModel, loadDemo, iconUrl, looks, invalidateLooks, inSelection, sourceIndexAt, draw, run,
     bindExportAndToastControls, bindShipGeneratorModal, closeGen, openGen, exportSbs,
     canUndo: () => history.canUndo, canRedo: () => history.canRedo, canExport: () => (S.final ? countBlocks(S.final) > 0 : false),
