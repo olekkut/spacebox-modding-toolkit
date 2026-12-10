@@ -21,6 +21,7 @@ import {
 } from '../../../core/structures';
 import { StructurePreview } from '../../preview/structure-preview';
 import { iconSvg } from '../../components/icons';
+import { describeStructureRule, readStructureRules, structureInfo } from '../../../core/structure-info';
 import { type GenerationContext, type GenerationTab, type GenRawJsonTarget } from './generation-shared';
 
 type StructureCapableStore = StudioStore & {
@@ -82,7 +83,7 @@ export class StructuresTabPanel implements GenerationTab {
     if (!path) return null;
     const filePath = `Structures/${path}`;
     return {
-      title: `Raw Structure JSON — Structures/${path}`,
+      title: `Raw Structure JSON: Structures/${path}`,
       filePath,
       value: this.collectStructuresMap().get(path) ?? {},
       apply: (parsed) => {
@@ -287,7 +288,7 @@ export class StructuresTabPanel implements GenerationTab {
               const isSel = relPath === this.selectedStructurePath;
               const badge =
                 entry.kind === 'pool'
-                  ? `<span class="badge" style="font-size:9.5px;color:#8cc8ff;border-color:rgba(110,165,224,0.35);">POOL · ${escapeHtml(entry.pieces.length)}</span>`
+                  ? `<span class="badge" style="font-size:9.5px;color:#8cc8ff;border-color:rgba(110,165,224,0.35);">Pool of ${escapeHtml(entry.pieces.length)}</span>`
                   : `<span class="badge mono" style="font-size:9.5px;">${escapeHtml(entry.size[0])}×${escapeHtml(entry.size[1])}×${escapeHtml(entry.size[2])}</span>`;
               return `<div class="dcc-outliner-row gen-str-row ${isSel ? 'sel' : ''}" data-str-path="${escapeHtml(relPath)}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;cursor:pointer;">
                 <div style="min-width:0;flex:1;">
@@ -336,7 +337,7 @@ export class StructuresTabPanel implements GenerationTab {
 
         <!-- RIGHT PANE: Structured DCC Inspector -->
         <aside class="dcc-pane" style="border-left:1px solid var(--line);overflow-y:auto;min-height:0;background:var(--panel);">
-          ${this.renderStructureInspectorHtml(parsedEntry)}
+          ${this.renderStructureInspectorHtml(parsedEntry, sMap)}
         </aside>
       </div>
     `;
@@ -436,13 +437,54 @@ export class StructuresTabPanel implements GenerationTab {
           <code id="gen-str-yslice-val" style="color:var(--text);">${curSlice + 1}/${sy}</code>
         </label>
         <span class="mono" style="font-size:10.5px;color:var(--dim);">
-          Palette: ${escapeHtml(entry.palette.length)} · Slots: ${escapeHtml(entry.slots.length)}${entry.underlay ? ` · Underlay: ${escapeHtml(entry.underlay)}` : ''}
+          Palette: ${escapeHtml(entry.palette.length)}, slots: ${escapeHtml(entry.slots.length)}${entry.underlay ? `, underlay: ${escapeHtml(entry.underlay)}` : ''}
         </span>
       </div>
     `;
   }
 
-  private renderStructureInspectorHtml(entry: ParsedStructureEntry | null): string {
+  /** Where the game uses the structure and what it holds: generator rules, cells, loot, pools, mobs. */
+  private renderStructureInfoHtml(entry: ParsedStructureEntry, sMap: Map<string, Record<string, unknown>>): string {
+    const all = [...sMap].flatMap(([path, raw]) => {
+      try {
+        return [parseStructureEntry(path, raw)];
+      } catch {
+        return [];
+      }
+    });
+    const spawns = new Map<string, string[]>();
+    for (const [id, mob] of this.store.entities.mobs) {
+      const ids = (mob as { Spawn?: { Structures?: unknown } }).Spawn?.Structures;
+      if (Array.isArray(ids)) spawns.set(id, ids.filter((x): x is string => typeof x === 'string'));
+    }
+    const info = structureInfo(entry, all, readStructureRules(this.store.entities.generatorSettings), spawns);
+    const list = (items: readonly string[], none: string) =>
+      items.length ? items.map((x) => `<code>${escapeHtml(x)}</code>`).join(' ') : `<span style="color:var(--dim)">${none}</span>`;
+    const row = (label: string, value: string, title = '') =>
+      `<div class="dcc-prop-row"${title ? ` title="${escapeHtml(title)}"` : ''}><span class="dcc-prop-label">${label}</span><div class="dcc-prop-val" style="font-size:11px;line-height:1.45;white-space:normal;">${value}</div></div>`;
+    const rules = info.rules.length
+      ? info.rules.map((r) => `<div><strong>${r.placement === 'Space' ? 'In space' : 'In asteroids'}:</strong> ${escapeHtml(describeStructureRule(r))}</div>`).join('')
+      : `<span style="color:var(--dim)">${entry.kind === 'pool' ? 'Picked by the slots of the pieces below' : info.usedInPools.length ? 'Only as a piece of the pools below' : 'Not generated: no rule in generator.json and no pool uses it'}</span>`;
+    const rows = [row('Placement', rules, 'generator.json Structures rules for this id')];
+    if (entry.kind === 'piece') {
+      const loot = info.lootTables.map((l) => `${l.table} ×${l.crates}`);
+      rows.push(
+        row('Cells', `${info.solidCells} blocks, ${info.airCells} carved air, ${info.keepCells} kept as they are`, 'Air cells carve rooms into rock; keep cells leave rock or space as it is'),
+        row('Loot crates', info.lootCrates ? `${info.lootCrates}: ${list(loot, '')}` : '<span style="color:var(--dim)">None</span>'),
+        row('Attaches from', list(info.pools, 'No slots'), 'Pools its slots pick pieces from'),
+      );
+      if (info.mobs.length) rows.push(row('Placed mobs', list(info.mobs, '')));
+    }
+    if (entry.kind === 'pool') rows.push(row('Attached by', list(info.attachedBy, 'No piece has a slot for it'), 'Pieces whose slots pick from this pool'));
+    rows.push(
+      row('Used in', list(info.usedInPools, 'No pool'), 'Pools that can pick this structure, as a piece or as their fallback'),
+      row('Mobs spawning', list(info.spawnedMobs, 'None'), 'Mobs whose Spawn.Structures lists this structure'),
+    );
+    return `<div class="dcc-sec-hdr"><span>In the game</span><span class="chev">▾</span></div>
+      <div class="dcc-sec-body dcc-prop-grid" id="gen-str-info">${rows.join('')}</div>`;
+  }
+
+  private renderStructureInspectorHtml(entry: ParsedStructureEntry | null, sMap?: Map<string, Record<string, unknown>>): string {
     if (!entry) {
       return `<div class="dcc-pane-hdr"><span>Structure Inspector</span></div>
               <div style="padding:18px;color:var(--dim);font-size:11.5px;text-align:center;">No structure selected.</div>`;
@@ -463,6 +505,7 @@ export class StructuresTabPanel implements GenerationTab {
           <code style="font-size:10px;color:var(--dim);">${escapeHtml(entry.relPath)}</code>
         </div>
         ${issuesBanner}
+        ${sMap ? this.renderStructureInfoHtml(entry, sMap) : ''}
         <div class="dcc-sec-hdr"><span>Pool Properties</span><span class="chev">▾</span></div>
         <div class="dcc-sec-body dcc-prop-grid" data-help-type="StructurePoolJSON">
           <div class="dcc-prop-row" data-help-field="Fallback">
@@ -501,6 +544,7 @@ export class StructuresTabPanel implements GenerationTab {
         <code style="font-size:10px;color:var(--dim);">${escapeHtml(entry.relPath)}</code>
       </div>
       ${issuesBanner}
+      ${sMap ? this.renderStructureInfoHtml(entry, sMap) : ''}
       <div class="dcc-sec-hdr"><span>Dimensions &amp; Placement</span><span class="chev">▾</span></div>
       <div class="dcc-sec-body dcc-prop-grid" data-help-type="StructureJSON">
         <div class="dcc-prop-row" data-help-field="Id">

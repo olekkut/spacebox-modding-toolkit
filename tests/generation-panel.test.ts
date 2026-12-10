@@ -168,9 +168,11 @@ describe('GenerationPanel Component Unit Tests', () => {
       panel.setSubTab('biome_map');
       container.querySelector<MockElement>('#gen-map-build')!.click();
       const count = container.querySelector<MockElement>('#gen-map-count')!.textContent ?? '';
-      expect(count).toMatch(/^\d+ asteroids in sector$/);
+      expect(count).toMatch(/^\d+ asteroids, \d+-\d+ blocks from the world centre/);
+      // The structure legend says how many asteroids each rule fits in the built sector.
+      expect(container.querySelector<MockElement>('#gen-map-structures-legend')).toBeTruthy();
       container.querySelector<MockElement>('#gen-biome-canvas')!.dispatchEvent({ type: 'mousemove', offsetX: 10, offsetY: 10 } as any);
-      expect(container.querySelector<MockElement>('#gen-biome-hover-coords')!.textContent).toMatch(/blocks x \d+, z \d+|No biome/);
+      expect(container.querySelector<MockElement>('#gen-biome-hover-coords')!.textContent).toMatch(/: x -?\d+, y -?\d+, z -?\d+$/);
       expect(lastStatus).toMatch(/Biome map built/);
       panel.destroy();
     } finally {
