@@ -4,7 +4,7 @@ import { decode, encode } from "fast-png";
 import { chunkedLoop, type ProgressReporter } from "../async-progress";
 import type { AtlasTarget } from "../atlases";
 import type { GameSet } from "../gameset";
-import { MECHWORKS_FOLDER_NAME, MECHWORKS_MOD_ID, MECH_SPECS, type MechBlockSpec } from "../mechworks";
+import { MECHWORKS_FOLDER_NAME, MECHWORKS_MOD_ID, MECH_SPECS_015, type MechBlockSpec } from "../mechworks";
 import { buildBlockTexturesRgba, mechworksIconPng } from "../mechworks-tex";
 import {
   createPresetProject,
@@ -12,7 +12,6 @@ import {
   decodePngToRgba,
   flattenTextureSlots,
   layerHasPixels,
-  parseObjToStudioMesh,
   registerCustomBlockInGameSet,
   renderStudioModIcon,
   validateStudioProject,
@@ -26,8 +25,7 @@ import { getVersionProfile, type SpaceboxVersionId } from "../../schema/versions
 import {
   MECHWORKS_UV_TILES,
   blockTypeForId,
-  shiftObjYToCentered,
-  splitMeshComponents,
+  importObjMeshElements,
   titleFromId,
   type AtlasTileEntry,
   type StudioWorkspace,
@@ -38,8 +36,7 @@ import {
 
 function mechSpecToProject(spec: MechBlockSpec): StudioProject {
   const objText = spec.buildMesh().toObj(spec.modelName);
-  const rawMesh = shiftObjYToCentered(parseObjToStudioMesh(objText, spec.modelName, false), -0.5);
-  const elements = splitMeshComponents(rawMesh, MECHWORKS_UV_TILES);
+  const elements = importObjMeshElements(objText, spec.modelName, -0.5, MECHWORKS_UV_TILES);
   const rawTex = buildBlockTexturesRgba(spec.theme);
   const texture = createStudioTexture(128);
   texture.on = rawTex.active;
@@ -91,7 +88,7 @@ export function createMechWorksDemoWorkspace(): StudioWorkspace {
     version: '0.1.0',
     extendsMod: 'default',
     iconPng: mechworksIconPng(),
-    projects: MECH_SPECS.map(mechSpecToProject),
+    projects: MECH_SPECS_015.map(mechSpecToProject),
     installResources: new Map(),
   };
 }

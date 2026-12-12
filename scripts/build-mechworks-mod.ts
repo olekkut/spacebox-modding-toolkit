@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DEFAULT_OBJ_SPEC, detectObjSpec } from '../src/core/aeroshapes';
-import { MECHWORKS_FOLDER_NAME, MECH_SPECS, buildMechWorksFiles } from '../src/core/mechworks';
+import { MECHWORKS_FOLDER_NAME, MECH_MOBS, MECH_SPECS, buildMechWorksFiles } from '../src/core/mechworks';
 
 const gsEnv = process.env.SPACEBOX_GAMESET;
 let target = process.argv[2];
@@ -32,4 +32,6 @@ for (const [rel, bytes] of Object.entries(files)) {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, bytes);
 }
-console.log(`MechWorks: wrote ${Object.keys(files).length} files for ${MECH_SPECS.length} volumetric blocks to ${target}`);
+console.log(
+  `MechWorks: wrote ${Object.keys(files).length} files for ${MECH_SPECS.length} volumetric blocks and ${MECH_MOBS.length} mobs to ${target}`,
+);

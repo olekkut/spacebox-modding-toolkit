@@ -15,7 +15,7 @@ import type { LootTable } from "../loot";
 import type { TutorialJSON } from "../tutorials";
 import { blockCellSize, flatPanelSize, objSingleBox } from "../block-shapes";
 import { detectTargetVersionFromWorkspace } from "../../schema/versions";
-import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, dec, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, shiftObjYToCentered, sourcePathKey, splitMeshComponents, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
+import { MECHWORKS_UV_TILES, NOT_BLOCK_JSON, blockTypeForId, dec, importObjMeshElements, isExternalResourcePath, isPlainRecord, prepareWorkspaceImportIndex, sourcePathKey, titleFromId, toStringFaceMap, type StudioWorkspace } from "./workspace-types";
 import { fingerprintProject, recipeKey } from "./workspace-fingerprint";
 
 /** Imports an unpacked Spacebox Extension/GameSet folder (for example Mods/Extensions/olekkut's MechWorks or Mods/GameSets/Default). */
@@ -252,9 +252,8 @@ export function importWorkspaceFromFiles(rawFiles: Record<string, Uint8Array>): 
     } else {
       const spec = detectObjSpec(objText, dec.decode(byRel[p]!));
       const yShift = spec.min[1] === 0 ? -0.5 : 0;
-      const rawMesh = shiftObjYToCentered(parseObjToStudioMesh(objText, modelRaw, false), yShift);
       const isMech = modId === MECHWORKS_MOD_ID || modelRaw.startsWith('mw_');
-      elements = splitMeshComponents(rawMesh, isMech ? MECHWORKS_UV_TILES : undefined);
+      elements = importObjMeshElements(objText, modelRaw, yShift, isMech ? MECHWORKS_UV_TILES : undefined);
       if (isMech) uvRegions = MECHWORKS_UV_TILES.map((t, i) => ({ elementId: `atlas_${i}`, label: t.label, uv: t.uv }));
     }
 

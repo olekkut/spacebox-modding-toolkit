@@ -8,16 +8,16 @@ import {
   importWorkspaceFromFiles,
   summarizeWorkspace,
 } from '../../../src/core/studio-workspace';
-import { MECH_SPECS } from '../../../src/core/mechworks';
+import { MECHWORKS_FOLDER_NAME, MECH_SPECS, MECH_SPECS_015, buildMechWorksFiles } from '../../../src/core/mechworks';
 import { parseLooseJson } from '../../../src/core/gameset';
 import { validateBlockJson, type BlockJSON } from '../helpers/fixtures';
 
 describe('Tier 4: Volumetric Mod Pack Export Parity (MechWorks)', () => {
-  it('Test 1: Volumetric mod compilation: exports MechWorks 26 blocks, models, textures, and config with structural parity', () => {
-    // 1. Create native MechWorks demo workspace
+  it('Test 1: Volumetric mod compilation: exports MechWorks 26-block demo workspace, models, textures, and config with structural parity', () => {
+    // 1. Create native MechWorks 26-block Studio demo workspace
     const ws = createMechWorksDemoWorkspace();
     expect(ws.projects).toHaveLength(26);
-    expect(MECH_SPECS).toHaveLength(26);
+    expect(MECH_SPECS_015).toHaveLength(26);
     expect(ws.modId).toBe('mechworks');
     expect(ws.extendsMod).toBe('default');
 
@@ -34,8 +34,8 @@ describe('Tier 4: Volumetric Mod Pack Export Parity (MechWorks)', () => {
     expect(config.ModId).toBe('mechworks');
     expect(config.Extends).toBe('default');
 
-    // 3. Verify every one of the 26 MechWorks blocks is properly exported
-    for (const spec of MECH_SPECS) {
+    // 3. Verify every one of the 26 baseline MechWorks demo blocks is properly exported
+    for (const spec of MECH_SPECS_015) {
       // 3.1 3D OBJ Model verification
       const objPath = `Models/Blocks/${spec.modelName}.obj`;
       expect(fileKeys).toContain(objPath);
@@ -96,7 +96,7 @@ describe('Tier 4: Volumetric Mod Pack Export Parity (MechWorks)', () => {
     // 3. Re-import workspace from unzipped file dictionary
     const reimportedWs = importWorkspaceFromFiles(unzipped);
 
-    // 4. Validate roundtrip parity across all 26 projects
+    // 4. Validate roundtrip parity across all 26 demo projects
     expect(reimportedWs.modId).toBe('mechworks');
     expect(reimportedWs.extendsMod).toBe('default');
     expect(reimportedWs.projects).toHaveLength(26);
@@ -110,6 +110,43 @@ describe('Tier 4: Volumetric Mod Pack Export Parity (MechWorks)', () => {
       expect(reimp?.texture.width).toBe(orig.texture.width);
       expect(reimp?.texture.height).toBe(orig.texture.height);
       expect(reimp?.elements.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('Test 3: Full 70-block 0.1.6 MechWorks mod pack import, zip export, and lossless re-import parity', () => {
+    expect(MECH_SPECS).toHaveLength(70);
+    const rawFiles = buildMechWorksFiles();
+    const importedWs = importWorkspaceFromFiles(rawFiles);
+    expect(importedWs.projects).toHaveLength(70);
+
+    const summary = summarizeWorkspace(importedWs);
+    expect(summary.blockCount).toBe(70);
+    expect(summary.patchCount).toBe(70);
+    expect(summary.modelCount).toBe(70);
+    expect(summary.issueCount).toBe(0);
+
+    const zipBytes = buildWorkspaceZip(importedWs);
+    expect(zipBytes.length).toBeGreaterThan(150000);
+
+    const unzipped = unzipSync(zipBytes);
+    const rootPrefix = Object.keys(unzipped).some((k) => k === `${MECHWORKS_FOLDER_NAME}/config.json`)
+      ? `${MECHWORKS_FOLDER_NAME}/`
+      : '';
+    const config = parseLooseJson(new TextDecoder().decode(unzipped[`${rootPrefix}config.json`]!)) as Record<string, unknown>;
+    expect(config.ModId).toBe('mechworks');
+    expect(config.Version).toBe('0.1.6');
+    expect(config.MinBaseVersion).toBe('0.1.6');
+
+    const reimportedWs = importWorkspaceFromFiles(unzipped);
+    expect(reimportedWs.projects).toHaveLength(70);
+
+    for (const spec of MECH_SPECS) {
+      expect(unzipped[`${rootPrefix}Models/Blocks/${spec.modelName}.obj`]).toBeDefined();
+      expect(unzipped[`${rootPrefix}Blocks/Patches/${spec.id}/${spec.id}.json`]).toBeDefined();
+      expect(unzipped[`${rootPrefix}Blocks/Patches/${spec.id}/${spec.texName}.png`]).toBeDefined();
+      const proj = reimportedWs.projects.find((p) => p.meta.blockId === spec.id);
+      expect(proj).toBeDefined();
+      expect(proj?.elements.length).toBeGreaterThanOrEqual(6);
     }
   });
 });

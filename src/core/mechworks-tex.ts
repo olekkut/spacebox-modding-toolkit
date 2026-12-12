@@ -342,6 +342,26 @@ function paintStaticTiles(cv: Canvas, th: TexTheme, dim: number): void {
     const g = (hash(lx, ly, s + 57) - 0.5) * 4;
     return f(groove ? mul(th.dark, 0.6) : add(mul(th.frame, shade), g));
   });
+
+  // Clamp a 2px bleed-safe gutter around every static 32x32 tile in the 128x128 atlas.
+  for (const tile of [
+    TILES.FRAME,
+    TILES.CASING,
+    TILES.PANEL,
+    TILES.DARK,
+    TILES.VENT,
+    TILES.PIPE,
+    TILES.HAZARD,
+    TILES.DRUM,
+    TILES.ACCENT,
+    TILES.GRATE,
+    TILES.BOLTED_PLATE,
+    TILES.CAUTION_STRIPE,
+    TILES.STATUS_LEDS,
+    TILES.CONDUIT_RIBS,
+  ]) {
+    cv.clampTileGutters(tile, 2);
+  }
 }
 
 function paintGlassTile(cv: Canvas, th: TexTheme, active: boolean): void {
@@ -447,7 +467,8 @@ function paintDisplayTile(cv: Canvas, em: Canvas | null, th: TexTheme, active: b
         }
       } else if (th.displayStyle === 'keypad') {
         const key = cx >= 6 && cx <= 25 && cy >= 10 && cy <= 25 && cx % 5 !== 0 && cy % 5 !== 0;
-        if (active && cy >= 5 && cy <= 8 && cx >= 6 && cx <= 25) {
+        const ledBar = (cy >= 5 && cy <= 8 && cx >= 6 && cx <= 25) || (cy === 14 && cx >= 13 && cx <= 18);
+        if (active && ledBar) {
           lit = true;
           col = g;
         } else {
@@ -470,6 +491,7 @@ function paintDisplayTile(cv: Canvas, em: Canvas | null, th: TexTheme, active: b
     }
   }
   cv.clampTileGutters(TILES.DISPLAY, 2);
+  if (em) em.clampTileGutters(TILES.DISPLAY, 2);
 }
 
 export function buildBlockTexturesRgba(th: TexTheme): BlockTextures {

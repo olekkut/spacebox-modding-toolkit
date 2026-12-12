@@ -3,7 +3,7 @@
 import { parseLooseJson, type GameSet } from "../gameset";
 import { TILES } from "../mechworks-tex";
 import { studioTypeForRawType } from "../studio/types";
-import { nextElementId, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
+import { nextElementId, parseObjToStudioMesh, type CompiledMeshData, type StudioBlockType, type StudioMesh, type StudioProject, type StudioValidationResult, type TextureLayer, type UVRectPx, type V3 } from "../model-studio";
 import type { PlayerSpawnParameters, GameMode } from "../player";
 import type { ItemJSON } from "../items";
 import type { ProjectileJSON } from "../projectiles";
@@ -316,6 +316,139 @@ export function shiftObjYToCentered(mesh: StudioMesh, yShift: number): StudioMes
   }
   mesh.pivot = [mesh.pivot[0], mesh.pivot[1] + yShift, mesh.pivot[2]];
   return mesh;
+}
+
+/**
+ * Parses a Wavefront .obj into StudioMesh parts. When explicit `g <name>` face groups are present,
+ * builds one StudioMesh per named group (consolidating repeated group names) with pivot at its
+ * shifted bounding center; otherwise falls back to `parseObjToStudioMesh` + `splitMeshComponents`.
+ */
+export function importObjMeshElements(
+  objText: string,
+  fallbackName: string,
+  yShift: number,
+  tiles?: readonly TileLabel[],
+): StudioMesh[] {
+  const vs: V3[] = [];
+  const vts: [number, number][] = [];
+  const vns: V3[] = [];
+  type GroupVert = { p: V3; t: [number, number]; n: V3 };
+  const groupedTris = new Map<string, Array<readonly [GroupVert, GroupVert, GroupVert]>>();
+  let currentGroup: string | null = null;
+  let hasExplicitGroupFaces = false;
+
+  const finiteNum = (s: string | undefined, fallback = 0): number => {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const shiftY = (y: number): number =>
+    yShift ? Math.round((y + yShift) * 100000) / 100000 : y;
+  const fallbackNormal = (a: V3, b: V3, c: V3): V3 => {
+    const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+    const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    const len = Math.hypot(nx, ny, nz);
+    return len > 1e-8 ? [nx / len, ny / len, nz / len] : [0, 1, 0];
+  };
+
+  for (const raw of objText.split(/\r?\n/)) {
+    const hashIdx = raw.indexOf('#');
+    const line = (hashIdx >= 0 ? raw.slice(0, hashIdx) : raw).trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    const head = parts[0];
+    if (head === 'v' && parts.length >= 4) {
+      vs.push([finiteNum(parts[1]), shiftY(finiteNum(parts[2])), finiteNum(parts[3])]);
+    } else if (head === 'vt' && parts.length >= 3) {
+      vts.push([finiteNum(parts[1]), finiteNum(parts[2])]);
+    } else if (head === 'vn' && parts.length >= 4) {
+      vns.push([finiteNum(parts[1]), finiteNum(parts[2]), finiteNum(parts[3])]);
+    } else if (head === 'g') {
+      const gName = line.slice(1).trim();
+      if (gName && gName.toLowerCase() !== 'off') {
+        currentGroup = gName;
+      }
+    } else if (head === 'f' && parts.length >= 4) {
+      const refs: GroupVert[] = [];
+      for (const tok of parts.slice(1)) {
+        const [vi, ti, ni] = tok.split('/');
+        const pIdx = Number(vi);
+        if (!Number.isInteger(pIdx) || pIdx === 0) continue;
+        const tIdx = ti ? Number(ti) : 0;
+        const nIdx = ni ? Number(ni) : 0;
+        const p = vs[pIdx < 0 ? vs.length + pIdx : pIdx - 1] ?? [0, 0, 0];
+        const t: [number, number] =
+          Number.isInteger(tIdx) && tIdx !== 0 ? (vts[tIdx < 0 ? vts.length + tIdx : tIdx - 1] ?? [0, 0]) : [0, 0];
+        const n: V3 =
+          Number.isInteger(nIdx) && nIdx !== 0 ? (vns[nIdx < 0 ? vns.length + nIdx : nIdx - 1] ?? [0, 0, 0]) : [0, 0, 0];
+        refs.push({ p, t, n });
+      }
+      if (refs.length < 3) continue;
+      const gKey = currentGroup ?? fallbackName;
+      if (currentGroup !== null) hasExplicitGroupFaces = true;
+      let list = groupedTris.get(gKey);
+      if (!list) {
+        list = [];
+        groupedTris.set(gKey, list);
+      }
+      for (let i = 1; i + 1 < refs.length; i++) {
+        const v0 = refs[0]!, v1 = refs[i]!, v2 = refs[i + 1]!;
+        const fn = fallbackNormal(v0.p, v1.p, v2.p);
+        const normOf = (v: GroupVert): V3 => (v.n[0] || v.n[1] || v.n[2] ? v.n : fn);
+        list.push([
+          { p: v0.p, t: v0.t, n: normOf(v0) },
+          { p: v1.p, t: v1.t, n: normOf(v1) },
+          { p: v2.p, t: v2.t, n: normOf(v2) },
+        ]);
+      }
+    }
+  }
+
+  if (!hasExplicitGroupFaces) {
+    const rawMesh = shiftObjYToCentered(parseObjToStudioMesh(objText, fallbackName, false), yShift);
+    return splitMeshComponents(rawMesh, tiles);
+  }
+
+  const out: StudioMesh[] = [];
+  for (const [groupName, tris] of groupedTris) {
+    if (tris.length === 0) continue;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const normals: number[] = [];
+    const indices: number[] = [];
+    let loX = Infinity, loY = Infinity, loZ = Infinity;
+    let hiX = -Infinity, hiY = -Infinity, hiZ = -Infinity;
+    let outIdx = 0;
+
+    for (const tri of tris) {
+      for (const v of tri) {
+        const [x, y, z] = v.p;
+        loX = Math.min(loX, x); hiX = Math.max(hiX, x);
+        loY = Math.min(loY, y); hiY = Math.max(hiY, y);
+        loZ = Math.min(loZ, z); hiZ = Math.max(hiZ, z);
+        positions.push(x, y, z);
+        uvs.push(v.t[0], v.t[1]);
+        normals.push(v.n[0], v.n[1], v.n[2]);
+        indices.push(outIdx++);
+      }
+    }
+
+    out.push({
+      id: nextElementId('part'),
+      kind: 'mesh',
+      name: groupName,
+      visible: true,
+      pivot: [(loX + hiX) * 0.5, (loY + hiY) * 0.5, (loZ + hiZ) * 0.5],
+      rotation: [0, 0, 0],
+      positions,
+      uvs,
+      normals,
+      indices,
+    });
+  }
+  return out;
 }
 
 export const NOT_BLOCK_JSON = new Set(['blueprint.json', 'recipes.json', 'order.json', 'categories.json']);

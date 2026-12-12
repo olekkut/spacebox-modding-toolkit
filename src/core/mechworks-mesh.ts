@@ -3,7 +3,7 @@
 // OpenGL UVs: u in [0, 1] left-to-right, v in [0, 1] bottom-to-top (row 0 = v 1, row H = v 0).
 
 export type Vec3 = readonly [number, number, number];
-/** Pixel rectangle [x0, y0, x1, y1] in top-down 128x128 coordinates (already gutter-safe). */
+/** Pixel rectangle [x0, y0, x1, y1] in top-down 128x128 coordinates. */
 export type UVRect = readonly [number, number, number, number];
 
 export interface BoxTiles {
@@ -14,7 +14,8 @@ export interface BoxTiles {
   back?: UVRect;  // -Z
   right?: UVRect; // +X
   left?: UVRect;  // -X
-  fit?: boolean;  // true = map full tile bounds regardless of face dimensions
+  fit?: boolean;
+  parts?: Partial<Record<'top' | 'bottom' | 'front' | 'back' | 'right' | 'left', string>>;
 }
 
 export interface Rot3 {
@@ -26,12 +27,24 @@ export interface Rot3 {
   oz?: number;
 }
 
-const ATLAS_PX = 128;
-const UV_PAD = 1.25; // Safe margin inside each 32x32 cell to avoid mipmap/filter bleed.
+export const MECHWORKS_ATLAS_PX = 128;
+export const MECHWORKS_TILE_PX = 32;
+export const MECHWORKS_TILE_GUTTER = 2;
+export const MECHWORKS_TILE_SPAN = MECHWORKS_TILE_PX - MECHWORKS_TILE_GUTTER * 2; // 28 whole texels
+/** Uniform texel density in pixels per 1.0 Spacebox block across all generated meshes. */
+export const MECHWORKS_TEXEL_DENSITY = 24;
+
+/** Microscopic tangential seam separation (> 1e-4 splitMeshComponents grid) isolating distinct-tile parts. */
+const TILE_SEAM = 0.00025;
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const scaleV = (v: Vec3, s: number): Vec3 => [v[0] * s, v[1] * s, v[2] * s];
+const lerpV = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1],
@@ -72,22 +85,50 @@ function clampCell(p: Vec3): Vec3 {
   ];
 }
 
-/**
- * Returns OpenGL UV bounds [u0, v0, u1, v1] for a tile, cropped symmetrically when
- * physW/physH < 1.0 so thin struts and narrow plates retain 1:1 square texel density.
- */
-function uvBounds(rect: UVRect, physW = 1, physH = 1, fit = false): [number, number, number, number] {
-  const fullU0 = (rect[0] + UV_PAD) / ATLAS_PX;
-  const fullU1 = (rect[2] - UV_PAD) / ATLAS_PX;
-  const fullV0 = 1 - (rect[3] - UV_PAD) / ATLAS_PX;
-  const fullV1 = 1 - (rect[1] + UV_PAD) / ATLAS_PX;
-  if (fit) return [fullU0, fullV0, fullU1, fullV1];
+const clampInt = (n: number, lo: number, hi: number): number =>
+  Math.max(lo, Math.min(hi, Math.round(n)));
 
-  const fw = Math.max(0.08, Math.min(1.0, physW));
-  const fh = Math.max(0.08, Math.min(1.0, physH));
-  const mu = (fullU0 + fullU1) * 0.5, hu = (fullU1 - fullU0) * 0.5 * fw;
-  const mv = (fullV0 + fullV1) * 0.5, hv = (fullV1 - fullV0) * 0.5 * fh;
-  return [mu - hu, mv - hv, mu + hu, mv + hv];
+const tileKeyOf = (r: UVRect): string => `${r[0]},${r[1]},${r[2]},${r[3]}`;
+
+function safeTileWindow(tile: UVRect, subWin?: UVRect): UVRect {
+  const gx0 = tile[0] + MECHWORKS_TILE_GUTTER;
+  const gy0 = tile[1] + MECHWORKS_TILE_GUTTER;
+  const gx1 = tile[2] - MECHWORKS_TILE_GUTTER;
+  const gy1 = tile[3] - MECHWORKS_TILE_GUTTER;
+  if (!subWin) return [gx0, gy0, gx1, gy1];
+  return [
+    clampInt(subWin[0], gx0, gx1 - 1),
+    clampInt(subWin[1], gy0, gy1 - 1),
+    clampInt(subWin[2], gx0 + 1, gx1),
+    clampInt(subWin[3], gy0 + 1, gy1),
+  ];
+}
+
+/** Converts integer top-down pixel coordinates (px, py) to exact OpenGL normalized UVs. */
+function pxToUv(px: number, py: number): [number, number] {
+  const ix = clampInt(px, 0, MECHWORKS_ATLAS_PX);
+  const iy = clampInt(py, 0, MECHWORKS_ATLAS_PX);
+  return [ix / MECHWORKS_ATLAS_PX, 1 - iy / MECHWORKS_ATLAS_PX];
+}
+
+function uvSignedArea2(ua: [number, number], ub: [number, number], uc: [number, number]): number {
+  return (ub[0] - ua[0]) * (uc[1] - ua[1]) - (uc[0] - ua[0]) * (ub[1] - ua[1]);
+}
+
+function insetQuadCorners(a: Vec3, b: Vec3, c: Vec3, d: Vec3, eps = TILE_SEAM): [Vec3, Vec3, Vec3, Vec3] {
+  const center: Vec3 = [
+    (a[0] + b[0] + c[0] + d[0]) * 0.25,
+    (a[1] + b[1] + c[1] + d[1]) * 0.25,
+    (a[2] + b[2] + c[2] + d[2]) * 0.25,
+  ];
+  const pull = (p: Vec3): Vec3 => {
+    const dv = sub(center, p);
+    const len = Math.hypot(dv[0], dv[1], dv[2]);
+    if (len <= eps * 2) return p;
+    const step = Math.min(eps * 1.5, len * 0.2);
+    return add(p, scaleV(dv, step / len));
+  };
+  return [pull(a), pull(b), pull(c), pull(d)];
 }
 
 /** Canonical right-handed basis (U, V, D) with U x V = +D for cylinder/ring axes. */
@@ -99,6 +140,12 @@ function axisBasis(axis: 'x' | 'y' | 'z'): { u: Vec3; v: Vec3; d: Vec3 } {
 
 const fmt = (n: number): string => {
   const rounded = Math.round(n * 1e5) / 1e5;
+  return Object.is(rounded, -0) ? '0' : `${rounded}`;
+};
+
+/** 7 decimal places represents every integer texel k / 128 (0.0078125 * k) with zero rounding error. */
+const fmtUv = (n: number): string => {
+  const rounded = Math.round(n * 1e7) / 1e7;
   return Object.is(rounded, -0) ? '0' : `${rounded}`;
 };
 
@@ -119,21 +166,101 @@ export class MeshBuilder {
   private readonly vertMap = new Map<string, number>();
   private readonly uvMap = new Map<string, number>();
   private readonly normMap = new Map<string, number>();
+  /** Tracks 1e-4 quantized 3D positions so distinct tiles never weld in splitMeshComponents. */
+  private readonly qPosOwner = new Map<string, string>();
+  private readonly nudgedPosCache = new Map<string, Vec3>();
 
   /** Tile reference considered translucent so its faces sort after all opaque parts. */
   private glassTileKey = '';
+  private cellScale: Vec3 = [1, 1, 1];
+  private currentPart = '';
+  private hasNamedParts = false;
+  private readonly partTileOwner = new Map<string, string>();
+  private readonly partBuckets = new Map<string, { glass: boolean; faces: TriFace[] }>();
+
+  constructor(cellScale: Vec3 = [1, 1, 1]) {
+    this.cellScale = cellScale;
+  }
+
+  /** Sets multi-cell world dimensions [sx, sy, sz] so unit-cell meshes pack UVs at 24 px/world-block. */
+  setCellScale(sx: number, sy: number, sz: number): this {
+    this.cellScale = [sx, sy, sz];
+    return this;
+  }
+
+  private worldDist(a: Vec3, b: Vec3): number {
+    const [sx, sy, sz] = this.cellScale;
+    return Math.hypot((b[0] - a[0]) * sx, (b[1] - a[1]) * sy, (b[2] - a[2]) * sz);
+  }
+
+  /** Sets the active lowercase snake_case OBJ group name (`g <name>`) for subsequent geometry. */
+  part(name: string): this {
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) {
+      throw new Error(`Invalid OBJ part name "${name}": expected lowercase snake_case`);
+    }
+    this.currentPart = name;
+    this.hasNamedParts = true;
+    return this;
+  }
+
+  private withSubPart(subName: string, fn: () => void): void {
+    if (!this.hasNamedParts || !subName || subName === this.currentPart) {
+      fn();
+      return;
+    }
+    if (!/^[a-z][a-z0-9_]*$/.test(subName)) {
+      throw new Error(`Invalid OBJ sub-part name "${subName}": expected lowercase snake_case`);
+    }
+    const prev = this.currentPart;
+    this.currentPart = subName;
+    try {
+      fn();
+    } finally {
+      this.currentPart = prev;
+    }
+  }
 
   setGlassTile(rect: UVRect): void {
-    this.glassTileKey = rect.join(',');
+    this.glassTileKey = tileKeyOf(rect);
   }
 
   private isGlass(rect: UVRect): boolean {
-    return this.glassTileKey !== '' && rect.join(',') === this.glassTileKey;
+    return this.glassTileKey !== '' && tileKeyOf(rect) === this.glassTileKey;
   }
 
-  private addVert(p: Vec3): number {
-    const c = clampCell(p);
-    const k = `${fmt(c[0])},${fmt(c[1])},${fmt(c[2])}`;
+  private resolveTileSafePos(raw: Vec3, tileKey: string): Vec3 {
+    const c0 = clampCell(raw);
+    if (!tileKey) return c0;
+    const rawKey = `${tileKey}|${fmt(c0[0])},${fmt(c0[1])},${fmt(c0[2])}`;
+    const cached = this.nudgedPosCache.get(rawKey);
+    if (cached) return cached;
+
+    const qKeyOf = (p: Vec3): string =>
+      `${Math.round(p[0] * 10000)},${Math.round((p[1] - 0.5) * 10000)},${Math.round(p[2] * 10000)}`;
+
+    let cand = c0;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const qk = qKeyOf(cand);
+      const owner = this.qPosOwner.get(qk);
+      if (owner === undefined || owner === tileKey) {
+        this.qPosOwner.set(qk, tileKey);
+        this.nudgedPosCache.set(rawKey, cand);
+        return cand;
+      }
+      // Nudge microscopically toward cell interior (0, 0.5, 0) to claim a free 1e-4 slot.
+      const dir: Vec3 = [0 - c0[0], 0.5 - c0[1], 0 - c0[2]];
+      const dLen = Math.hypot(dir[0], dir[1], dir[2]);
+      const unit: Vec3 = dLen > 1e-5 ? [dir[0] / dLen, dir[1] / dLen, dir[2] / dLen] : [0.57735, 0.57735, 0.57735];
+      const step = 0.00018 * (attempt + 1);
+      cand = clampCell([c0[0] + unit[0] * step, c0[1] + unit[1] * step, c0[2] + unit[2] * step]);
+    }
+    this.nudgedPosCache.set(rawKey, cand);
+    return cand;
+  }
+
+  private addVert(p: Vec3, tileKey = ''): number {
+    const c = this.resolveTileSafePos(p, tileKey);
+    const k = `${tileKey}|${fmt(c[0])},${fmt(c[1])},${fmt(c[2])}`;
     const hit = this.vertMap.get(k);
     if (hit !== undefined) return hit;
     this.verts.push(c);
@@ -143,9 +270,9 @@ export class MeshBuilder {
   }
 
   private addUv(u: number, v: number): number {
-    const cu = Math.max(0, Math.min(1, u));
-    const cv = Math.max(0, Math.min(1, v));
-    const k = `${fmt(cu)},${fmt(cv)}`;
+    const cu = Math.max(0, Math.min(1, Math.round(u * MECHWORKS_ATLAS_PX) / MECHWORKS_ATLAS_PX));
+    const cv = Math.max(0, Math.min(1, Math.round(v * MECHWORKS_ATLAS_PX) / MECHWORKS_ATLAS_PX));
+    const k = `${fmtUv(cu)},${fmtUv(cv)}`;
     const hit = this.uvMap.get(k);
     if (hit !== undefined) return hit;
     this.uvs.push([cu, cv]);
@@ -166,28 +293,231 @@ export class MeshBuilder {
   }
 
   /** Emits a CCW outward-facing triangle; skips degenerate triangles cleanly. */
-  tri(a: Vec3, b: Vec3, c: Vec3, ua: [number, number], ub: [number, number], uc: [number, number], glass = false): void {
+  tri(
+    a: Vec3,
+    b: Vec3,
+    c: Vec3,
+    ua: [number, number],
+    ub: [number, number],
+    uc: [number, number],
+    glass = false,
+    tileKey = '',
+  ): void {
     const rawN = cross(sub(b, a), sub(c, a));
     if (Math.hypot(rawN[0], rawN[1], rawN[2]) < 1e-7) return;
-    const va = this.addVert(a), vb = this.addVert(b), vc = this.addVert(c);
+    const va = this.addVert(a, tileKey), vb = this.addVert(b, tileKey), vc = this.addVert(c, tileKey);
     if (va === vb || vb === vc || va === vc) return;
-    const ta = this.addUv(ua[0], ua[1]), tb = this.addUv(ub[0], ub[1]), tc = this.addUv(uc[0], uc[1]);
+    let tua = ua, tub = ub, tuc = uc;
+    if (uvSignedArea2(tua, tub, tuc) < -1e-9) {
+      // Ensure UV winding is never accidentally mirrored relative to CCW 3D face winding.
+      [tub, tuc] = [tuc, tub];
+    }
+    const ta = this.addUv(tua[0], tua[1]), tb = this.addUv(tub[0], tub[1]), tc = this.addUv(tuc[0], tuc[1]);
     const ni = this.addNorm(rawN);
     const face: TriFace = [[va, ta, ni], [vb, tb, ni], [vc, tc, ni]];
+    if (this.hasNamedParts) {
+      if (!this.currentPart) {
+        throw new Error('Named MeshBuilder requires part(name) before emitting faces');
+      }
+      if (tileKey) {
+        const prevTile = this.partTileOwner.get(this.currentPart);
+        if (prevTile !== undefined && prevTile !== tileKey) {
+          throw new Error(`Part "${this.currentPart}" mixes multiple atlas tiles (${prevTile} vs ${tileKey})`);
+        }
+        this.partTileOwner.set(this.currentPart, tileKey);
+      }
+      let bucket = this.partBuckets.get(this.currentPart);
+      if (!bucket) {
+        bucket = { glass, faces: [] };
+        this.partBuckets.set(this.currentPart, bucket);
+      } else if (glass) {
+        bucket.glass = true;
+      }
+      bucket.faces.push(face);
+    }
     if (glass) this.glassFaces.push(face);
     else this.opaqueFaces.push(face);
   }
 
-  /** Emits a CCW quad a->b->c->d (Viewed from front: a BL, b BR, c TR, d TL). */
-  quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, tile: UVRect, rot?: Rot3, fit = false): void {
+  /** Emits one integer-snapped trapezoidal/rectangular quad inside `win` (already subdivided to fit). */
+  private emitSingleQuad(pa: Vec3, pb: Vec3, pc: Vec3, pd: Vec3, tile: UVRect, win: UVRect): void {
+    const isG = this.isGlass(tile);
+    const tk = tileKeyOf(tile);
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+    const D = MECHWORKS_TEXEL_DENSITY;
+
+    const wBot = this.worldDist(pa, pb);
+    const wTop = this.worldDist(pd, pc);
+    const hAvg = 0.5 * (this.worldDist(pa, pd) + this.worldDist(pb, pc));
+
+    const wBotPx = clampInt(wBot * D, 1, maxW);
+    const wTopPx = clampInt(wTop * D, 1, maxW);
+    const hPx = clampInt(hAvg * D, 1, maxH);
+
+    const bx0 = win[0] + Math.floor((maxW - wBotPx) * 0.5);
+    const bx1 = bx0 + wBotPx;
+    const tx0 = win[0] + Math.floor((maxW - wTopPx) * 0.5);
+    const tx1 = tx0 + wTopPx;
+    const pyTop = win[1] + Math.floor((maxH - hPx) * 0.5);
+    const pyBot = pyTop + hPx;
+
+    const ua = pxToUv(bx0, pyBot);
+    const ub = pxToUv(bx1, pyBot);
+    const uc = pxToUv(tx1, pyTop);
+    const ud = pxToUv(tx0, pyTop);
+
+    this.tri(pa, pb, pc, ua, ub, uc, isG, tk);
+    this.tri(pa, pc, pd, ua, uc, ud, isG, tk);
+  }
+
+  /**
+   * Emits a CCW quad a->b->c->d (Viewed from front: a BL, b BR, c TR, d TL).
+   * Automatically subdivides faces exceeding the tile's safe inner span so texel density stays uniform.
+   */
+  quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, tile: UVRect, rot?: Rot3, _fit = false, subWin?: UVRect): void {
     const pa = rotatePoint(a, rot), pb = rotatePoint(b, rot);
     const pc = rotatePoint(c, rot), pd = rotatePoint(d, rot);
-    const physW = Math.hypot(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]);
-    const physH = Math.hypot(pd[0] - pa[0], pd[1] - pa[1], pd[2] - pa[2]);
+    const win = safeTileWindow(tile, subWin);
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+    const D = MECHWORKS_TEXEL_DENSITY;
+
+    const wMax = Math.max(this.worldDist(pa, pb), this.worldDist(pd, pc));
+    const hMax = Math.max(this.worldDist(pa, pd), this.worldDist(pb, pc));
+    const nx = Math.max(1, Math.ceil((wMax * D - 0.5) / maxW));
+    const ny = Math.max(1, Math.ceil((hMax * D - 0.5) / maxH));
+
+    if (nx === 1 && ny === 1) {
+      this.emitSingleQuad(pa, pb, pc, pd, tile, win);
+      return;
+    }
+
+    const ptAt = (tx: number, ty: number): Vec3 => {
+      const bot = lerpV(pa, pb, tx);
+      const top = lerpV(pd, pc, tx);
+      return lerpV(bot, top, ty);
+    };
+
+    for (let iy = 0; iy < ny; iy++) {
+      const ty0 = iy / ny, ty1 = (iy + 1) / ny;
+      for (let ix = 0; ix < nx; ix++) {
+        const tx0 = ix / nx, tx1 = (ix + 1) / nx;
+        this.emitSingleQuad(
+          ptAt(tx0, ty0),
+          ptAt(tx1, ty0),
+          ptAt(tx1, ty1),
+          ptAt(tx0, ty1),
+          tile,
+          win,
+        );
+      }
+    }
+  }
+
+  /** Emits a planar disc wedge (cCenter, pA, pB) snapped to whole texels with non-degenerate CCW UV area. */
+  private emitDiscWedge(
+    cCenter: Vec3,
+    pA: Vec3,
+    pB: Vec3,
+    tile: UVRect,
+    win: UVRect,
+    r: number,
+    angA: number,
+    angB: number,
+  ): void {
     const isG = this.isGlass(tile);
-    const [u0, v0, u1, v1] = uvBounds(tile, physW, physH, fit || isG);
-    this.tri(pa, pb, pc, [u0, v0], [u1, v0], [u1, v1], isG);
-    this.tri(pa, pc, pd, [u0, v0], [u1, v1], [u0, v1], isG);
+    const tk = tileKeyOf(tile);
+    const D = MECHWORKS_TEXEL_DENSITY;
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+    const maxR = Math.floor(Math.min(maxW, maxH) * 0.5);
+    const [sx, sy, sz] = this.cellScale;
+    const isotropic = sx === sy && sy === sz;
+    const rWorld = r * sx;
+    const chord = this.worldDist(pA, pB);
+    const alt = 0.5 * (this.worldDist(cCenter, pA) + this.worldDist(cCenter, pB));
+
+    if (chord * D > maxW + 0.5 || alt * D > maxH + 0.5) {
+      const midA = lerpV(cCenter, pA, 0.5);
+      const midB = lerpV(cCenter, pB, 0.5);
+      this.emitDiscWedge(cCenter, midA, midB, tile, win, r * 0.5, angA, angB);
+      this.quad(midA, pA, pB, midB, tile, undefined, false, win);
+      return;
+    }
+
+    if (isotropic && rWorld * D <= maxR + 0.5 && rWorld * D >= 3.5 && chord * D >= 2.0) {
+      const rPx = Math.min(maxR, rWorld * D);
+      const cxPx = win[0] + Math.floor(maxW * 0.5);
+      const cyPx = win[1] + Math.floor(maxH * 0.5);
+      const uc = pxToUv(cxPx, cyPx);
+      const uA = pxToUv(
+        clampInt(cxPx + Math.cos(angA) * rPx, win[0], win[2]),
+        clampInt(cyPx - Math.sin(angA) * rPx, win[1], win[3]),
+      );
+      const uB = pxToUv(
+        clampInt(cxPx + Math.cos(angB) * rPx, win[0], win[2]),
+        clampInt(cyPx - Math.sin(angB) * rPx, win[1], win[3]),
+      );
+      if (uvSignedArea2(uc, uA, uB) > 1e-8) {
+        this.tri(cCenter, pA, pB, uc, uA, uB, isG, tk);
+        return;
+      }
+    }
+
+    // Small or stretched cap fallback: crisp integer-snapped wedge sized from real world-space chord and slant radius.
+    const wPx = clampInt(chord * D, 1, maxW);
+    const hPx = clampInt(alt * D, 1, maxH);
+    const x0 = win[0] + Math.floor((maxW - wPx) * 0.5);
+    const yTop = win[1] + Math.floor((maxH - hPx) * 0.5);
+    const yBot = yTop + hPx;
+    this.tri(cCenter, pA, pB, pxToUv(x0, yTop), pxToUv(x0, yBot), pxToUv(x0 + wPx, yBot), isG, tk);
+  }
+
+  /** Emits a planar annular quad (pIn0, pOut0, pOut1, pIn1) with integer-snapped UVs and non-degenerate fallback. */
+  private emitAnnularQuad(
+    pIn0: Vec3,
+    pOut0: Vec3,
+    pOut1: Vec3,
+    pIn1: Vec3,
+    tile: UVRect,
+    win: UVRect,
+    rIn: number,
+    rOut: number,
+    ang0: number,
+    ang1: number,
+  ): void {
+    const isG = this.isGlass(tile);
+    const tk = tileKeyOf(tile);
+    const D = MECHWORKS_TEXEL_DENSITY;
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+    const maxR = Math.floor(Math.min(maxW, maxH) * 0.5);
+    const [sx, sy, sz] = this.cellScale;
+    const isotropic = sx === sy && sy === sz;
+
+    if (isotropic && rOut * sx * D <= maxR + 0.5 && (rOut - rIn) * sx * D >= 2.0 && this.worldDist(pOut0, pOut1) * D >= 2.0) {
+      const cxPx = win[0] + Math.floor(maxW * 0.5);
+      const cyPx = win[1] + Math.floor(maxH * 0.5);
+      const rOutPx = Math.min(maxR, rOut * sx * D);
+      const rInPx = Math.min(rOutPx - 1, Math.max(0.5, rIn * sx * D));
+      const ptUv = (ang: number, rp: number): [number, number] =>
+        pxToUv(
+          clampInt(cxPx + Math.cos(ang) * rp, win[0], win[2]),
+          clampInt(cyPx - Math.sin(ang) * rp, win[1], win[3]),
+        );
+      const uIn0 = ptUv(ang0, rInPx);
+      const uOut0 = ptUv(ang0, rOutPx);
+      const uOut1 = ptUv(ang1, rOutPx);
+      const uIn1 = ptUv(ang1, rInPx);
+      if (uvSignedArea2(uIn0, uOut0, uOut1) > 1e-8 && uvSignedArea2(uIn0, uOut1, uIn1) > 1e-8) {
+        this.tri(pIn0, pOut0, pOut1, uIn0, uOut0, uOut1, isG, tk);
+        this.tri(pIn0, pOut1, pIn1, uIn0, uOut1, uIn1, isG, tk);
+        return;
+      }
+    }
+
+    this.quad(pIn0, pOut0, pOut1, pIn1, tile, undefined, false, win);
   }
 
   /** Axis-aligned box centered at (cx, cy, cz) with size (sx, sy, sz). */
@@ -196,7 +526,7 @@ export class MeshBuilder {
     const isRect = Array.isArray(tiles);
     const t: BoxTiles = isRect ? { all: tiles as UVRect } : (tiles as BoxTiles);
     const fallback = t.all ?? t.front ?? t.top ?? ([0, 0, 32, 32] as const);
-    const fitAll = t.fit === true;
+    const baseKey = tileKeyOf(fallback);
     const pivot: Rot3 | undefined = rot ? { ...rot, ox: rot.ox ?? cx, oy: rot.oy ?? cy, oz: rot.oz ?? cz } : undefined;
 
     const p000: Vec3 = [cx - hx, cy - hy, cz - hz];
@@ -208,19 +538,30 @@ export class MeshBuilder {
     const p111: Vec3 = [cx + hx, cy + hy, cz + hz];
     const p011: Vec3 = [cx - hx, cy + hy, cz + hz];
 
-    const fTile = t.front ?? fallback;
-    const bTile = t.back ?? fallback;
-    const rTile = t.right ?? fallback;
-    const lTile = t.left ?? fallback;
-    const tTile = t.top ?? fallback;
-    const dTile = t.bottom ?? fallback;
+    const basePart = this.currentPart;
+    const emitFace = (
+      dir: 'front' | 'back' | 'right' | 'left' | 'top' | 'bottom',
+      a: Vec3,
+      b: Vec3,
+      c: Vec3,
+      d: Vec3,
+      faceTile: UVRect,
+    ): void => {
+      if (tileKeyOf(faceTile) !== baseKey) {
+        const [ia, ib, ic, id] = insetQuadCorners(a, b, c, d);
+        const subName = t.parts?.[dir] ?? (basePart ? `${basePart}_${dir}` : '');
+        this.withSubPart(subName, () => this.quad(ia, ib, ic, id, faceTile, pivot));
+      } else {
+        this.withSubPart(t.parts?.[dir] ?? basePart, () => this.quad(a, b, c, d, faceTile, pivot));
+      }
+    };
 
-    this.quad(p001, p101, p111, p011, fTile, pivot, fitAll || Boolean(t.front && t.front !== t.all));
-    this.quad(p100, p000, p010, p110, bTile, pivot, fitAll || Boolean(t.back && t.back !== t.all));
-    this.quad(p101, p100, p110, p111, rTile, pivot, fitAll || Boolean(t.right && t.right !== t.all));
-    this.quad(p000, p001, p011, p010, lTile, pivot, fitAll || Boolean(t.left && t.left !== t.all));
-    this.quad(p011, p111, p110, p010, tTile, pivot, fitAll || Boolean(t.top && t.top !== t.all));
-    this.quad(p000, p100, p101, p001, dTile, pivot, fitAll || Boolean(t.bottom && t.bottom !== t.all));
+    emitFace('front', p001, p101, p111, p011, t.front ?? fallback);
+    emitFace('back', p100, p000, p010, p110, t.back ?? fallback);
+    emitFace('right', p101, p100, p110, p111, t.right ?? fallback);
+    emitFace('left', p000, p001, p011, p010, t.left ?? fallback);
+    emitFace('top', p011, p111, p110, p010, t.top ?? fallback);
+    emitFace('bottom', p000, p100, p101, p001, t.bottom ?? fallback);
   }
 
   /** Solid structural rectangular beam connecting exact 3D points `a` and `b` with zero floating gaps. */
@@ -230,23 +571,10 @@ export class MeshBuilder {
     if (len < 1e-5) return;
     const dir = normalize(diff);
     const upHint: Vec3 = Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-    const right = normalize(cross(dir, upHint));
-    const up = normalize(cross(right, dir)); // right x dir = up -> right x up = -dir; ensure (right, up, dir)
     const hw = width * 0.5, hd = depth * 0.5;
 
-    const pt = (p: Vec3, sx: number, sy: number): Vec3 =>
-      add(p, add(scaleV(right, sx), scaleV(up, sy)));
-
-    const a0 = pt(a, -hw, -hd), a1 = pt(a, hw, -hd), a2 = pt(a, hw, hd), a3 = pt(a, -hw, hd);
-    const b0 = pt(b, -hw, -hd), b1 = pt(b, hw, -hd), b2 = pt(b, hw, hd), b3 = pt(b, -hw, hd);
-
-    // Compute exact outward winding from (a -> b along dir, right, up where right x up = dir):
-    // Actually check: cross(dir, upHint) = right, cross(right, dir) = up -> (right, up, dir):
-    // right x up = dir? wait: let dir = +Z, upHint = +Y -> dir x upHint = Z x Y = -X = right!
-    // (-X) x (+Z) = +Y = up! Now (-X) x (+Y) = -Z (OPPOSITE dir) -> fix sign of right:
-    // Use right = normalize(cross(upHint, dir)) so right x up = +dir!
     const rFix = normalize(cross(upHint, dir));
-    const uFix = normalize(cross(dir, rFix)); // (rFix, uFix, dir) is strictly right-handed: rFix x uFix = +dir!
+    const uFix = normalize(cross(dir, rFix)); // (rFix, uFix, dir) is strictly right-handed: rFix x uFix = +dir
     const q = (p: Vec3, sx: number, sy: number): Vec3 =>
       add(p, add(scaleV(rFix, sx), scaleV(uFix, sy)));
 
@@ -261,7 +589,6 @@ export class MeshBuilder {
     // End caps
     this.quad(qA3, qA2, qA1, qA0, tile); // -dir
     this.quad(qB0, qB1, qB2, qB3, tile); // +dir
-    void a0; void a1; void a2; void a3; void b0; void b1; void b2; void b3;
   }
 
   /** Rectangular frustum (hopper, console pedestal, sloped cowl) from y0 to y0+h. */
@@ -269,8 +596,11 @@ export class MeshBuilder {
     cx: number, y0: number, cz: number,
     hx0: number, hz0: number, hx1: number, hz1: number, h: number,
     sideTile: UVRect, capTop?: UVRect, capBot?: UVRect, rot?: Rot3,
+    capParts?: { top?: string; bottom?: string },
   ): void {
     const y1 = y0 + h;
+    const basePart = this.currentPart;
+    const sideKey = tileKeyOf(sideTile);
     const pivot: Rot3 | undefined = rot ? { ...rot, ox: rot.ox ?? cx, oy: rot.oy ?? (y0 + h * 0.5), oz: rot.oz ?? cz } : undefined;
     const b0: Vec3 = [cx - hx0, y0, cz + hz0], b1: Vec3 = [cx + hx0, y0, cz + hz0];
     const b2: Vec3 = [cx + hx0, y0, cz - hz0], b3: Vec3 = [cx - hx0, y0, cz - hz0];
@@ -281,17 +611,36 @@ export class MeshBuilder {
     this.quad(b1, b2, t2, t1, sideTile, pivot);
     this.quad(b2, b3, t3, t2, sideTile, pivot);
     this.quad(b3, b0, t0, t3, sideTile, pivot);
-    if (capTop) this.quad(t0, t1, t2, t3, capTop, pivot);
-    if (capBot) this.quad(b3, b2, b1, b0, capBot, pivot);
+    if (capTop) {
+      const sameTop = tileKeyOf(capTop) === sideKey;
+      const [ct0, ct1, ct2, ct3] = sameTop ? [t0, t1, t2, t3] : insetQuadCorners(t0, t1, t2, t3);
+      const topPart = sameTop ? (capParts?.top ?? basePart) : (capParts?.top ?? (basePart ? `${basePart}_top` : ''));
+      this.withSubPart(topPart, () => this.quad(ct0, ct1, ct2, ct3, capTop, pivot));
+    }
+    if (capBot) {
+      const sameBot = tileKeyOf(capBot) === sideKey;
+      const [cb3, cb2, cb1, cb0] = sameBot ? [b3, b2, b1, b0] : insetQuadCorners(b3, b2, b1, b0);
+      const botPart = sameBot ? (capParts?.bottom ?? basePart) : (capParts?.bottom ?? (basePart ? `${basePart}_base` : ''));
+      this.withSubPart(botPart, () => this.quad(cb3, cb2, cb1, cb0, capBot, pivot));
+    }
   }
 
-  /** True thick-walled hollow rectangular hopper chute with inward lining & solid top/bottom rims. */
+  /** True thick-walled hollow rectangular hopper chute with inward lining and solid top/bottom rims. */
   hollowFrustum(
     cx: number, y0: number, cz: number,
     hx0: number, hz0: number, hx1: number, hz1: number, h: number, wall: number,
     outerTile: UVRect, innerTile: UVRect, rimTile: UVRect,
+    subParts?: { inner?: string; rim?: string },
   ): void {
     const y1 = y0 + h;
+    const basePart = this.currentPart;
+    const outKey = tileKeyOf(outerTile), inKey = tileKeyOf(innerTile), rimKey = tileKeyOf(rimTile);
+    const innerPart = inKey === outKey ? (subParts?.inner ?? basePart) : (subParts?.inner ?? (basePart ? `${basePart}_liner` : ''));
+    const rimPart = rimKey === outKey
+      ? (subParts?.rim ?? basePart)
+      : rimKey === inKey
+        ? (subParts?.rim ?? innerPart)
+        : (subParts?.rim ?? (basePart ? `${basePart}_rim` : ''));
     const ob = [[cx - hx0, y0, cz + hz0], [cx + hx0, y0, cz + hz0], [cx + hx0, y0, cz - hz0], [cx - hx0, y0, cz - hz0]] as Vec3[];
     const ot = [[cx - hx1, y1, cz + hz1], [cx + hx1, y1, cz + hz1], [cx + hx1, y1, cz - hz1], [cx - hx1, y1, cz - hz1]] as Vec3[];
     const ix0 = Math.max(0.02, hx0 - wall), iz0 = Math.max(0.02, hz0 - wall);
@@ -299,12 +648,100 @@ export class MeshBuilder {
     const ib = [[cx - ix0, y0, cz + iz0], [cx + ix0, y0, cz + iz0], [cx + ix0, y0, cz - iz0], [cx - ix0, y0, cz - iz0]] as Vec3[];
     const it = [[cx - ix1, y1, cz + iz1], [cx + ix1, y1, cz + iz1], [cx + ix1, y1, cz - iz1], [cx - ix1, y1, cz - iz1]] as Vec3[];
 
+    const roTopX = rimKey === outKey ? hx1 : Math.max(ix1 + 0.002, hx1 - TILE_SEAM);
+    const roTopZ = rimKey === outKey ? hz1 : Math.max(iz1 + 0.002, hz1 - TILE_SEAM);
+    const riTopX = rimKey === inKey ? ix1 : Math.min(roTopX - 0.002, ix1 + TILE_SEAM);
+    const riTopZ = rimKey === inKey ? iz1 : Math.min(roTopZ - 0.002, iz1 + TILE_SEAM);
+    const roBotX = rimKey === outKey ? hx0 : Math.max(ix0 + 0.002, hx0 - TILE_SEAM);
+    const roBotZ = rimKey === outKey ? hz0 : Math.max(iz0 + 0.002, hz0 - TILE_SEAM);
+    const riBotX = rimKey === inKey ? ix0 : Math.min(roBotX - 0.002, ix0 + TILE_SEAM);
+    const riBotZ = rimKey === inKey ? iz0 : Math.min(roBotZ - 0.002, iz0 + TILE_SEAM);
+
+    const rotTopO = [[cx - roTopX, y1, cz + roTopZ], [cx + roTopX, y1, cz + roTopZ], [cx + roTopX, y1, cz - roTopZ], [cx - roTopX, y1, cz - roTopZ]] as Vec3[];
+    const rotTopI = [[cx - riTopX, y1, cz + riTopZ], [cx + riTopX, y1, cz + riTopZ], [cx + riTopX, y1, cz - riTopZ], [cx - riTopX, y1, cz - riTopZ]] as Vec3[];
+    const rotBotO = [[cx - roBotX, y0, cz + roBotZ], [cx + roBotX, y0, cz + roBotZ], [cx + roBotX, y0, cz - roBotZ], [cx - roBotX, y0, cz - roBotZ]] as Vec3[];
+    const rotBotI = [[cx - riBotX, y0, cz + riBotZ], [cx + riBotX, y0, cz + riBotZ], [cx + riBotX, y0, cz - riBotZ], [cx - riBotX, y0, cz - riBotZ]] as Vec3[];
+
     for (let i = 0; i < 4; i++) {
       const n = (i + 1) % 4;
       this.quad(ob[i]!, ob[n]!, ot[n]!, ot[i]!, outerTile);
-      this.quad(ib[n]!, ib[i]!, it[i]!, it[n]!, innerTile);
-      this.quad(it[i]!, ot[i]!, ot[n]!, it[n]!, rimTile);
-      this.quad(ob[i]!, ib[i]!, ib[n]!, ob[n]!, rimTile);
+      this.withSubPart(innerPart, () => this.quad(ib[n]!, ib[i]!, it[i]!, it[n]!, innerTile));
+      this.withSubPart(rimPart, () => {
+        this.quad(rotTopI[i]!, rotTopO[i]!, rotTopO[n]!, rotTopI[n]!, rimTile);
+        this.quad(rotBotO[i]!, rotBotI[i]!, rotBotI[n]!, rotBotO[n]!, rimTile);
+      });
+    }
+  }
+
+  /** Emits wrapped cylinder/cone side facets inside `win` at uniform texel density. */
+  private emitCylWall(
+    ringPt: (ang: number, r: number, dist: number) => Vec3,
+    r0: number,
+    r1: number,
+    d0: number,
+    d1: number,
+    segs: number,
+    phase: number,
+    tile: UVRect,
+    win: UVRect,
+    inward = false,
+  ): void {
+    const isG = this.isGlass(tile);
+    const tk = tileKeyOf(tile);
+    const D = MECHWORKS_TEXEL_DENSITY;
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+
+    let maxSlant = 0;
+    for (let i = 0; i < segs; i++) {
+      const ang = phase + (i / segs) * Math.PI * 2;
+      maxSlant = Math.max(maxSlant, this.worldDist(ringPt(ang, r0, d0), ringPt(ang, r1, d1)));
+    }
+    const ny = Math.max(1, Math.ceil((maxSlant * D - 0.5) / maxH));
+
+    for (let iy = 0; iy < ny; iy++) {
+      const t0 = iy / ny, t1 = (iy + 1) / ny;
+      const ra = r0 + (r1 - r0) * t0;
+      const rb = r0 + (r1 - r0) * t1;
+      const za = d0 + (d1 - d0) * t0;
+      const zb = d0 + (d1 - d0) * t1;
+
+      let curX = win[0];
+      for (let i = 0; i < segs; i++) {
+        const a0 = phase + (i / segs) * Math.PI * 2;
+        const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
+        const p0 = ringPt(a0, ra, za), p1 = ringPt(a1, ra, za);
+        const p2 = ringPt(a1, rb, zb), p3 = ringPt(a0, rb, zb);
+        const chordA = this.worldDist(p0, p1);
+        const chordB = this.worldDist(p3, p2);
+        const slantI = 0.5 * (this.worldDist(p0, p3) + this.worldDist(p1, p2));
+        const segWAvgPx = clampInt(0.5 * (chordA + chordB) * D, 1, maxW);
+        const hPx = clampInt(slantI * D, 1, maxH);
+        const pyTop = win[1] + Math.floor((maxH - hPx) * 0.5);
+        const pyBot = pyTop + hPx;
+        const tapered =
+          Math.max(chordA, chordB) > 1.75 * Math.max(1e-4, Math.min(chordA, chordB)) ||
+          Math.max(chordA, chordB) * D > maxW + 0.5;
+
+        if (tapered) {
+          if (inward) this.quad(p1, p0, p3, p2, tile, undefined, false, win);
+          else this.quad(p0, p1, p2, p3, tile, undefined, false, win);
+        } else {
+          if (curX + segWAvgPx > win[2]) curX = win[0];
+          const xL = curX;
+          const xR = curX + segWAvgPx;
+          curX = xR;
+          const uBL = pxToUv(xL, pyBot), uBR = pxToUv(xR, pyBot);
+          const uTR = pxToUv(xR, pyTop), uTL = pxToUv(xL, pyTop);
+          if (inward) {
+            this.tri(p1, p0, p3, uBL, uBR, uTR, isG, tk);
+            this.tri(p1, p3, p2, uBL, uTR, uTL, isG, tk);
+          } else {
+            this.tri(p0, p1, p2, uBL, uBR, uTR, isG, tk);
+            this.tri(p0, p2, p3, uBL, uTR, uTL, isG, tk);
+          }
+        }
+      }
     }
   }
 
@@ -312,12 +749,12 @@ export class MeshBuilder {
   cylinder(
     cx: number, cy: number, cz: number,
     r0: number, r1: number, len: number, segs: number,
-    sideTile: UVRect, capTile?: UVRect, axis: 'y' | 'x' | 'z' = 'y', phase = 0, rot?: Rot3, fitSide = false,
+    sideTile: UVRect, capTile?: UVRect, axis: 'y' | 'x' | 'z' = 'y', phase = 0, rot?: Rot3, _fitSide = false,
+    capPart?: string,
   ): void {
     const half = len * 0.5;
+    const basePart = this.currentPart;
     const { u: bu, v: bv, d: bd } = axisBasis(axis);
-    const isG = this.isGlass(sideTile);
-    const [u0, v0, u1, v1] = uvBounds(sideTile, 1, Math.min(1, len), fitSide || isG);
     const pivot: Rot3 | undefined = rot ? { ...rot, ox: rot.ox ?? cx, oy: rot.oy ?? cy, oz: rot.oz ?? cz } : undefined;
     const center: Vec3 = [cx, cy, cz];
 
@@ -331,51 +768,63 @@ export class MeshBuilder {
       return rotatePoint(p, pivot);
     };
 
-    for (let i = 0; i < segs; i++) {
-      const a0 = phase + (i / segs) * Math.PI * 2;
-      const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
-      const su0 = u0 + (i / segs) * (u1 - u0);
-      const su1 = u0 + ((i + 1) / segs) * (u1 - u0);
-      const p0 = ringPt(a0, r0, -half), p1 = ringPt(a1, r0, -half);
-      const p2 = ringPt(a1, r1, half), p3 = ringPt(a0, r1, half);
-      this.tri(p0, p1, p2, [su0, v0], [su1, v0], [su1, v1], isG);
-      this.tri(p0, p2, p3, [su0, v0], [su1, v1], [su0, v1], isG);
-    }
+    const sameCapTile = Boolean(capTile && tileKeyOf(capTile) === tileKeyOf(sideTile));
+    const maxScale = Math.max(this.cellScale[0], this.cellScale[1], this.cellScale[2]);
+    const splitSubIslands = sameCapTile && Math.max(r0, r1) * maxScale * MECHWORKS_TEXEL_DENSITY <= 1.5;
+    const sideWin = splitSubIslands
+      ? safeTileWindow(sideTile, [sideTile[0] + 2, sideTile[1] + 2, sideTile[2] - 2, sideTile[1] + 15])
+      : safeTileWindow(sideTile);
+
+    this.emitCylWall(ringPt, r0, r1, -half, half, segs, phase, sideTile, sideWin, false);
 
     if (capTile) {
-      const capGlass = this.isGlass(capTile);
-      const rMax = Math.max(r0, r1);
-      const [cu0, cv0, cu1, cv1] = uvBounds(capTile, rMax * 2, rMax * 2, capGlass);
-      const cuM = (cu0 + cu1) * 0.5, cvM = (cv0 + cv1) * 0.5;
-      const crU = (cu1 - cu0) * 0.48, crV = (cv1 - cv0) * 0.48;
+      const capWin = splitSubIslands
+        ? safeTileWindow(capTile, [capTile[0] + 2, capTile[1] + 18, capTile[2] - 2, capTile[3] - 2])
+        : safeTileWindow(capTile);
+      const rTopCap = sameCapTile ? r1 : (r1 > 1e-5 ? Math.max(0.001, r1 - TILE_SEAM) : 0);
+      const rBotCap = sameCapTile ? r0 : (r0 > 1e-5 ? Math.max(0.001, r0 - TILE_SEAM) : 0);
       const cBot = rotatePoint(add(center, scaleV(bd, -half)), pivot);
       const cTop = rotatePoint(add(center, scaleV(bd, half)), pivot);
+      const targetCapPart = sameCapTile ? (capPart ?? basePart) : (capPart ?? (basePart ? `${basePart}_caps` : ''));
 
-      for (let i = 0; i < segs; i++) {
-        const a0 = phase + (i / segs) * Math.PI * 2;
-        const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
-        const t0u = cuM + Math.cos(a0) * crU, t0v = cvM + Math.sin(a0) * crV;
-        const t1u = cuM + Math.cos(a1) * crU, t1v = cvM + Math.sin(a1) * crV;
-        if (r1 > 1e-5) this.tri(cTop, ringPt(a0, r1, half), ringPt(a1, r1, half), [cuM, cvM], [t0u, t0v], [t1u, t1v], capGlass);
-        if (r0 > 1e-5) this.tri(cBot, ringPt(a1, r0, -half), ringPt(a0, r0, -half), [cuM, cvM], [t1u, t1v], [t0u, t0v], capGlass);
-      }
+      this.withSubPart(targetCapPart, () => {
+        for (let i = 0; i < segs; i++) {
+          const a0 = phase + (i / segs) * Math.PI * 2;
+          const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
+          if (rTopCap > 1e-5) {
+            this.emitDiscWedge(cTop, ringPt(a0, rTopCap, half), ringPt(a1, rTopCap, half), capTile, capWin, rTopCap, a0, a1);
+          }
+          if (rBotCap > 1e-5) {
+            this.emitDiscWedge(cBot, ringPt(a1, rBotCap, -half), ringPt(a0, rBotCap, -half), capTile, capWin, rBotCap, -a1, -a0);
+          }
+        }
+      });
     }
   }
 
   /**
    * True hollow cylindrical collar / fan shroud / gimbal ring / nozzle wall with guaranteed
-   * outward-facing outer/inner/rim normals across all 3 axes and planar rim UVs (zero pie-stretch).
+   * outward-facing outer/inner/rim normals across all 3 axes and integer-snapped UVs.
    */
   hollowRing(
     cx: number, cy: number, cz: number,
     rOut: number, rIn: number, depth: number, segs: number,
     outerTile: UVRect, innerTile: UVRect = outerTile, capTile: UVRect = outerTile,
     axis: 'y' | 'x' | 'z' = 'y', rot?: Rot3, rOut2 = rOut, rIn2 = rIn, phase = 0,
+    subParts?: { inner?: string; cap?: string },
   ): void {
     const half = depth * 0.5;
+    const basePart = this.currentPart;
     const { u: bu, v: bv, d: bd } = axisBasis(axis);
     const pivot: Rot3 | undefined = rot ? { ...rot, ox: rot.ox ?? cx, oy: rot.oy ?? cy, oz: rot.oz ?? cz } : undefined;
     const center: Vec3 = [cx, cy, cz];
+    const outKey = tileKeyOf(outerTile), inKey = tileKeyOf(innerTile), capKey = tileKeyOf(capTile);
+    const innerPart = inKey === outKey ? (subParts?.inner ?? basePart) : (subParts?.inner ?? (basePart ? `${basePart}_bore` : ''));
+    const capPart = capKey === outKey
+      ? (subParts?.cap ?? basePart)
+      : capKey === inKey
+        ? (subParts?.cap ?? innerPart)
+        : (subParts?.cap ?? (basePart ? `${basePart}_rim` : ''));
 
     const ringPt = (ang: number, r: number, dist: number): Vec3 => {
       const ca = Math.cos(ang) * r, sa = Math.sin(ang) * r;
@@ -387,75 +836,81 @@ export class MeshBuilder {
       return rotatePoint(p, pivot);
     };
 
-    const outG = this.isGlass(outerTile), inG = this.isGlass(innerTile), capG = this.isGlass(capTile);
-    const [ou0, ov0, ou1, ov1] = uvBounds(outerTile, Math.min(1, rOut * 4), Math.min(1, depth), outG);
-    const [iu0, iv0, iu1, iv1] = uvBounds(innerTile, Math.min(1, rIn * 4), Math.min(1, depth), inG);
-    const [cu0, cv0, cu1, cv1] = uvBounds(capTile, Math.min(1, rOut * 2), Math.min(1, rOut * 2), capG);
-    const cMidU = (cu0 + cu1) * 0.5, cMidV = (cv0 + cv1) * 0.5;
-    const cRadU = (cu1 - cu0) * 0.48, cRadV = (cv1 - cv0) * 0.48;
+    const outWin = safeTileWindow(outerTile);
+    const inWin = safeTileWindow(innerTile);
+    const capWin = safeTileWindow(capTile);
 
-    const rimUv = (ang: number, rNorm: number): [number, number] => [
-      cMidU + Math.cos(ang) * rNorm * cRadU,
-      cMidV + Math.sin(ang) * rNorm * cRadV,
-    ];
-    const maxRim = Math.max(rOut, rOut2, 1e-4);
+    this.emitCylWall(ringPt, rOut, rOut2, -half, half, segs, phase, outerTile, outWin, false);
+    this.withSubPart(innerPart, () => {
+      this.emitCylWall(ringPt, rIn, rIn2, -half, half, segs, phase, innerTile, inWin, true);
+    });
 
-    for (let i = 0; i < segs; i++) {
-      const a0 = phase + (i / segs) * Math.PI * 2;
-      const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
-      const uA = ou0 + (i / segs) * (ou1 - ou0), uB = ou0 + ((i + 1) / segs) * (ou1 - ou0);
-      const iuA = iu0 + (i / segs) * (iu1 - iu0), iuB = iu0 + ((i + 1) / segs) * (iu1 - iu0);
+    const rimOutBot = capKey === outKey ? rOut : Math.max(rIn + 0.002, rOut - TILE_SEAM);
+    const rimInBot = capKey === inKey ? rIn : Math.min(rimOutBot - 0.002, rIn + TILE_SEAM);
+    const rimOutTop = capKey === outKey ? rOut2 : Math.max(rIn2 + 0.002, rOut2 - TILE_SEAM);
+    const rimInTop = capKey === inKey ? rIn2 : Math.min(rimOutTop - 0.002, rIn2 + TILE_SEAM);
 
-      const ob0 = ringPt(a0, rOut, -half), ob1 = ringPt(a1, rOut, -half);
-      const ot0 = ringPt(a0, rOut2, half), ot1 = ringPt(a1, rOut2, half);
-      const ib0 = ringPt(a0, rIn, -half), ib1 = ringPt(a1, rIn, -half);
-      const it0 = ringPt(a0, rIn2, half), it1 = ringPt(a1, rIn2, half);
+    this.withSubPart(capPart, () => {
+      for (let i = 0; i < segs; i++) {
+        const a0 = phase + (i / segs) * Math.PI * 2;
+        const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
 
-      // Outer wall (outward)
-      this.tri(ob0, ob1, ot1, [uA, ov0], [uB, ov0], [uB, ov1], outG);
-      this.tri(ob0, ot1, ot0, [uA, ov0], [uB, ov1], [uA, ov1], outG);
-      // Inner bore wall (inward toward hole axis)
-      this.tri(ib1, ib0, it0, [iuB, iv0], [iuA, iv0], [iuA, iv1], inG);
-      this.tri(ib1, it0, it1, [iuB, iv0], [iuA, iv1], [iuB, iv1], inG);
-      // +D rim (planar UVs!)
-      const ut0i = rimUv(a0, rIn2 / maxRim), ut1i = rimUv(a1, rIn2 / maxRim);
-      const ut0o = rimUv(a0, rOut2 / maxRim), ut1o = rimUv(a1, rOut2 / maxRim);
-      this.tri(it0, ot0, ot1, ut0i, ut0o, ut1o, capG);
-      this.tri(it0, ot1, it1, ut0i, ut1o, ut1i, capG);
-      // -D rim (planar UVs!)
-      const ub0i = rimUv(a0, rIn / maxRim), ub1i = rimUv(a1, rIn / maxRim);
-      const ub0o = rimUv(a0, rOut / maxRim), ub1o = rimUv(a1, rOut / maxRim);
-      this.tri(ob0, ib0, ib1, ub0o, ub0i, ub1i, capG);
-      this.tri(ob0, ib1, ob1, ub0o, ub1i, ub1o, capG);
-    }
+        const ob0 = ringPt(a0, rimOutBot, -half), ob1 = ringPt(a1, rimOutBot, -half);
+        const ot0 = ringPt(a0, rimOutTop, half), ot1 = ringPt(a1, rimOutTop, half);
+        const ib0 = ringPt(a0, rimInBot, -half), ib1 = ringPt(a1, rimInBot, -half);
+        const it0 = ringPt(a0, rimInTop, half), it1 = ringPt(a1, rimInTop, half);
+
+        // +D rim
+        this.emitAnnularQuad(it0, ot0, ot1, it1, capTile, capWin, rimInTop, rimOutTop, a0, a1);
+        // -D rim (reversed angle keeps CCW positive UV orientation)
+        this.emitAnnularQuad(ib1, ob1, ob0, ib0, capTile, capWin, rimInBot, rimOutBot, -a1, -a0);
+      }
+    });
   }
 
   /**
    * Swept circular pipe with multi-step rounded elbow fillets (never pinches at corners) and
    * solid capped ends + optional end collar flanges.
    */
-  pipePath(pts: readonly Vec3[], radius: number, segs: number, tile: UVRect, flangeTile?: UVRect): void {
+  pipePath(pts: readonly Vec3[], radius: number, segs: number, tile: UVRect, flangeTile?: UVRect, flangePart?: string): void {
     if (pts.length < 2) return;
-    // Subdivide sharp corners into smooth 3-point curved fillets so cross-sections stay circular!
-    const smooth: Vec3[] = [pts[0]!];
+    const D = MECHWORKS_TEXEL_DENSITY;
+    const win = safeTileWindow(tile);
+    const maxW = Math.max(1, win[2] - win[0]);
+    const maxH = Math.max(1, win[3] - win[1]);
+    const tk = tileKeyOf(tile);
+    const isG = this.isGlass(tile);
+
+    // Subdivide sharp corners into smooth 3-point curved fillets so cross-sections stay circular.
+    const rawSmooth: Vec3[] = [pts[0]!];
     for (let i = 1; i < pts.length - 1; i++) {
       const prev = pts[i - 1]!, cur = pts[i]!, next = pts[i + 1]!;
       const dIn = sub(cur, prev), dOut = sub(next, cur);
       const lenIn = Math.hypot(dIn[0], dIn[1], dIn[2]);
       const lenOut = Math.hypot(dOut[0], dOut[1], dOut[2]);
       const rBend = Math.min(lenIn, lenOut) * 0.36;
-      // Avoid tight elbow folding when segment stubs are shorter than the pipe diameter.
       if (rBend > Math.max(0.015, radius * 1.15)) {
         const uIn = normalize(dIn), uOut = normalize(dOut);
         const pEnter = sub(cur, scaleV(uIn, rBend));
         const pExit = add(cur, scaleV(uOut, rBend));
         const pMid = add(scaleV(pEnter, 0.25), add(scaleV(cur, 0.5), scaleV(pExit, 0.25)));
-        smooth.push(pEnter, pMid, pExit);
+        rawSmooth.push(pEnter, pMid, pExit);
       } else {
-        smooth.push(cur);
+        rawSmooth.push(cur);
       }
     }
-    smooth.push(pts[pts.length - 1]!);
+    rawSmooth.push(pts[pts.length - 1]!);
+
+    // Subdivide any straight pipe run longer than maxH / D so UVs tile without squashing.
+    const smooth: Vec3[] = [rawSmooth[0]!];
+    for (let i = 0; i < rawSmooth.length - 1; i++) {
+      const a = rawSmooth[i]!, b = rawSmooth[i + 1]!;
+      const segLen = this.worldDist(a, b);
+      const nSub = Math.max(1, Math.ceil((segLen * D - 0.5) / maxH));
+      for (let s = 1; s <= nSub; s++) {
+        smooth.push(lerpV(a, b, s / nSub));
+      }
+    }
 
     const rings: Vec3[][] = [];
     const tangents: Vec3[] = [];
@@ -474,7 +929,6 @@ export class MeshBuilder {
 
     for (let i = 0; i < smooth.length; i++) {
       const d = tangents[i]!;
-      // Parallel-transport (frameU, frameV) cleanly onto normal plane of d (zero torsion!)
       frameU = normalize(sub(frameU, scaleV(d, dot(frameU, d))));
       frameV = normalize(cross(d, frameU));
 
@@ -492,32 +946,55 @@ export class MeshBuilder {
       rings.push(ring);
     }
 
-    const [u0, v0, u1, v1] = uvBounds(tile, radius * 6, 0.35);
+    let curY = win[1];
+
     for (let i = 0; i < rings.length - 1; i++) {
       const rA = rings[i]!, rB = rings[i + 1]!;
+      const stepLen = this.worldDist(smooth[i]!, smooth[i + 1]!);
+      const stepHPx = clampInt(stepLen * D, 1, maxH);
+      if (curY + stepHPx > win[3]) curY = win[1];
+      const pyTop = curY;
+      const pyBot = curY + stepHPx;
+      curY = pyBot;
+
+      let curX = win[0];
       for (let j = 0; j < segs; j++) {
         const jn = (j + 1) % segs;
-        const uA = u0 + (j / segs) * (u1 - u0), uB = u0 + ((j + 1) / segs) * (u1 - u0);
-        this.tri(rA[j]!, rA[jn]!, rB[jn]!, [uA, v0], [uB, v0], [uB, v1]);
-        this.tri(rA[j]!, rB[jn]!, rB[j]!, [uA, v0], [uB, v1], [uA, v1]);
+        const chordJ = 0.5 * (this.worldDist(rA[j]!, rA[jn]!) + this.worldDist(rB[j]!, rB[jn]!));
+        const segWPx = clampInt(chordJ * D, 1, maxW);
+        if (curX + segWPx > win[2]) curX = win[0];
+        const xL = curX;
+        const xR = curX + segWPx;
+        curX = xR;
+        const uBL = pxToUv(xL, pyBot), uBR = pxToUv(xR, pyBot);
+        const uTR = pxToUv(xR, pyTop), uTL = pxToUv(xL, pyTop);
+        this.tri(rA[j]!, rA[jn]!, rB[jn]!, uBL, uBR, uTR, isG, tk);
+        this.tri(rA[j]!, rB[jn]!, rB[j]!, uBL, uTR, uTL, isG, tk);
       }
     }
 
-    // Solid watertight end caps (never open pipe holes!)
+    // Solid watertight end caps with real disc wedge UVs
     const startR = rings[0]!, endR = rings[rings.length - 1]!;
     const pStart = smooth[0]!, pEnd = smooth[smooth.length - 1]!;
     for (let j = 0; j < segs; j++) {
       const jn = (j + 1) % segs;
-      this.tri(pStart, startR[jn]!, startR[j]!, [u0, v0], [u1, v0], [u1, v1]);
-      this.tri(pEnd, endR[j]!, endR[jn]!, [u0, v0], [u1, v0], [u1, v1]);
+      const a0 = (j / segs) * Math.PI * 2;
+      const a1 = ((j + 1) / segs) * Math.PI * 2;
+      this.emitDiscWedge(pStart, startR[jn]!, startR[j]!, tile, win, radius, -a1, -a0);
+      this.emitDiscWedge(pEnd, endR[j]!, endR[jn]!, tile, win, radius, a0, a1);
     }
 
     if (flangeTile) {
       const endAxis = (d: Vec3): 'x' | 'y' | 'z' =>
         Math.abs(d[0]) > 0.7 ? 'x' : Math.abs(d[1]) > 0.7 ? 'y' : 'z';
       const p0 = pts[0]!, pn = pts[pts.length - 1]!;
-      this.cylinder(p0[0], p0[1], p0[2], radius * 1.42, radius * 1.42, radius * 0.85, segs + 4, flangeTile, flangeTile, endAxis(tangents[0]!));
-      this.cylinder(pn[0], pn[1], pn[2], radius * 1.42, radius * 1.42, radius * 0.85, segs + 4, flangeTile, flangeTile, endAxis(tangents[tangents.length - 1]!));
+      const fPart = tileKeyOf(flangeTile) === tk
+        ? (flangePart ?? this.currentPart)
+        : (flangePart ?? (this.currentPart ? `${this.currentPart}_flanges` : ''));
+      this.withSubPart(fPart, () => {
+        this.cylinder(p0[0], p0[1], p0[2], radius * 1.42, radius * 1.42, radius * 0.85, segs + 4, flangeTile, flangeTile, endAxis(tangents[0]!));
+        this.cylinder(pn[0], pn[1], pn[2], radius * 1.42, radius * 1.42, radius * 0.85, segs + 4, flangeTile, flangeTile, endAxis(tangents[tangents.length - 1]!));
+      });
     }
   }
 
@@ -526,7 +1003,9 @@ export class MeshBuilder {
     minX: number, minY: number, minZ: number,
     maxX: number, maxY: number, maxZ: number,
     thick: number, frameTile: UVRect, collarTile?: UVRect,
+    collarPart?: string,
   ): void {
+    const basePart = this.currentPart;
     const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5, cz = (minZ + maxZ) * 0.5;
     const sx = maxX - minX, sy = maxY - minY, sz = maxZ - minZ;
     const ht = thick * 0.5;
@@ -545,27 +1024,60 @@ export class MeshBuilder {
       for (const xPos of [minX + ht, maxX - ht]) this.box(xPos, yPos, cz, thick, thick, innerZ, frameTile);
     }
     if (collarTile) {
-      const cSize = thick + 0.024;
-      for (const xPos of [minX + ht, maxX - ht]) {
-        for (const zPos of [minZ + ht, maxZ - ht]) {
-          this.box(xPos, minY + thick * 1.75, zPos, cSize, thick * 0.85, cSize, collarTile);
-          this.box(xPos, maxY - thick * 1.75, zPos, cSize, thick * 0.85, cSize, collarTile);
+      const colName = tileKeyOf(collarTile) === tileKeyOf(frameTile)
+        ? (collarPart ?? basePart)
+        : (collarPart ?? (basePart ? `${basePart}_collars` : ''));
+      const cSize = thick + 0.028;
+      const cHalf = cSize * 0.5;
+      const cH = thick * 0.85;
+      const yBotC = minY + thick * 1.75;
+      const yTopC = maxY - thick * 1.75;
+      const yBot2 = yBotC + cH * 0.5;
+      const yTop1 = yTopC - cH * 0.5;
+      this.withSubPart(colName, () => {
+        for (const sxSign of [-1, 1]) {
+          const xPos = sxSign > 0 ? maxX - ht : minX + ht;
+          for (const szSign of [-1, 1]) {
+            const zPos = szSign > 0 ? maxZ - ht : minZ + ht;
+            this.box(xPos, yBotC, zPos, cSize, cH, cSize, collarTile);
+            this.box(xPos, yTopC, zPos, cSize, cH, cSize, collarTile);
+            if (yTop1 > yBot2 + 0.01) {
+              const xOut = xPos + sxSign * cHalf;
+              const zOut = zPos + szSign * cHalf;
+              const xIn = xOut - sxSign * 0.009;
+              const zIn = zOut - szSign * 0.009;
+              const xl = Math.min(xIn, xOut), xh = Math.max(xIn, xOut);
+              const zl = Math.min(zIn, zOut), zh = Math.max(zIn, zOut);
+              this.quad([xl, yBot2, zh], [xh, yBot2, zh], [xh, yTop1, zh], [xl, yTop1, zh], collarTile);
+              this.quad([xh, yBot2, zl], [xl, yBot2, zl], [xl, yTop1, zl], [xh, yTop1, zl], collarTile);
+              this.quad([xh, yBot2, zh], [xh, yBot2, zl], [xh, yTop1, zl], [xh, yTop1, zh], collarTile);
+              this.quad([xl, yBot2, zl], [xl, yBot2, zh], [xl, yTop1, zh], [xl, yTop1, zl], collarTile);
+            }
+          }
         }
-      }
+      });
     }
   }
 
-  /** Concave parabolic faceted radar dish opening along local +Z, solid thick rim & back. */
-  parabolicDish(cx: number, cy: number, cz: number, radius: number, depth: number, segs: number, dishTile: UVRect, backTile: UVRect, rot?: Rot3): void {
+  /** Concave parabolic faceted radar dish opening along local +Z, solid thick rim and back. */
+  parabolicDish(
+    cx: number, cy: number, cz: number,
+    radius: number, depth: number, segs: number,
+    dishTile: UVRect, backTile: UVRect, rot?: Rot3,
+    backPart?: string,
+  ): void {
+    const basePart = this.currentPart;
     const pivot: Rot3 | undefined = rot ? { ...rot, ox: rot.ox ?? cx, oy: rot.oy ?? cy, oz: rot.oz ?? cz } : undefined;
+    const sameBack = tileKeyOf(dishTile) === tileKeyOf(backTile);
+    const backSub = sameBack ? (backPart ?? basePart) : (backPart ?? (basePart ? `${basePart}_shell` : ''));
     const thick = 0.045;
     const rMid = radius * 0.56, dMid = depth * 0.34;
     const cFront = rotatePoint([cx, cy, cz], pivot);
     const cBack = rotatePoint([cx, cy, cz - thick], pivot);
-    const [du0, dv0, du1, dv1] = uvBounds(dishTile, radius * 2, radius * 2);
-    const [bu0, bv0, bu1, bv1] = uvBounds(backTile, radius * 2, radius * 2);
-    const dmu = (du0 + du1) * 0.5, dmv = (dv0 + dv1) * 0.5, dru = (du1 - du0) * 0.45, drv = (dv1 - dv0) * 0.45;
-    const bmu = (bu0 + bu1) * 0.5, bmv = (bv0 + bv1) * 0.5, bru = (bu1 - bu0) * 0.45, brv = (bv1 - bv0) * 0.45;
+    const dishWin = safeTileWindow(dishTile);
+    const backWin = safeTileWindow(backTile);
+    const backOuterR = sameBack ? radius : Math.max(rMid + 0.01, radius - TILE_SEAM);
+    const backOuterD = sameBack ? depth : depth - TILE_SEAM;
 
     const ring = (r: number, zOff: number, i: number): Vec3 => {
       const a = (i / segs) * Math.PI * 2;
@@ -576,30 +1088,19 @@ export class MeshBuilder {
       const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
       const m0 = ring(rMid, dMid, i), m1 = ring(rMid, dMid, i + 1);
       const o0 = ring(radius, depth, i), o1 = ring(radius, depth, i + 1);
-      const om0 = ring(radius, depth - thick, i), om1 = ring(radius, depth - thick, i + 1);
+      const bo0 = ring(backOuterR, backOuterD, i), bo1 = ring(backOuterR, backOuterD, i + 1);
+      const om0 = ring(backOuterR, depth - thick, i), om1 = ring(backOuterR, depth - thick, i + 1);
       const mm0 = ring(rMid, dMid - thick, i), mm1 = ring(rMid, dMid - thick, i + 1);
 
-      const udM0: [number, number] = [dmu + Math.cos(a0) * dru * 0.56, dmv + Math.sin(a0) * drv * 0.56];
-      const udM1: [number, number] = [dmu + Math.cos(a1) * dru * 0.56, dmv + Math.sin(a1) * drv * 0.56];
-      const udO0: [number, number] = [dmu + Math.cos(a0) * dru, dmv + Math.sin(a0) * drv];
-      const udO1: [number, number] = [dmu + Math.cos(a1) * dru, dmv + Math.sin(a1) * drv];
-
-      const ubM0: [number, number] = [bmu + Math.cos(a0) * bru * 0.56, bmv + Math.sin(a0) * brv * 0.56];
-      const ubM1: [number, number] = [bmu + Math.cos(a1) * bru * 0.56, bmv + Math.sin(a1) * brv * 0.56];
-      const ubO0: [number, number] = [bmu + Math.cos(a0) * bru, bmv + Math.sin(a0) * brv];
-      const ubO1: [number, number] = [bmu + Math.cos(a1) * bru, bmv + Math.sin(a1) * brv];
-
       // Front concave dish faces (+Z)
-      this.tri(cFront, m0, m1, [dmu, dmv], udM0, udM1);
-      this.tri(m0, o0, o1, udM0, udO0, udO1);
-      this.tri(m0, o1, m1, udM0, udO1, udM1);
-      // Back convex shell (-Z)
-      this.tri(cBack, mm1, mm0, [bmu, bmv], ubM1, ubM0);
-      this.tri(mm1, om1, om0, ubM1, ubO1, ubO0);
-      this.tri(mm1, om0, mm0, ubM1, ubO0, ubM0);
-      // Solid outer bevel rim connecting front & back rims
-      this.tri(o0, om0, om1, ubO0, ubM0, ubM1);
-      this.tri(o0, om1, o1, ubO0, ubM1, ubO1);
+      this.emitDiscWedge(cFront, m0, m1, dishTile, dishWin, Math.hypot(rMid, dMid), a0, a1);
+      this.emitAnnularQuad(m0, o0, o1, m1, dishTile, dishWin, rMid, radius, a0, a1);
+      // Back convex shell (-Z) + outer bevel rim
+      this.withSubPart(backSub, () => {
+        this.emitDiscWedge(cBack, mm1, mm0, backTile, backWin, Math.hypot(rMid, dMid), -a1, -a0);
+        this.emitAnnularQuad(mm1, om1, om0, mm0, backTile, backWin, rMid, backOuterR, -a1, -a0);
+        this.quad(bo0, om0, om1, bo1, backTile);
+      });
     }
   }
 
@@ -613,11 +1114,23 @@ export class MeshBuilder {
       `o ${objectName}`,
     ];
     for (const v of this.verts) out.push(`v ${fmt(v[0])} ${fmt(v[1])} ${fmt(v[2])}`);
-    for (const vt of this.uvs) out.push(`vt ${fmt(vt[0])} ${fmt(vt[1])}`);
+    for (const vt of this.uvs) out.push(`vt ${fmtUv(vt[0])} ${fmtUv(vt[1])}`);
     for (const vn of this.norms) out.push(`vn ${fmt(vn[0])} ${fmt(vn[1])} ${fmt(vn[2])}`);
     // Always write opaque faces before translucent glass faces so depth-tested interiors show cleanly.
-    for (const [a, b, c] of [...this.opaqueFaces, ...this.glassFaces]) {
-      out.push(`f ${a[0]}/${a[1]}/${a[2]} ${b[0]}/${b[1]}/${b[2]} ${c[0]}/${c[1]}/${c[2]}`);
+    if (this.hasNamedParts) {
+      for (const passGlass of [false, true]) {
+        for (const [groupName, bucket] of this.partBuckets) {
+          if (bucket.glass !== passGlass || bucket.faces.length === 0) continue;
+          out.push(`g ${groupName}`);
+          for (const [a, b, c] of bucket.faces) {
+            out.push(`f ${a[0]}/${a[1]}/${a[2]} ${b[0]}/${b[1]}/${b[2]} ${c[0]}/${c[1]}/${c[2]}`);
+          }
+        }
+      }
+    } else {
+      for (const [a, b, c] of [...this.opaqueFaces, ...this.glassFaces]) {
+        out.push(`f ${a[0]}/${a[1]}/${a[2]} ${b[0]}/${b[1]}/${b[2]} ${c[0]}/${c[1]}/${c[2]}`);
+      }
     }
     return out.join('\n') + '\n';
   }
