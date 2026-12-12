@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { decode } from 'fast-png';
 import { describe, expect, it } from 'vitest';
 import { rollLootTable } from '../src/core/loot';
+import { MECH_SPECS, buildMechWorksFiles } from '../src/core/mechworks';
 import {
   MECHWORKS_ATLAS_PX,
   MECHWORKS_TEXEL_DENSITY,
@@ -26,7 +27,6 @@ import {
 import { local } from './local-paths';
 
 const dec = new TextDecoder();
-const enc = new TextEncoder();
 
 const VERIFIED_016_ITEM_IDS = new Set([
   'scrap_alloy',
@@ -450,23 +450,17 @@ describe('MechWorks 0.1.6 procedural mobs (MW4)', () => {
     }
   });
 
-  it('round-trips losslessly through importWorkspaceFromFiles, buildWorkspaceFiles, and Export Mod .zip', () => {
-    const cfg = {
-      Id: 'olekkuts_mechworks',
-      Name: "olekkut's MechWorks",
-      Author: 'olekkut',
-      Description: 'Industrial sci-fi block models, articulated mobs, and custom textures for Spacebox 0.1.6.',
-      Version: '0.1.6',
-      MinBaseVersion: '0.1.6',
-      Extends: 'Default',
-    };
-    const combined: Record<string, Uint8Array> = {
-      'config.json': enc.encode(JSON.stringify(cfg, null, 2) + '\n'),
-      ...mobFiles,
-    };
+  it('bundles all 70 blocks, 12 mobs, and 12 loot tables in buildMechWorksFiles() and round-trips losslessly through Export Mod .zip', () => {
+    const fullFiles = buildMechWorksFiles();
+    expect(MECH_SPECS).toHaveLength(70);
+    expect(Object.keys(fullFiles).length).toBeGreaterThanOrEqual(500);
+    for (const [relPath, origBytes] of Object.entries(mobFiles)) {
+      expect(fullFiles[relPath], `bundled mob file ${relPath}`).toEqual(origBytes);
+    }
 
-    const ws = importWorkspaceFromFiles(combined);
+    const ws = importWorkspaceFromFiles(fullFiles);
     expect(ws.targetVersion).toBe('0.1.6');
+    expect(ws.projects).toHaveLength(70);
     expect(Object.keys(ws.mobs ?? {})).toHaveLength(12);
     expect(ws.lootTables?.size).toBe(12);
 
@@ -491,12 +485,21 @@ describe('MechWorks 0.1.6 procedural mobs (MW4)', () => {
     const unpacked = buildMemoryFileSourceFromZip(zipBytes);
     const reimported = importWorkspaceFromFiles(unpacked.files);
     expect(reimported.targetVersion).toBe('0.1.6');
-    expect(reimported.projects).toHaveLength(ws.projects.length);
+    expect(reimported.projects).toHaveLength(70);
     expect(Object.keys(reimported.mobs ?? {})).toHaveLength(12);
     expect(reimported.lootTables?.size).toBe(12);
 
+    const blockPatches = Object.entries(unpacked.files)
+      .filter(([p]) => /^Blocks\/Patches\/[^/]+\/[^/]+\.json$/i.test(p))
+      .map(([p, b]) => {
+        const raw = JSON.parse(dec.decode(b)) as Record<string, unknown>;
+        const id = String(raw.ID ?? p.split('/').pop()?.replace(/\.json$/i, '') ?? 'block');
+        return { id, raw };
+      });
+
     const valInput = {
       config: reimported.config,
+      blocks: blockPatches,
       mobs: Object.entries(reimported.mobs ?? {}).map(([id, raw]) => ({
         id,
         raw: raw as unknown as Record<string, unknown>,

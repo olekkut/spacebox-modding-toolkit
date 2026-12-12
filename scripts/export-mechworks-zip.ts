@@ -4,8 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DEFAULT_OBJ_SPEC, detectObjSpec } from '../src/core/aeroshapes';
-import { MECH_SPECS, buildMechWorksFiles } from '../src/core/mechworks';
-import { MECH_MOBS, buildMechWorksMobFiles } from '../src/core/mechworks-mobs';
+import { MECH_MOBS, MECH_SPECS, buildMechWorksFiles } from '../src/core/mechworks';
 import { resolveMobAsset } from '../src/core/mobs';
 import { buildMemoryFileSourceFromZip } from '../src/core/remote-gamesets';
 import { buildWorkspaceZip, importWorkspaceFromFiles } from '../src/core/studio-workspace';
@@ -31,19 +30,7 @@ if (gsEnv) {
 }
 
 const dec = new TextDecoder();
-const enc = new TextEncoder();
-
-const blockFiles = buildMechWorksFiles(spec);
-const mobFiles = buildMechWorksMobFiles();
-const cfg = JSON.parse(dec.decode(blockFiles['config.json']!)) as Record<string, unknown>;
-cfg.Version = '0.1.6';
-cfg.MinBaseVersion = '0.1.6';
-
-const rawFiles: Record<string, Uint8Array> = {
-  ...blockFiles,
-  'config.json': enc.encode(JSON.stringify(cfg, null, 2) + '\n'),
-  ...mobFiles,
-};
+const rawFiles = buildMechWorksFiles(spec);
 
 const ws = importWorkspaceFromFiles(rawFiles);
 const zipBytes = buildWorkspaceZip(ws);

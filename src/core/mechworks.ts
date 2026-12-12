@@ -1,11 +1,12 @@
 // olekkut's MechWorks: an original Spacebox 0.1.6 Extension replacing 70 functional Default
 // blocks (machines, devices, logistics conduits, storage crates, lockers, explosives, ship
 // consoles, gyroscopes, fuel tanks, spotlights, furniture, chargers, terminals, and bio-jars)
-// with bespoke volumetric .obj meshes and tailored 128x128 industrial textures.
+// with bespoke volumetric .obj meshes, tailored 128x128 industrial textures, and 12 articulated mobs.
 import type { ObjBoundsSpec } from './aeroshapes';
 import { DEFAULT_OBJ_SPEC } from './aeroshapes';
 import type { RGB } from './gameset';
 import type { MeshBuilder } from './mechworks-mesh';
+import { MECH_MOBS, buildMechWorksMobFiles } from './mechworks-mobs';
 import {
   buildAnalyzer, buildBasicMachine, buildClaimBeacon, buildCraftingTable,
   buildCrusher, buildDisassembler, buildDnaReconstructor, buildEnhancedCrusher,
@@ -38,6 +39,7 @@ import {
 } from './mechworks-models-e';
 import { buildBlockTextures, mechworksIconPng, type TexTheme } from './mechworks-tex';
 
+export { MECH_MOBS, buildMechWorksMobFiles };
 export const MECHWORKS_MOD_ID = 'mechworks';
 export const MECHWORKS_FOLDER_NAME = "olekkut's MechWorks";
 const AUTHOR = 'olekkut';
@@ -1325,5 +1327,6 @@ export function buildMechWorksFiles(spec: ObjBoundsSpec = DEFAULT_OBJ_SPEC): Rec
     files[`${patchDir}/${s.id}.json`] = toJsonBytes(patchJson);
   }
 
+  Object.assign(files, buildMechWorksMobFiles());
   return files;
 }
