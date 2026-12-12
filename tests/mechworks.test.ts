@@ -6,8 +6,19 @@ import {
   MECH_SPECS,
   buildMechWorksFiles,
 } from '../src/core/mechworks';
-import { MeshBuilder, type Vec3 } from '../src/core/mechworks-mesh';
+import {
+  MECHWORKS_ATLAS_PX,
+  MECHWORKS_TEXEL_DENSITY,
+  MECHWORKS_TILE_GUTTER,
+  MECHWORKS_TILE_PX,
+  MECHWORKS_TILE_SPAN,
+  MeshBuilder,
+  type Vec3,
+} from '../src/core/mechworks-mesh';
 import { TILES } from '../src/core/mechworks-tex';
+import { elementUvRects, type StudioMesh } from '../src/core/model-studio';
+import { createMechWorksDemoWorkspace, importWorkspaceFromFiles } from '../src/core/studio-workspace';
+import { getMeshUvBoundsPx } from '../src/core/uv-edit';
 
 const dec = new TextDecoder();
 const files = buildMechWorksFiles();
@@ -355,6 +366,149 @@ describe("olekkut's MechWorks", () => {
     for (const t of dishFrontTris) {
       const minZ = Math.min(t.a[2], t.b[2], t.c[2]);
       expect(minZ, 'radar dish front stays ahead of rear gimbal').toBeGreaterThan(0.0);
+    }
+  });
+
+  it('packs every block and imported StudioMesh part inside a single 32x32 tile with 2px gutter, integer texels, and uniform texel density', () => {
+    expect(MECHWORKS_ATLAS_PX).toBe(128);
+    expect(MECHWORKS_TILE_PX).toBe(32);
+    expect(MECHWORKS_TILE_GUTTER).toBe(2);
+    expect(MECHWORKS_TILE_SPAN).toBe(28);
+    expect(MECHWORKS_TEXEL_DENSITY).toBe(24);
+
+    for (const spec of MECH_SPECS) {
+      const obj = dec.decode(files[`Models/Blocks/${spec.modelName}.obj`]!);
+      const { uvs, tris } = parseObj(obj);
+
+      for (const [u, v] of uvs) {
+        const upx = u * MECHWORKS_ATLAS_PX;
+        const vpx = v * MECHWORKS_ATLAS_PX;
+        expect(Math.abs(upx - Math.round(upx)), `${spec.id} integer u=${u}`).toBeLessThan(1e-6);
+        expect(Math.abs(vpx - Math.round(vpx)), `${spec.id} integer v=${v}`).toBeLessThan(1e-6);
+      }
+
+      let totalArea3D = 0;
+      let totalAreaUvPx2 = 0;
+
+      for (const t of tris) {
+        const xA = Math.round(t.ua[0] * MECHWORKS_ATLAS_PX);
+        const yA = Math.round((1 - t.ua[1]) * MECHWORKS_ATLAS_PX);
+        const xB = Math.round(t.ub[0] * MECHWORKS_ATLAS_PX);
+        const yB = Math.round((1 - t.ub[1]) * MECHWORKS_ATLAS_PX);
+        const xC = Math.round(t.uc[0] * MECHWORKS_ATLAS_PX);
+        const yC = Math.round((1 - t.uc[1]) * MECHWORKS_ATLAS_PX);
+
+        const minX = Math.min(xA, xB, xC);
+        const maxX = Math.max(xA, xB, xC);
+        const minY = Math.min(yA, yB, yC);
+        const maxY = Math.max(yA, yB, yC);
+        expect(maxX, `${spec.id} tri UV width > 0`).toBeGreaterThan(minX);
+        expect(maxY, `${spec.id} tri UV height > 0`).toBeGreaterThan(minY);
+
+        const tx0 = Math.floor(minX / MECHWORKS_TILE_PX);
+        const tx1 = Math.floor((maxX - 1) / MECHWORKS_TILE_PX);
+        const ty0 = Math.floor(minY / MECHWORKS_TILE_PX);
+        const ty1 = Math.floor((maxY - 1) / MECHWORKS_TILE_PX);
+        expect(tx0, `${spec.id} tri single tile X [${minX},${maxX}]`).toBe(tx1);
+        expect(ty0, `${spec.id} tri single tile Y [${minY},${maxY}]`).toBe(ty1);
+
+        const lx0 = minX - tx0 * MECHWORKS_TILE_PX;
+        const lx1 = maxX - tx0 * MECHWORKS_TILE_PX;
+        const ly0 = minY - ty0 * MECHWORKS_TILE_PX;
+        const ly1 = maxY - ty0 * MECHWORKS_TILE_PX;
+        expect(lx0, `${spec.id} left gutter`).toBeGreaterThanOrEqual(MECHWORKS_TILE_GUTTER);
+        expect(lx1, `${spec.id} right gutter`).toBeLessThanOrEqual(MECHWORKS_TILE_PX - MECHWORKS_TILE_GUTTER);
+        expect(ly0, `${spec.id} top gutter`).toBeGreaterThanOrEqual(MECHWORKS_TILE_GUTTER);
+        expect(ly1, `${spec.id} bottom gutter`).toBeLessThanOrEqual(MECHWORKS_TILE_PX - MECHWORKS_TILE_GUTTER);
+
+        // Positive CCW UV signed area in OpenGL UV space (no degenerate or mirrored UVs)
+        const uvSigned2 =
+          (t.ub[0] - t.ua[0]) * (t.uc[1] - t.ua[1]) - (t.uc[0] - t.ua[0]) * (t.ub[1] - t.ua[1]);
+        expect(uvSigned2, `${spec.id} positive CCW UV area`).toBeGreaterThan(0);
+        const uvAreaPx2 = 0.5 * uvSigned2 * MECHWORKS_ATLAS_PX * MECHWORKS_ATLAS_PX;
+
+        const ab: Vec3 = [t.b[0] - t.a[0], t.b[1] - t.a[1], t.b[2] - t.a[2]];
+        const ac: Vec3 = [t.c[0] - t.a[0], t.c[1] - t.a[1], t.c[2] - t.a[2]];
+        const bc: Vec3 = [t.c[0] - t.b[0], t.c[1] - t.b[1], t.c[2] - t.b[2]];
+        const cx = ab[1] * ac[2] - ab[2] * ac[1];
+        const cy = ab[2] * ac[0] - ab[0] * ac[2];
+        const cz = ab[0] * ac[1] - ab[1] * ac[0];
+        const area3D = 0.5 * Math.hypot(cx, cy, cz);
+        totalArea3D += area3D;
+        totalAreaUvPx2 += uvAreaPx2;
+
+        // Faces whose shortest 3D edge spans >= 3 texels (0.125 blocks) must stay near 24 px/blk
+        // within integer texel rounding and disc-wedge chord tolerance [15, 34].
+        const minEdge = Math.min(
+          Math.hypot(ab[0], ab[1], ab[2]),
+          Math.hypot(ac[0], ac[1], ac[2]),
+          Math.hypot(bc[0], bc[1], bc[2]),
+        );
+        if (minEdge >= 0.125) {
+          const density = Math.sqrt(uvAreaPx2 / area3D);
+          expect(density, `${spec.id} tri texel density`).toBeGreaterThanOrEqual(15);
+          expect(density, `${spec.id} tri texel density`).toBeLessThanOrEqual(34);
+        }
+      }
+
+      const blockDensity = Math.sqrt(totalAreaUvPx2 / totalArea3D);
+      expect(blockDensity, `${spec.id} block texel density`).toBeGreaterThanOrEqual(19);
+      expect(blockDensity, `${spec.id} block texel density`).toBeLessThanOrEqual(29);
+    }
+
+    // Verify large spans subdivide/wrap cleanly inside one tile without squashing texel density
+    const wrapBuilder = new MeshBuilder();
+    wrapBuilder.cylinder(0, 0.5, 0, 0.42, 0.42, 0.9, 16, TILES.DRUM, undefined, 'y');
+    const { tris: wrapTris } = parseObj(wrapBuilder.toObj('wrap_check'));
+    let wrapArea3D = 0, wrapAreaPx2 = 0;
+    for (const t of wrapTris) {
+      const ab: Vec3 = [t.b[0] - t.a[0], t.b[1] - t.a[1], t.b[2] - t.a[2]];
+      const ac: Vec3 = [t.c[0] - t.a[0], t.c[1] - t.a[1], t.c[2] - t.a[2]];
+      wrapArea3D += 0.5 * Math.hypot(
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+      );
+      const uv2 = (t.ub[0] - t.ua[0]) * (t.uc[1] - t.ua[1]) - (t.uc[0] - t.ua[0]) * (t.ub[1] - t.ua[1]);
+      wrapAreaPx2 += 0.5 * uv2 * MECHWORKS_ATLAS_PX * MECHWORKS_ATLAS_PX;
+    }
+    const wrapDensity = Math.sqrt(wrapAreaPx2 / wrapArea3D);
+    expect(wrapDensity).toBeGreaterThanOrEqual(21);
+    expect(wrapDensity).toBeLessThanOrEqual(27);
+
+    // Verify every StudioMesh part in both demo and imported workspaces stays strictly inside one tile
+    for (const [label, ws] of [
+      ['demo', createMechWorksDemoWorkspace()],
+      ['imported', importWorkspaceFromFiles(files)],
+    ] as const) {
+      expect(ws.projects).toHaveLength(MECH_SPECS.length);
+      for (const proj of ws.projects) {
+        expect(proj.elements.length, `${label} ${proj.meta.blockId} part count`).toBeGreaterThanOrEqual(1);
+        expect(proj.elements.length, `${label} ${proj.meta.blockId} <= 24 parts`).toBeLessThanOrEqual(24);
+        for (const el of proj.elements) {
+          expect(el.kind).toBe('mesh');
+          const mesh = el as StudioMesh;
+          const [x0, y0, x1, y1] = getMeshUvBoundsPx(mesh, MECHWORKS_ATLAS_PX, MECHWORKS_ATLAS_PX);
+          const w = x1 - x0, h = y1 - y0;
+          expect(w, `${label} ${proj.meta.blockId}/${mesh.name} W`).toBeGreaterThanOrEqual(1);
+          expect(w, `${label} ${proj.meta.blockId}/${mesh.name} W<=28`).toBeLessThanOrEqual(MECHWORKS_TILE_SPAN);
+          expect(h, `${label} ${proj.meta.blockId}/${mesh.name} H`).toBeGreaterThanOrEqual(1);
+          expect(h, `${label} ${proj.meta.blockId}/${mesh.name} H<=28`).toBeLessThanOrEqual(MECHWORKS_TILE_SPAN);
+
+          const tx0 = Math.floor(x0 / MECHWORKS_TILE_PX);
+          const tx1 = Math.floor((x1 - 1) / MECHWORKS_TILE_PX);
+          const ty0 = Math.floor(y0 / MECHWORKS_TILE_PX);
+          const ty1 = Math.floor((y1 - 1) / MECHWORKS_TILE_PX);
+          expect(tx0, `${label} ${proj.meta.blockId}/${mesh.name} single tile X`).toBe(tx1);
+          expect(ty0, `${label} ${proj.meta.blockId}/${mesh.name} single tile Y`).toBe(ty1);
+          expect(x0 - tx0 * MECHWORKS_TILE_PX).toBeGreaterThanOrEqual(MECHWORKS_TILE_GUTTER);
+          expect(x1 - tx0 * MECHWORKS_TILE_PX).toBeLessThanOrEqual(MECHWORKS_TILE_PX - MECHWORKS_TILE_GUTTER);
+          expect(y0 - ty0 * MECHWORKS_TILE_PX).toBeGreaterThanOrEqual(MECHWORKS_TILE_GUTTER);
+          expect(y1 - ty0 * MECHWORKS_TILE_PX).toBeLessThanOrEqual(MECHWORKS_TILE_PX - MECHWORKS_TILE_GUTTER);
+        }
+      }
+      const crafting = ws.projects.find((p) => p.meta.blockId === 'crafting_table')!;
+      expect(elementUvRects({ ...crafting, uvRegions: undefined }).length).toBeGreaterThan(crafting.elements.length);
     }
   });
 });

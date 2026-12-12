@@ -12,31 +12,31 @@ function createBuilder(): MeshBuilder {
 /** 6-way pneumatic distribution hub: flared Down intake + 5 socket-capped flanged nozzles. */
 export function buildItemPipe(): MeshBuilder {
   const m = createBuilder();
-  // Central octagonal manifold valve body + non-intersecting collar
-  m.cylinder(0, 0.50, 0, 0.28, 0.28, 0.44, 8, TILES.CASING, TILES.FRAME, 'y', Math.PI / 8);
-  m.hollowRing(0, 0.50, 0, 0.32, 0.25, 0.14, 8, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'y', undefined, undefined, undefined, Math.PI / 8);
+  // Central octagonal manifold valve body + non-intersecting waist collar
+  m.cylinder(0, 0.50, 0, 0.28, 0.28, 0.44, 8, TILES.CASING, TILES.CASING, 'y', Math.PI / 8);
+  m.hollowRing(0, 0.50, 0, 0.32, 0.25, 0.14, 8, TILES.ACCENT, TILES.ACCENT, TILES.ACCENT, 'y', undefined, undefined, undefined, Math.PI / 8);
 
-  // Flared intake collar at Down (y = 0) backed by solid socket cap (zero wallhack void)
-  m.hollowRing(0, 0.08, 0, 0.34, 0.14, 0.16, 12, TILES.PIPE, TILES.DARK, TILES.HAZARD, 'y');
-  m.cylinder(0, 0.20, 0, 0.20, 0.17, 0.16, 10, TILES.PIPE, TILES.DARK, 'y');
+  // Continuous 3-axis internal pipe throats capped inside outer hollow flanges (zero void)
+  m.cylinder(0, 0.50, 0, 0.16, 0.16, 0.84, 10, TILES.PIPE, TILES.PIPE, 'y');
+  m.cylinder(0, 0.50, 0, 0.14, 0.14, 0.88, 10, TILES.PIPE, TILES.PIPE, 'x');
+  m.cylinder(0, 0.50, 0, 0.14, 0.14, 0.88, 10, TILES.PIPE, TILES.PIPE, 'z');
 
-  // Up output nozzle + bolted flange + recessed dark core plug
-  m.cylinder(0, 0.80, 0, 0.16, 0.16, 0.24, 10, TILES.PIPE, TILES.DARK, 'y');
-  m.hollowRing(0, 0.94, 0, 0.24, 0.12, 0.12, 12, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'y');
+  // Flared intake collar at Down (y = 0) & bolted output flange at Up (y = 1)
+  m.hollowRing(0, 0.08, 0, 0.34, 0.14, 0.16, 12, TILES.HAZARD, TILES.DARK, TILES.HAZARD, 'y');
+  m.hollowRing(0, 0.94, 0, 0.24, 0.12, 0.12, 12, TILES.ACCENT, TILES.DARK, TILES.ACCENT, 'y');
 
-  // 4 lateral output nozzles (+X, -X, +Z, -Z) with hollow mouth depth & capped inner throats
+  // 4 lateral output flanges (+X, -X, +Z, -Z) with dark inner throats
   for (const [ax, sx, sz] of [['x', 1, 0], ['x', -1, 0], ['z', 0, 1], ['z', 0, -1]] as const) {
-    m.cylinder(sx * 0.33, 0.50, sz * 0.33, 0.14, 0.14, 0.22, 10, TILES.PIPE, TILES.DARK, ax);
-    m.hollowRing(sx * 0.45, 0.50, sz * 0.45, 0.21, 0.10, 0.10, 12, TILES.FRAME, TILES.DARK, TILES.ACCENT, ax);
+    m.hollowRing(sx * 0.45, 0.50, sz * 0.45, 0.21, 0.10, 0.10, 12, TILES.FRAME, TILES.DARK, TILES.FRAME, ax);
   }
 
-  // Directional status indicator plates on 45-degree shoulders
+  // Directional status indicator beacons on 45-degree shoulders
   for (let i = 0; i < 4; i++) {
     const a = Math.PI * 0.25 + (i * Math.PI) / 2;
     m.box(
       Math.cos(a) * 0.24, 0.62, Math.sin(a) * 0.24,
-      0.13, 0.15, 0.06,
-      { all: TILES.FRAME, front: TILES.DISPLAY, back: TILES.DISPLAY },
+      0.12, 0.14, 0.06,
+      TILES.DISPLAY,
       { ry: -a + Math.PI / 2 },
     );
   }
@@ -46,22 +46,22 @@ export function buildItemPipe(): MeshBuilder {
 /** Linear vertical booster conduit: socket-capped collars, clear glass sleeve & helical auger. */
 export function buildItemPipeStraight(): MeshBuilder {
   const m = createBuilder();
-  m.hollowRing(0, 0.08, 0, 0.34, 0.16, 0.16, 12, TILES.FRAME, TILES.DARK, TILES.HAZARD, 'y');
-  m.hollowRing(0, 0.92, 0, 0.34, 0.16, 0.16, 12, TILES.FRAME, TILES.DARK, TILES.ACCENT, 'y');
-  m.cylinder(0, 0.19, 0, 0.23, 0.23, 0.14, 12, TILES.CASING, TILES.DARK, 'y');
-  m.cylinder(0, 0.81, 0, 0.23, 0.23, 0.14, 12, TILES.CASING, TILES.DARK, 'y');
+  m.hollowRing(0, 0.08, 0, 0.34, 0.16, 0.16, 12, TILES.HAZARD, TILES.DARK, TILES.HAZARD, 'y');
+  m.hollowRing(0, 0.92, 0, 0.34, 0.16, 0.16, 12, TILES.ACCENT, TILES.DARK, TILES.ACCENT, 'y');
+  m.cylinder(0, 0.19, 0, 0.23, 0.23, 0.14, 12, TILES.CASING, TILES.CASING, 'y');
+  m.cylinder(0, 0.81, 0, 0.23, 0.23, 0.14, 12, TILES.CASING, TILES.CASING, 'y');
 
   // Internal helical auger & central axle visible through translucent GLASS outer sleeve
-  m.cylinder(0, 0.50, 0, 0.068, 0.068, 0.54, 8, TILES.PIPE, TILES.ACCENT, 'y');
+  m.cylinder(0, 0.50, 0, 0.068, 0.068, 0.54, 8, TILES.PIPE, TILES.PIPE, 'y');
   for (let i = 0; i < 4; i++) {
-    m.hollowRing(0, 0.32 + i * 0.12, 0, 0.155, 0.072, 0.04, 10, TILES.ACCENT, TILES.DARK, TILES.DISPLAY, 'y');
+    m.hollowRing(0, 0.32 + i * 0.12, 0, 0.155, 0.072, 0.04, 10, TILES.ACCENT, TILES.ACCENT, TILES.ACCENT, 'y');
   }
-  m.hollowRing(0, 0.50, 0, 0.22, 0.19, 0.50, 12, TILES.GLASS, TILES.GLASS, TILES.FRAME, 'y');
+  m.hollowRing(0, 0.50, 0, 0.22, 0.19, 0.50, 12, TILES.GLASS, TILES.GLASS, TILES.GLASS, 'y');
 
   // 4 external structural tie-rods + grounded front flow booster housing (+Z)
   for (let i = 0; i < 4; i++) {
     const a = Math.PI * 0.25 + (i * Math.PI) / 2;
-    m.cylinder(Math.cos(a) * 0.27, 0.50, Math.sin(a) * 0.27, 0.03, 0.03, 0.72, 6, TILES.FRAME, TILES.ACCENT, 'y');
+    m.cylinder(Math.cos(a) * 0.27, 0.50, Math.sin(a) * 0.27, 0.03, 0.03, 0.72, 6, TILES.FRAME, TILES.FRAME, 'y');
   }
   m.box(0, 0.50, 0.28, 0.24, 0.36, 0.16, { all: TILES.CASING, front: TILES.DISPLAY, left: TILES.VENT, right: TILES.VENT });
   return m;
@@ -70,25 +70,25 @@ export function buildItemPipeStraight(): MeshBuilder {
 /** 3-to-1 converging Y-manifold: socket-capped intakes on Down/Left/Right -> Up output. */
 export function buildItemPipeMerger(): MeshBuilder {
   const m = createBuilder();
-  m.frustum(0, 0.26, 0, 0.28, 0.24, 0.22, 0.22, 0.44, TILES.CASING, TILES.FRAME, TILES.DARK);
+  m.frustum(0, 0.26, 0, 0.28, 0.24, 0.22, 0.22, 0.44, TILES.CASING, TILES.CASING, TILES.CASING);
 
-  // Down + Left + Right flanged intakes plugged with recessed dark bores (zero wallhack)
-  m.hollowRing(0, 0.08, 0, 0.30, 0.14, 0.16, 12, TILES.PIPE, TILES.DARK, TILES.HAZARD, 'y');
-  m.cylinder(0, 0.19, 0, 0.17, 0.17, 0.16, 10, TILES.PIPE, TILES.DARK, 'y');
+  // Down + Left + Right flanged intakes plugged with recessed dark bores (zero void)
+  m.hollowRing(0, 0.08, 0, 0.30, 0.14, 0.16, 12, TILES.HAZARD, TILES.DARK, TILES.HAZARD, 'y');
+  m.cylinder(0, 0.19, 0, 0.17, 0.17, 0.16, 10, TILES.PIPE, TILES.PIPE, 'y');
+  m.cylinder(0, 0.44, 0, 0.15, 0.15, 0.88, 10, TILES.PIPE, TILES.PIPE, 'x');
   for (const sx of [-1, 1]) {
-    m.cylinder(sx * 0.32, 0.44, 0, 0.15, 0.15, 0.24, 10, TILES.PIPE, TILES.DARK, 'x');
-    m.hollowRing(sx * 0.45, 0.44, 0, 0.23, 0.12, 0.10, 12, TILES.FRAME, TILES.DARK, TILES.HAZARD, 'x');
+    m.hollowRing(sx * 0.45, 0.44, 0, 0.23, 0.12, 0.10, 12, TILES.FRAME, TILES.DARK, TILES.FRAME, 'x');
   }
 
   // Up output flange + recessed dark throat
-  m.cylinder(0, 0.77, 0, 0.20, 0.20, 0.20, 12, TILES.PIPE, TILES.DARK, 'y');
-  m.hollowRing(0, 0.92, 0, 0.32, 0.15, 0.16, 12, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'y');
+  m.cylinder(0, 0.77, 0, 0.20, 0.20, 0.20, 12, TILES.PIPE, TILES.PIPE, 'y');
+  m.hollowRing(0, 0.92, 0, 0.32, 0.15, 0.16, 12, TILES.ACCENT, TILES.DARK, TILES.ACCENT, 'y');
 
   // Front/back inspection hatches + check valve solenoids seated cleanly on housing shoulders
   m.box(0, 0.48, 0.25, 0.28, 0.26, 0.08, { all: TILES.FRAME, front: TILES.DISPLAY });
   m.box(0, 0.48, -0.25, 0.28, 0.26, 0.08, { all: TILES.FRAME, back: TILES.DISPLAY });
   for (const sx of [-0.18, 0.18]) {
-    m.cylinder(sx, 0.68, 0.15, 0.045, 0.045, 0.18, 8, TILES.ACCENT, TILES.DARK, 'y');
+    m.cylinder(sx, 0.68, 0.15, 0.045, 0.045, 0.18, 8, TILES.ACCENT, TILES.ACCENT, 'y');
   }
   return m;
 }
@@ -118,7 +118,7 @@ export function buildIronCrate(): MeshBuilder {
   for (const sx of [-0.34, 0.34]) m.box(sx, 0.04, 0, 0.18, 0.08, 0.94, TILES.DARK);
   m.cage(-0.48, 0.085, -0.48, 0.48, 0.985, 0.48, 0.085, TILES.FRAME, TILES.HAZARD);
   // Inset hull strictly clear of cage corner posts (+-0.395) and top rail (y=0.90)
-  m.box(0, 0.535, 0, 0.76, 0.75, 0.76, { all: TILES.CASING, top: TILES.DRUM, bottom: TILES.DARK });
+  m.box(0, 0.535, 0, 0.76, 0.75, 0.76, { all: TILES.CASING, top: TILES.DRUM });
 
   // Clean axis-aligned belly band rails proud of 0.38 hull with stepped side rail height
   m.box(0, 0.535, 0.408, 0.78, 0.11, 0.05, TILES.FRAME);
@@ -128,7 +128,7 @@ export function buildIronCrate(): MeshBuilder {
   m.box(0, 0.945, 0, 0.77, 0.065, 0.77, TILES.CASING);
 
   // Dual front hinge barrels + stepped sliding lock bar clear in front of belly band
-  for (const lx of [-0.26, 0.26]) m.cylinder(lx, 0.535, 0.445, 0.04, 0.04, 0.24, 8, TILES.PIPE, TILES.FRAME, 'y');
+  for (const lx of [-0.26, 0.26]) m.cylinder(lx, 0.535, 0.445, 0.04, 0.04, 0.24, 8, TILES.PIPE, TILES.PIPE, 'y');
   m.box(0, 0.535, 0.47, 0.44, 0.06, 0.04, TILES.ACCENT);
   return m;
 }
@@ -138,7 +138,7 @@ export function buildTitaniumCrate(): MeshBuilder {
   const m = createBuilder();
   m.box(0, 0.05, 0, 0.90, 0.10, 0.90, TILES.DARK);
   m.box(0, 0.93, 0, 0.90, 0.10, 0.90, TILES.FRAME);
-  m.cylinder(0, 0.49, 0, 0.45, 0.45, 0.78, 8, TILES.CASING, TILES.DRUM, 'y', Math.PI / 8);
+  m.cylinder(0, 0.49, 0, 0.45, 0.45, 0.78, 8, TILES.CASING, TILES.CASING, 'y', Math.PI / 8);
 
   for (const sx of [-0.41, 0.41]) {
     for (const sz of [-0.41, 0.41]) {
@@ -147,9 +147,9 @@ export function buildTitaniumCrate(): MeshBuilder {
     }
   }
   for (const sx of [-0.30, 0.30]) {
-    m.cylinder(sx, 0.49, 0.425, 0.032, 0.032, 0.76, 8, TILES.PIPE, TILES.ACCENT, 'y');
+    m.cylinder(sx, 0.49, 0.425, 0.032, 0.032, 0.76, 8, TILES.PIPE, TILES.PIPE, 'y');
   }
-  m.hollowRing(0, 0.48, 0.45, 0.13, 0.085, 0.05, 10, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'z');
+  m.hollowRing(0, 0.48, 0.45, 0.13, 0.085, 0.05, 10, TILES.ACCENT, TILES.DARK, TILES.ACCENT, 'z');
   m.box(0, 0.72, 0.44, 0.34, 0.075, 0.05, { all: TILES.FRAME, front: TILES.DISPLAY });
   return m;
 }
@@ -161,14 +161,14 @@ export function buildSafe(): MeshBuilder {
     for (const sz of [-0.36, 0.36]) m.box(sx, 0.04, sz, 0.18, 0.08, 0.18, TILES.DARK);
   }
   // Stepped Z layers (>=0.02 separation) eliminating all coplanar face flicker
-  m.box(0, 0.52, -0.05, 0.90, 0.88, 0.80, { all: TILES.CASING, top: TILES.FRAME, bottom: TILES.DARK });
+  m.box(0, 0.52, -0.05, 0.90, 0.88, 0.80, { all: TILES.CASING, top: TILES.FRAME });
   m.box(0, 0.52, 0.38, 0.88, 0.84, 0.06, TILES.FRAME);
   m.box(0, 0.52, 0.405, 0.68, 0.68, 0.05, { all: TILES.CASING, front: TILES.DRUM });
 
   // Vault crank wheel stepped strictly in front of door leaf (z = 0.43..0.48) with strut spokes
   const cx = -0.07, cy = 0.50, cz = 0.465;
-  m.cylinder(cx, cy, cz - 0.01, 0.052, 0.052, 0.06, 10, TILES.ACCENT, TILES.FRAME, 'z');
-  m.hollowRing(cx, cy, cz, 0.185, 0.142, 0.035, 14, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'z');
+  m.cylinder(cx, cy, cz - 0.01, 0.052, 0.052, 0.06, 10, TILES.ACCENT, TILES.ACCENT, 'z');
+  m.hollowRing(cx, cy, cz, 0.185, 0.142, 0.035, 14, TILES.ACCENT, TILES.ACCENT, TILES.ACCENT, 'z');
   for (let i = 0; i < 3; i++) {
     const a = (i * Math.PI * 2) / 3;
     m.strut(
@@ -179,7 +179,7 @@ export function buildSafe(): MeshBuilder {
   }
 
   // Heavy side hinge barrels (-X) & proudly stepped digital keypad (+X)
-  for (const hy of [0.28, 0.72]) m.cylinder(-0.39, hy, 0.40, 0.045, 0.045, 0.14, 8, TILES.PIPE, TILES.ACCENT, 'y');
+  for (const hy of [0.28, 0.72]) m.cylinder(-0.39, hy, 0.40, 0.045, 0.045, 0.14, 8, TILES.PIPE, TILES.PIPE, 'y');
   m.box(0.22, 0.62, 0.45, 0.14, 0.22, 0.04, { all: TILES.FRAME, front: TILES.DISPLAY });
   return m;
 }
@@ -194,11 +194,11 @@ export function buildCobaltBomb(): MeshBuilder {
     m.box(0, 0.19, cz, 0.36, 0.07, 0.062, TILES.CASING);
   }
 
-  m.cylinder(0, 0.48, -0.02, 0.23, 0.23, 0.48, 12, TILES.DRUM, TILES.CASING, 'z');
-  m.hollowRing(0, 0.48, 0.08, 0.255, 0.22, 0.11, 12, TILES.HAZARD, TILES.DARK, TILES.ACCENT, 'z');
-  m.cylinder(0, 0.48, 0.30, 0.23, 0.11, 0.18, 12, TILES.ACCENT, TILES.DARK, 'z');
+  m.cylinder(0, 0.48, -0.02, 0.23, 0.23, 0.48, 12, TILES.DRUM, TILES.DRUM, 'z');
+  m.hollowRing(0, 0.48, 0.08, 0.255, 0.22, 0.11, 12, TILES.HAZARD, TILES.HAZARD, TILES.HAZARD, 'z');
+  m.cylinder(0, 0.48, 0.30, 0.23, 0.11, 0.18, 12, TILES.ACCENT, TILES.ACCENT, 'z');
   m.cylinder(0, 0.48, 0.43, 0.11, 0.02, 0.09, 10, TILES.DISPLAY, TILES.DISPLAY, 'z');
-  m.cylinder(0, 0.48, -0.34, 0.12, 0.22, 0.16, 12, TILES.CASING, TILES.DARK, 'z');
+  m.cylinder(0, 0.48, -0.34, 0.12, 0.22, 0.16, 12, TILES.CASING, TILES.CASING, 'z');
 
   // Corner-free axis-aligned tail shroud & stepped-depth cruciform fins (-Z)
   m.box(0, 0.48, -0.38, 0.44, 0.032, 0.148, TILES.FRAME);
@@ -217,15 +217,16 @@ export function buildUraniumBomb(): MeshBuilder {
   const m = createBuilder();
   m.box(0, 0.05, 0, 0.78, 0.10, 0.88, TILES.FRAME);
   for (const cz of [-0.25, 0.25]) {
-    m.frustum(0, 0.10, cz, 0.36, 0.07, 0.28, 0.07, 0.18, TILES.DARK, TILES.CASING);
+    m.frustum(0, 0.10, cz, 0.36, 0.07, 0.28, 0.07, 0.18, TILES.DARK, TILES.DARK);
     m.strut([-0.30, 0.14, cz], [-0.20, 0.36, cz], 0.07, 0.07, TILES.FRAME);
     m.strut([0.30, 0.14, cz], [0.20, 0.36, cz], 0.07, 0.07, TILES.FRAME);
   }
 
-  m.cylinder(0, 0.50, 0, 0.31, 0.31, 0.34, 14, TILES.DRUM, TILES.CASING, 'z');
-  m.cylinder(0, 0.50, 0.25, 0.31, 0.18, 0.18, 14, TILES.HAZARD, TILES.ACCENT, 'z');
-  m.cylinder(0, 0.50, 0.39, 0.18, 0.04, 0.12, 12, TILES.CASING, TILES.DISPLAY, 'z');
-  m.cylinder(0, 0.50, -0.25, 0.18, 0.31, 0.18, 14, TILES.CASING, TILES.DARK, 'z');
+  m.cylinder(0, 0.50, 0, 0.31, 0.31, 0.34, 14, TILES.DRUM, TILES.DRUM, 'z');
+  m.cylinder(0, 0.50, 0.25, 0.31, 0.18, 0.18, 14, TILES.HAZARD, TILES.HAZARD, 'z');
+  m.cylinder(0, 0.50, 0.38, 0.18, 0.06, 0.10, 12, TILES.CASING, TILES.CASING, 'z');
+  m.cylinder(0, 0.50, 0.445, 0.06, 0.025, 0.03, 12, TILES.DISPLAY, TILES.DISPLAY, 'z');
+  m.cylinder(0, 0.50, -0.25, 0.18, 0.31, 0.18, 14, TILES.CASING, TILES.CASING, 'z');
 
   // Corner-free tail shroud & stepped-depth cruciform fins (-Z)
   m.box(0, 0.50, -0.38, 0.515, 0.038, 0.148, TILES.ACCENT);
@@ -235,12 +236,12 @@ export function buildUraniumBomb(): MeshBuilder {
   m.box(-0.28, 0.50, -0.38, 0.045, 0.515, 0.152, TILES.HAZARD);
   m.box(0.28, 0.50, -0.38, 0.045, 0.515, 0.152, TILES.HAZARD);
 
-  // Lifting lug & see-through Cherenkov core glow ports on left/right sides
-  m.hollowRing(0, 0.85, 0, 0.09, 0.045, 0.06, 10, TILES.ACCENT, TILES.DARK, TILES.FRAME, 'x');
+  // Lifting lug & through-core Cherenkov sight-glass ports on left/right sides
+  m.hollowRing(0, 0.85, 0, 0.09, 0.045, 0.06, 10, TILES.ACCENT, TILES.ACCENT, TILES.ACCENT, 'x');
+  m.box(0, 0.52, 0, 0.64, 0.18, 0.24, TILES.FRAME);
+  m.box(0, 0.52, 0, 0.66, 0.12, 0.18, TILES.DISPLAY);
   for (const sx of [-1, 1]) {
-    m.box(sx * 0.295, 0.52, 0, 0.05, 0.18, 0.24, TILES.FRAME);
-    m.box(sx * 0.325, 0.52, 0, 0.025, 0.12, 0.18, { all: TILES.DISPLAY, fit: true });
-    m.box(sx * 0.342, 0.52, 0, 0.015, 0.14, 0.20, TILES.GLASS);
+    m.box(sx * 0.344, 0.52, 0, 0.015, 0.14, 0.20, TILES.GLASS);
   }
   return m;
 }
@@ -250,22 +251,22 @@ export function buildShipConsole(): MeshBuilder {
   const m = createBuilder();
   m.box(0, 0.04, 0, 0.88, 0.08, 0.92, TILES.DARK);
 
-  // Pilot seat pedestal, cushion, spine-supported backrest & grounded armrests (-Z)
-  m.cylinder(0, 0.16, -0.22, 0.14, 0.10, 0.18, 10, TILES.FRAME, TILES.DARK, 'y');
+  // Pilot seat pedestal, cushion, spine-supported backrest & welded L-armrests (-Z)
+  m.cylinder(0, 0.16, -0.22, 0.14, 0.10, 0.18, 10, TILES.FRAME, TILES.FRAME, 'y');
   m.box(0, 0.28, -0.20, 0.44, 0.10, 0.40, TILES.CASING);
   m.strut([0, 0.30, -0.34], [0, 0.62, -0.39], 0.12, 0.08, TILES.FRAME);
   m.box(0, 0.58, -0.38, 0.40, 0.50, 0.09, { all: TILES.CASING, front: TILES.ACCENT }, { rx: -0.14 });
   m.box(0, 0.85, -0.40, 0.26, 0.14, 0.11, TILES.FRAME);
   for (const ax of [-0.24, 0.24]) {
-    m.box(ax, 0.34, -0.22, 0.055, 0.10, 0.07, TILES.FRAME);
+    m.frustum(ax, 0.28, -0.335, 0.028, 0.032, 0.035, 0.035, 0.0925, TILES.FRAME);
     m.box(ax, 0.40, -0.20, 0.07, 0.055, 0.34, TILES.FRAME);
   }
 
   // Console pedestal (+Z), center-grouped HOTAS/keypad & inward-wrapped cockpit MFD trio facing seat (-Z)
-  m.frustum(0, 0.08, 0.26, 0.34, 0.20, 0.28, 0.12, 0.40, TILES.CASING, TILES.FRAME);
+  m.frustum(0, 0.08, 0.26, 0.34, 0.20, 0.28, 0.12, 0.40, TILES.CASING, TILES.CASING);
   m.box(0, 0.50, 0.22, 0.72, 0.08, 0.26, TILES.FRAME);
-  m.cylinder(-0.11, 0.575, 0.145, 0.036, 0.024, 0.075, 8, TILES.ACCENT, TILES.HAZARD, 'y');
-  m.cylinder(0.11, 0.58, 0.145, 0.03, 0.038, 0.085, 8, TILES.DARK, TILES.ACCENT, 'y');
+  m.cylinder(-0.11, 0.575, 0.145, 0.036, 0.024, 0.075, 8, TILES.ACCENT, TILES.ACCENT, 'y');
+  m.cylinder(0.11, 0.58, 0.145, 0.03, 0.038, 0.085, 8, TILES.PIPE, TILES.PIPE, 'y');
   m.box(0, 0.55, 0.15, 0.12, 0.022, 0.09, { all: TILES.CASING, top: TILES.DISPLAY });
 
   m.box(0, 0.60, 0.32, 0.56, 0.07, 0.055, TILES.DARK);
@@ -305,29 +306,29 @@ export function buildCannonConsole(): MeshBuilder {
 /** Gimbaled optical recon camera pod: hull flange (-Y), trunnion yoke & clear objective lens (+Y). */
 export function buildShipCamera(): MeshBuilder {
   const m = createBuilder();
-  m.cylinder(0, 0.06, 0, 0.40, 0.36, 0.12, 12, TILES.FRAME, TILES.DARK, 'y');
-  m.cylinder(0, 0.17, 0, 0.26, 0.24, 0.10, 12, TILES.ACCENT, TILES.CASING, 'y');
+  m.cylinder(0, 0.06, 0, 0.40, 0.36, 0.12, 12, TILES.FRAME, TILES.FRAME, 'y');
+  m.cylinder(0, 0.17, 0, 0.26, 0.24, 0.10, 12, TILES.ACCENT, TILES.ACCENT, 'y');
 
   // Pan-tilt U-fork + horizontal trunnion axle through camera pod
   m.box(0, 0.26, 0, 0.58, 0.10, 0.20, TILES.FRAME);
   m.box(-0.26, 0.48, 0, 0.09, 0.42, 0.18, TILES.FRAME);
   m.box(0.26, 0.48, 0, 0.09, 0.42, 0.18, TILES.FRAME);
-  m.cylinder(0, 0.56, 0, 0.05, 0.05, 0.58, 8, TILES.ACCENT, TILES.FRAME, 'x');
+  m.cylinder(0, 0.56, 0, 0.05, 0.05, 0.58, 8, TILES.ACCENT, TILES.ACCENT, 'x');
 
   // Sensor pod pointing +Y
-  m.box(0, 0.56, 0, 0.40, 0.34, 0.36, { all: TILES.CASING, top: TILES.DARK, front: TILES.VENT });
-  // Objective barrel with recessed glowing optics behind clear GLASS lens (zero wallhack!)
-  m.hollowRing(0, 0.81, -0.04, 0.16, 0.12, 0.22, 14, TILES.DRUM, TILES.DARK, TILES.ACCENT, 'y');
+  m.box(0, 0.56, 0, 0.40, 0.34, 0.36, { all: TILES.CASING, front: TILES.VENT });
+  // Objective barrel with recessed glowing optics behind clear GLASS lens (zero void)
+  m.hollowRing(0, 0.81, -0.04, 0.16, 0.12, 0.22, 14, TILES.DRUM, TILES.DARK, TILES.DRUM, 'y');
   m.cylinder(0, 0.74, -0.04, 0.12, 0.12, 0.04, 12, TILES.DISPLAY, TILES.DISPLAY, 'y');
   m.cylinder(0, 0.81, -0.04, 0.115, 0.115, 0.04, 12, TILES.GLASS, TILES.GLASS, 'y');
 
   // Secondary IR optics & laser diode + smooth armored conduit
   m.cylinder(0.12, 0.74, 0.12, 0.045, 0.045, 0.06, 10, TILES.DISPLAY, TILES.DISPLAY, 'y');
-  m.hollowRing(0.12, 0.77, 0.12, 0.07, 0.045, 0.12, 10, TILES.FRAME, TILES.DARK, TILES.ACCENT, 'y');
+  m.hollowRing(0.12, 0.77, 0.12, 0.07, 0.045, 0.12, 10, TILES.FRAME, TILES.DARK, TILES.FRAME, 'y');
   m.cylinder(-0.12, 0.76, 0.12, 0.04, 0.04, 0.10, 8, TILES.DISPLAY, TILES.DISPLAY, 'y');
   m.pipePath(
     [[-0.18, 0.18, 0.14], [-0.36, 0.26, 0.14], [-0.36, 0.56, 0.14], [-0.21, 0.56, 0.14]],
-    0.03, 8, TILES.PIPE, TILES.FRAME,
+    0.03, 8, TILES.PIPE,
   );
   return m;
 }
@@ -335,7 +336,7 @@ export function buildShipCamera(): MeshBuilder {
 /** Vernier chemical thruster: non-coplanar stepped lugs, sealed throat & LOX/LH2 feed pipes. */
 export function buildThrusterWeak(): MeshBuilder {
   const m = createBuilder();
-  // Mounting bulkhead (+Y) & strictly stepped-below/inset corner gussets (zero coplanar flicker!)
+  // Mounting bulkhead (+Y) & strictly stepped-below/inset corner gussets (zero coplanar flicker)
   m.box(0, 0.94, 0, 0.88, 0.12, 0.88, { all: TILES.FRAME, top: TILES.DARK, bottom: TILES.CASING });
   for (const sx of [-0.34, 0.34]) {
     for (const sz of [-0.34, 0.34]) {
@@ -344,10 +345,10 @@ export function buildThrusterWeak(): MeshBuilder {
   }
 
   // Fuel manifold dome, combustion chamber neck & solid chamber seal plug above hollow bell
-  m.cylinder(0, 0.77, 0, 0.28, 0.34, 0.22, 12, TILES.CASING, TILES.FRAME, 'y');
-  m.cylinder(0, 0.56, 0, 0.17, 0.24, 0.22, 12, TILES.DRUM, TILES.DARK, 'y');
+  m.cylinder(0, 0.77, 0, 0.28, 0.34, 0.22, 12, TILES.CASING, TILES.CASING, 'y');
+  m.cylinder(0, 0.56, 0, 0.17, 0.24, 0.22, 12, TILES.DRUM, TILES.DRUM, 'y');
   m.cylinder(0, 0.44, 0, 0.145, 0.145, 0.06, 12, TILES.DISPLAY, TILES.DISPLAY, 'y');
-  m.hollowRing(0, 0.24, 0, 0.39, 0.33, 0.42, 14, TILES.DRUM, TILES.DISPLAY, TILES.ACCENT, 'y', undefined, 0.18, 0.13);
+  m.hollowRing(0, 0.24, 0, 0.39, 0.33, 0.42, 14, TILES.DRUM, TILES.DISPLAY, TILES.DRUM, 'y', undefined, 0.18, 0.13);
 
   // 4 smooth external LOX/LH2 feed pipes from bulkhead lugs into combustion chamber collar
   for (let i = 0; i < 4; i++) {
@@ -355,7 +356,7 @@ export function buildThrusterWeak(): MeshBuilder {
     const ca = Math.cos(a), sa = Math.sin(a);
     m.pipePath(
       [[ca * 0.32, 0.82, sa * 0.32], [ca * 0.38, 0.64, sa * 0.38], [ca * 0.22, 0.48, sa * 0.22]],
-      0.036, 8, TILES.PIPE, TILES.FRAME,
+      0.036, 8, TILES.PIPE,
     );
   }
   return m;
