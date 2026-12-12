@@ -483,8 +483,8 @@ describe("olekkut's MechWorks", () => {
     ] as const) {
       expect(ws.projects).toHaveLength(MECH_SPECS.length);
       for (const proj of ws.projects) {
-        expect(proj.elements.length, `${label} ${proj.meta.blockId} part count`).toBeGreaterThanOrEqual(1);
-        expect(proj.elements.length, `${label} ${proj.meta.blockId} <= 24 parts`).toBeLessThanOrEqual(24);
+        expect(proj.elements.length, `${label} ${proj.meta.blockId} part count`).toBeGreaterThanOrEqual(6);
+        expect(proj.elements.length, `${label} ${proj.meta.blockId} <= 32 parts`).toBeLessThanOrEqual(32);
         for (const el of proj.elements) {
           expect(el.kind).toBe('mesh');
           const mesh = el as StudioMesh;
@@ -510,5 +510,68 @@ describe("olekkut's MechWorks", () => {
       const crafting = ws.projects.find((p) => p.meta.blockId === 'crafting_table')!;
       expect(elementUvRects({ ...crafting, uvRegions: undefined }).length).toBeGreaterThan(crafting.elements.length);
     }
+  });
+
+  it('emits unique, deterministic, semantic snake_case OBJ g parts across all 26 blocks and preserves them on import', () => {
+    const validSnake = /^[a-z][a-z0-9_]*$/;
+    const genericName =
+      /^(part|group|mesh|element|component|frame|casing|panel|dark|vent|pipe|hazard|drum|display|glass|accent|grate|bolted_plate|caution_stripe|status_leds|conduit_ribs)(_\d+)?$/;
+
+    const rebuiltFiles = buildMechWorksFiles();
+    const demoWs = createMechWorksDemoWorkspace();
+    const importedWs = importWorkspaceFromFiles(files);
+
+    for (const spec of MECH_SPECS) {
+      const objPath = `Models/Blocks/${spec.modelName}.obj`;
+      const objText = dec.decode(files[objPath]!);
+      const rebuiltObjText = dec.decode(rebuiltFiles[objPath]!);
+      expect(rebuiltObjText, `${spec.id} deterministic OBJ output`).toBe(objText);
+
+      const objGroups: string[] = [];
+      const groupFaceCounts = new Map<string, number>();
+      let activeGroup: string | null = null;
+      for (const line of objText.trim().split('\n')) {
+        if (line.startsWith('g ')) {
+          const gName = line.slice(2).trim();
+          objGroups.push(gName);
+          activeGroup = gName;
+          expect(groupFaceCounts.has(gName), `${spec.id} consolidated unique g ${gName}`).toBe(false);
+          groupFaceCounts.set(gName, 0);
+        } else if (line.startsWith('f ')) {
+          expect(activeGroup, `${spec.id} face belongs to a named g group`).not.toBeNull();
+          groupFaceCounts.set(activeGroup!, (groupFaceCounts.get(activeGroup!) ?? 0) + 1);
+        }
+      }
+
+      expect(objGroups.length, `${spec.id} named group count`).toBeGreaterThanOrEqual(6);
+      for (const name of objGroups) {
+        expect(name, `${spec.id} snake_case "${name}"`).toMatch(validSnake);
+        expect(name.includes('#'), `${spec.id} no # counter "${name}"`).toBe(false);
+        expect(genericName.test(name), `${spec.id} non-generic "${name}"`).toBe(false);
+        expect(groupFaceCounts.get(name), `${spec.id} non-empty group "${name}"`).toBeGreaterThan(0);
+      }
+
+      const demoProj = demoWs.projects.find((p) => p.meta.blockId === spec.id)!;
+      const impProj = importedWs.projects.find((p) => p.meta.blockId === spec.id)!;
+      const demoNames = demoProj.elements.map((e) => e.name);
+      const impNames = impProj.elements.map((e) => e.name);
+      expect(demoNames, `${spec.id} demo workspace names match OBJ g groups`).toEqual(objGroups);
+      expect(impNames, `${spec.id} imported workspace names match OBJ g groups`).toEqual(objGroups);
+      expect(new Set(impNames).size, `${spec.id} unique element names`).toBe(impNames.length);
+    }
+
+    // Verify crafting_table exceeds 24 named parts without triggering the legacy 24-part fallback merge
+    const craftingDemo = demoWs.projects.find((p) => p.meta.blockId === 'crafting_table')!;
+    expect(craftingDemo.elements.length).toBeGreaterThan(24);
+
+    // Verify ship_console and cobalt_bomb expose intuitive domain part names in the outliner
+    const consoleNames = demoWs.projects.find((p) => p.meta.blockId === 'ship_console')!.elements.map((e) => e.name);
+    expect(consoleNames).toEqual(
+      expect.arrayContaining(['base', 'housing', 'seat', 'keyboard', 'screen_left', 'screen_center', 'screen_right']),
+    );
+    const bombNames = demoWs.projects.find((p) => p.meta.blockId === 'cobalt_bomb')!.elements.map((e) => e.name);
+    expect(bombNames).toEqual(
+      expect.arrayContaining(['base', 'warhead_drum', 'nose_cone', 'fuse_tip', 'fin_1', 'fin_2', 'fin_3', 'fin_4']),
+    );
   });
 });

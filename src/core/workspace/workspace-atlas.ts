@@ -12,7 +12,6 @@ import {
   decodePngToRgba,
   flattenTextureSlots,
   layerHasPixels,
-  parseObjToStudioMesh,
   registerCustomBlockInGameSet,
   renderStudioModIcon,
   validateStudioProject,
@@ -26,8 +25,7 @@ import { getVersionProfile, type SpaceboxVersionId } from "../../schema/versions
 import {
   MECHWORKS_UV_TILES,
   blockTypeForId,
-  shiftObjYToCentered,
-  splitMeshComponents,
+  importObjMeshElements,
   titleFromId,
   type AtlasTileEntry,
   type StudioWorkspace,
@@ -38,8 +36,7 @@ import {
 
 function mechSpecToProject(spec: MechBlockSpec): StudioProject {
   const objText = spec.buildMesh().toObj(spec.modelName);
-  const rawMesh = shiftObjYToCentered(parseObjToStudioMesh(objText, spec.modelName, false), -0.5);
-  const elements = splitMeshComponents(rawMesh, MECHWORKS_UV_TILES);
+  const elements = importObjMeshElements(objText, spec.modelName, -0.5, MECHWORKS_UV_TILES);
   const rawTex = buildBlockTexturesRgba(spec.theme);
   const texture = createStudioTexture(128);
   texture.on = rawTex.active;
