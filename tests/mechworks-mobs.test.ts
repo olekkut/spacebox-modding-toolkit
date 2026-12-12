@@ -159,6 +159,14 @@ describe('MechWorks 0.1.6 procedural mobs (MW4)', () => {
       }
     }
     expect(triggers).toEqual(new Set(['unfold', 'hang', 'grip']));
+
+    const broodPod = MECH_MOBS.find((m) => m.id === 'flux_brood_pod')!;
+    const podGroups = new Set(broodPod.blueprint.bodyMesh.groupNames());
+    expect(podGroups.has('arc_capacitor_node')).toBe(true);
+    expect(podGroups.has('aperture_wall_n')).toBe(true);
+    const outerPetalGroups = new Set(broodPod.blueprint.parts[0]!.mesh.groupNames());
+    expect(outerPetalGroups.has('petal_armor_shell')).toBe(true);
+    expect(outerPetalGroups.has('petal_busbar_rib')).toBe(true);
   });
 
   it('validates every MobJSON and LootTable cleanly under Spacebox 0.1.6 schema rules', () => {

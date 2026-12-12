@@ -727,22 +727,37 @@ function makePlasmaHound(): MechMobBlueprint {
 function makeFluxBroodPod(): MechMobBlueprint {
   const buildChassis = (mk2: boolean): MobMeshBuilder => {
     const m = new MobMeshBuilder();
-    // Bolted wall-anchor flange at Z = -0.50 + pulsing bio-capacitor sac + 4 heavy chamfered copper/hazard busbars
-    m.frustum('anchor_flange', [0, 0, -0.50], [0, 0, -0.34], 0.36, 0.34, 8, MOB_TILES.RIVET_PLATE, MOB_TILES.DARK);
-    m.frustum('capacitor_core_sac', [0, 0, -0.34], [0, 0, 0.10], 0.31, 0.28, 8, MOB_TILES.BIO_VEIN);
-    m.frustum('aperture_armored_ring', [0, 0, 0.08], [0, 0, 0.22], 0.30, 0.21, 8, MOB_TILES.CARAPACE, MOB_TILES.OPTIC);
-    m.chamferBox('busbar_n', -0.075, 0.24, -0.47, 0.075, 0.36, 0.08, 0.015, MOB_TILES.ACCENT, MOB_TILES.CHASSIS);
-    m.chamferBox('busbar_s', -0.075, -0.36, -0.47, 0.075, -0.24, 0.08, 0.015, MOB_TILES.ACCENT, MOB_TILES.CHASSIS);
-    m.chamferBox('busbar_e', 0.24, -0.075, -0.47, 0.36, 0.075, 0.08, 0.015, MOB_TILES.CAUTION, MOB_TILES.CHASSIS);
-    m.chamferBox('busbar_w', -0.36, -0.075, -0.47, -0.24, 0.075, 0.08, 0.015, MOB_TILES.CAUTION, MOB_TILES.CHASSIS);
-    m.radiatorBank('sac_vent_ne', 0.15, 0.15, -0.36, 0.27, 0.27, -0.14, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
-    m.radiatorBank('sac_vent_nw', -0.27, 0.15, -0.36, -0.15, 0.27, -0.14, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
-    m.radiatorBank('sac_vent_se', 0.15, -0.27, -0.36, 0.27, -0.15, -0.14, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
-    m.radiatorBank('sac_vent_sw', -0.27, -0.27, -0.36, -0.15, -0.15, -0.14, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
+    // Bolted rear wall-anchor flange + compact rear hazard clamps + dark bio-sac + copper busbars + recessed glowing aperture
+    m.frustum('anchor_flange', [0, 0, -0.50], [0, 0, -0.36], 0.36, 0.34, 8, MOB_TILES.RIVET_PLATE, MOB_TILES.DARK);
+    m.chamferBox('collar_clamp_n', -0.075, 0.28, -0.47, 0.075, 0.38, -0.33, 0.012, MOB_TILES.HAZARD, MOB_TILES.CHASSIS);
+    m.chamferBox('collar_clamp_s', -0.075, -0.38, -0.47, 0.075, -0.28, -0.33, 0.012, MOB_TILES.HAZARD, MOB_TILES.CHASSIS);
+    m.chamferBox('collar_clamp_e', 0.28, -0.075, -0.47, 0.38, 0.075, -0.33, 0.012, MOB_TILES.HAZARD, MOB_TILES.CHASSIS);
+    m.chamferBox('collar_clamp_w', -0.38, -0.075, -0.47, -0.28, 0.075, -0.33, 0.012, MOB_TILES.HAZARD, MOB_TILES.CHASSIS);
+
+    m.frustum('capacitor_core_sac', [0, 0, -0.36], [0, 0, 0.04], 0.31, 0.27, 8, MOB_TILES.BIO_VEIN, MOB_TILES.DARK);
+
+    m.chamferBox('busbar_n', -0.062, 0.23, -0.34, 0.062, 0.34, 0.12, 0.014, MOB_TILES.TRIM, MOB_TILES.CHASSIS);
+    m.chamferBox('busbar_s', -0.062, -0.34, -0.34, 0.062, -0.23, 0.12, 0.014, MOB_TILES.TRIM, MOB_TILES.CHASSIS);
+    m.chamferBox('busbar_e', 0.23, -0.062, -0.34, 0.34, 0.062, 0.12, 0.014, MOB_TILES.TRIM, MOB_TILES.CHASSIS);
+    m.chamferBox('busbar_w', -0.34, -0.062, -0.34, -0.23, 0.062, 0.12, 0.014, MOB_TILES.TRIM, MOB_TILES.CHASSIS);
+
+    m.radiatorBank('sac_vent_ne', 0.15, 0.15, -0.34, 0.26, 0.26, -0.10, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
+    m.radiatorBank('sac_vent_nw', -0.26, 0.15, -0.34, -0.15, 0.26, -0.10, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
+    m.radiatorBank('sac_vent_se', 0.15, -0.26, -0.34, 0.26, -0.15, -0.10, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
+    m.radiatorBank('sac_vent_sw', -0.26, -0.26, -0.34, -0.15, -0.15, -0.10, 4, 'z', MOB_TILES.VENT, MOB_TILES.DARK);
+
+    // Recessed armored containment throat framing the glowing central arc-capacitor crystal
+    m.chamferBox('aperture_wall_n', -0.20, 0.13, 0.03, 0.20, 0.24, 0.17, 0.014, MOB_TILES.CHASSIS, MOB_TILES.ARMOR);
+    m.chamferBox('aperture_wall_s', -0.20, -0.24, 0.03, 0.20, -0.13, 0.17, 0.014, MOB_TILES.CHASSIS, MOB_TILES.ARMOR);
+    m.chamferBox('aperture_wall_e', 0.13, -0.13, 0.03, 0.24, 0.13, 0.17, 0.014, MOB_TILES.CHASSIS, MOB_TILES.ARMOR);
+    m.chamferBox('aperture_wall_w', -0.24, -0.13, 0.03, -0.13, 0.13, 0.17, 0.014, MOB_TILES.CHASSIS, MOB_TILES.ARMOR);
+    m.insetPanel('aperture_core', '+z', -0.13, -0.13, 0.13, 0.13, 0.05, MOB_TILES.DARK, MOB_TILES.OPTIC, 0.022, 0.03);
+    m.frustum('arc_capacitor_node', [0, 0, 0.07], [0, 0, 0.17], 0.095, 0.068, 8, MOB_TILES.OPTIC);
 
     if (mk2) {
       for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
-        m.chamferBeam('slag_crystal_horn', [sx * 0.22, sy * 0.22, -0.32], [sx * 0.36, sy * 0.36, -0.04], 0.11, 0.11, 0.036, 0.036, MOB_TILES.OPTIC);
+        m.chamferBeam('capacitor_pylon', [sx * 0.21, sy * 0.21, -0.32], [sx * 0.35, sy * 0.35, -0.03], 0.105, 0.105, 0.054, 0.054, MOB_TILES.ACCENT);
+        m.chamferBeam('pylon_arc_tip', [sx * 0.34, sy * 0.34, -0.04], [sx * 0.39, sy * 0.39, 0.05], 0.048, 0.048, 0.026, 0.026, MOB_TILES.OPTIC);
       }
     }
     return m;
@@ -752,12 +767,14 @@ function makeFluxBroodPod(): MechMobBlueprint {
     const rad = (angleDeg * Math.PI) / 180;
     const cx = Math.cos(rad);
     const cy = Math.sin(rad);
-    const rBase = outer ? 0.25 : 0.16;
-    const rTip = outer ? 0.13 : 0.07;
-    const zBase = outer ? 0.05 : 0.13;
-    const zTip = outer ? 0.34 : 0.37;
+    const rBase = outer ? 0.27 : 0.165;
+    const rMid = outer ? 0.245 : 0.155;
+    const rTip = outer ? 0.185 : 0.125;
+    const zBase = outer ? 0.02 : 0.10;
+    const zMid = outer ? 0.18 : 0.22;
+    const zTip = outer ? 0.33 : 0.34;
     const p0: Vec3 = [cx * rBase, cy * rBase, zBase];
-    const pMid: Vec3 = [cx * ((rBase + rTip) * 0.56), cy * ((rBase + rTip) * 0.56), (zBase + zTip) * 0.52];
+    const pMid: Vec3 = [cx * rMid, cy * rMid, zMid];
     const p1: Vec3 = [cx * rTip, cy * rTip, zTip];
     const upHint: Vec3 = [-cy, cx, 0];
 
@@ -766,10 +783,10 @@ function makeFluxBroodPod(): MechMobBlueprint {
       outer ? 'petal_armor_shell' : 'electrode_housing',
       p0,
       pMid,
-      outer ? 0.16 : 0.085,
-      outer ? 0.075 : 0.068,
-      outer ? 0.125 : 0.065,
-      outer ? 0.062 : 0.055,
+      outer ? 0.132 : 0.078,
+      outer ? 0.068 : 0.062,
+      outer ? 0.102 : 0.062,
+      outer ? 0.056 : 0.052,
       outer ? MOB_TILES.CARAPACE : MOB_TILES.CHASSIS,
       upHint,
     );
@@ -777,25 +794,37 @@ function makeFluxBroodPod(): MechMobBlueprint {
       outer ? 'petal_claw_tip' : 'electrode_arc_tip',
       pMid,
       p1,
-      outer ? 0.12 : 0.062,
-      outer ? 0.058 : 0.052,
+      outer ? 0.096 : 0.058,
+      outer ? 0.052 : 0.048,
       0.032,
-      0.03,
-      outer ? MOB_TILES.ACCENT : MOB_TILES.OPTIC,
+      0.028,
+      outer ? MOB_TILES.ARMOR : MOB_TILES.OPTIC,
+      upHint,
+    );
+    // Copper dorsal busbar rib along each outer containment petal / copper coil collar on inner electrodes
+    m.chamferBeam(
+      outer ? 'petal_busbar_rib' : 'electrode_coil_rib',
+      [cx * (rBase + 0.034), cy * (rBase + 0.034), zBase + 0.02],
+      [cx * (rMid + 0.024), cy * (rMid + 0.024), zMid + 0.05],
+      outer ? 0.044 : 0.034,
+      outer ? 0.034 : 0.028,
+      outer ? 0.028 : 0.024,
+      outer ? 0.024 : 0.020,
+      outer ? MOB_TILES.TRIM : MOB_TILES.ACCENT,
       upHint,
     );
     m.piston(
       outer ? 'petal_piston' : 'electrode_brace',
       [cx * (rBase + 0.045), cy * (rBase + 0.045), zBase - 0.05],
-      [cx * (rBase * 0.85), cy * (rBase * 0.85), (zBase + zTip) * 0.45],
+      [cx * (rMid * 0.92), cy * (rMid * 0.92), zMid],
       0.018,
       MOB_TILES.DARK,
       MOB_TILES.ACTUATOR,
       MOB_TILES.JOINT,
     );
 
-    const openDeg = outer ? 24 : 30;
-    const closedDeg = outer ? 14 : 18;
+    const openDeg = outer ? 26 : 32;
+    const closedDeg = outer ? 20 : 22;
     return {
       slug: 'petal',
       mesh: m,
@@ -829,24 +858,24 @@ function makeFluxBroodPod(): MechMobBlueprint {
   }));
 
   const eyeGlow = new MobMeshBuilder()
-    .glowSlab('core_aperture_h', 'z', 1, 0.221, -0.11, 0.11, -0.028, 0.028, MOB_TILES.OPTIC, 0.006)
-    .glowSlab('core_aperture_v', 'z', 1, 0.221, -0.028, 0.028, -0.11, 0.11, MOB_TILES.OPTIC, 0.006);
+    .glowSlab('core_aperture_h', 'z', 1, 0.171, -0.09, 0.09, -0.026, 0.026, MOB_TILES.OPTIC, 0.006)
+    .glowSlab('core_aperture_v', 'z', 1, 0.171, -0.026, 0.026, -0.09, 0.09, MOB_TILES.OPTIC, 0.006);
 
   return {
     id: 'flux_brood_pod',
     name: 'Flux Brood Pod',
     theme: {
       seed: 1205,
-      style: 'hybrid',
-      chassis: [64, 68, 52],
-      armor: [102, 112, 68],
-      trim: [152, 126, 76],
-      dark: [26, 28, 22],
-      joint: [158, 114, 58],
-      accent: [198, 226, 54],
+      style: 'mech',
+      chassis: [42, 48, 44],
+      armor: [58, 68, 60],
+      trim: [168, 112, 56],
+      dark: [20, 24, 22],
+      joint: [148, 98, 52],
+      accent: [182, 120, 54],
       hazard: [YEL, BLK],
-      optic: [196, 255, 64],
-      thruster: [176, 246, 72],
+      optic: [164, 255, 68],
+      thruster: [142, 246, 82],
     },
     bodyMesh: buildChassis(false),
     variantBodyMesh: buildChassis(true),
