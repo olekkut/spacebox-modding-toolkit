@@ -4,7 +4,7 @@ import { decode, encode } from "fast-png";
 import { chunkedLoop, type ProgressReporter } from "../async-progress";
 import type { AtlasTarget } from "../atlases";
 import type { GameSet } from "../gameset";
-import { MECHWORKS_FOLDER_NAME, MECHWORKS_MOD_ID, MECH_SPECS, type MechBlockSpec } from "../mechworks";
+import { MECHWORKS_FOLDER_NAME, MECHWORKS_MOD_ID, MECH_SPECS_015, type MechBlockSpec } from "../mechworks";
 import { buildBlockTexturesRgba, mechworksIconPng } from "../mechworks-tex";
 import {
   createPresetProject,
@@ -88,7 +88,7 @@ export function createMechWorksDemoWorkspace(): StudioWorkspace {
     version: '0.1.0',
     extendsMod: 'default',
     iconPng: mechworksIconPng(),
-    projects: MECH_SPECS.map(mechSpecToProject),
+    projects: MECH_SPECS_015.map(mechSpecToProject),
     installResources: new Map(),
   };
 }

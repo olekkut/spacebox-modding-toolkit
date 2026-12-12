@@ -45,7 +45,6 @@ const lerpV = (a: Vec3, b: Vec3, t: number): Vec3 => [
   a[1] + (b[1] - a[1]) * t,
   a[2] + (b[2] - a[2]) * t,
 ];
-const distV = (a: Vec3, b: Vec3): number => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [
   a[1] * b[2] - a[2] * b[1],
@@ -173,10 +172,26 @@ export class MeshBuilder {
 
   /** Tile reference considered translucent so its faces sort after all opaque parts. */
   private glassTileKey = '';
+  private cellScale: Vec3 = [1, 1, 1];
   private currentPart = '';
   private hasNamedParts = false;
   private readonly partTileOwner = new Map<string, string>();
   private readonly partBuckets = new Map<string, { glass: boolean; faces: TriFace[] }>();
+
+  constructor(cellScale: Vec3 = [1, 1, 1]) {
+    this.cellScale = cellScale;
+  }
+
+  /** Sets multi-cell world dimensions [sx, sy, sz] so unit-cell meshes pack UVs at 24 px/world-block. */
+  setCellScale(sx: number, sy: number, sz: number): this {
+    this.cellScale = [sx, sy, sz];
+    return this;
+  }
+
+  private worldDist(a: Vec3, b: Vec3): number {
+    const [sx, sy, sz] = this.cellScale;
+    return Math.hypot((b[0] - a[0]) * sx, (b[1] - a[1]) * sy, (b[2] - a[2]) * sz);
+  }
 
   /** Sets the active lowercase snake_case OBJ group name (`g <name>`) for subsequent geometry. */
   part(name: string): this {
@@ -332,9 +347,9 @@ export class MeshBuilder {
     const maxH = Math.max(1, win[3] - win[1]);
     const D = MECHWORKS_TEXEL_DENSITY;
 
-    const wBot = distV(pa, pb);
-    const wTop = distV(pd, pc);
-    const hAvg = 0.5 * (distV(pa, pd) + distV(pb, pc));
+    const wBot = this.worldDist(pa, pb);
+    const wTop = this.worldDist(pd, pc);
+    const hAvg = 0.5 * (this.worldDist(pa, pd) + this.worldDist(pb, pc));
 
     const wBotPx = clampInt(wBot * D, 1, maxW);
     const wTopPx = clampInt(wTop * D, 1, maxW);
@@ -368,8 +383,8 @@ export class MeshBuilder {
     const maxH = Math.max(1, win[3] - win[1]);
     const D = MECHWORKS_TEXEL_DENSITY;
 
-    const wMax = Math.max(distV(pa, pb), distV(pd, pc));
-    const hMax = Math.max(distV(pa, pd), distV(pb, pc));
+    const wMax = Math.max(this.worldDist(pa, pb), this.worldDist(pd, pc));
+    const hMax = Math.max(this.worldDist(pa, pd), this.worldDist(pb, pc));
     const nx = Math.max(1, Math.ceil((wMax * D - 0.5) / maxW));
     const ny = Math.max(1, Math.ceil((hMax * D - 0.5) / maxH));
 
@@ -417,10 +432,22 @@ export class MeshBuilder {
     const maxW = Math.max(1, win[2] - win[0]);
     const maxH = Math.max(1, win[3] - win[1]);
     const maxR = Math.floor(Math.min(maxW, maxH) * 0.5);
-    const rPx = Math.min(maxR, r * D);
-    const chord = distV(pA, pB);
+    const [sx, sy, sz] = this.cellScale;
+    const isotropic = sx === sy && sy === sz;
+    const rWorld = r * sx;
+    const chord = this.worldDist(pA, pB);
+    const alt = 0.5 * (this.worldDist(cCenter, pA) + this.worldDist(cCenter, pB));
 
-    if (rPx >= 3.5 && chord * D >= 2.0) {
+    if (chord * D > maxW + 0.5 || alt * D > maxH + 0.5) {
+      const midA = lerpV(cCenter, pA, 0.5);
+      const midB = lerpV(cCenter, pB, 0.5);
+      this.emitDiscWedge(cCenter, midA, midB, tile, win, r * 0.5, angA, angB);
+      this.quad(midA, pA, pB, midB, tile, undefined, false, win);
+      return;
+    }
+
+    if (isotropic && rWorld * D <= maxR + 0.5 && rWorld * D >= 3.5 && chord * D >= 2.0) {
+      const rPx = Math.min(maxR, rWorld * D);
       const cxPx = win[0] + Math.floor(maxW * 0.5);
       const cyPx = win[1] + Math.floor(maxH * 0.5);
       const uc = pxToUv(cxPx, cyPx);
@@ -438,8 +465,7 @@ export class MeshBuilder {
       }
     }
 
-    // Small cap fallback: crisp integer-snapped wedge sized from real 3D chord and slant radius.
-    const alt = 0.5 * (distV(cCenter, pA) + distV(cCenter, pB));
+    // Small or stretched cap fallback: crisp integer-snapped wedge sized from real world-space chord and slant radius.
     const wPx = clampInt(chord * D, 1, maxW);
     const hPx = clampInt(alt * D, 1, maxH);
     const x0 = win[0] + Math.floor((maxW - wPx) * 0.5);
@@ -467,12 +493,14 @@ export class MeshBuilder {
     const maxW = Math.max(1, win[2] - win[0]);
     const maxH = Math.max(1, win[3] - win[1]);
     const maxR = Math.floor(Math.min(maxW, maxH) * 0.5);
+    const [sx, sy, sz] = this.cellScale;
+    const isotropic = sx === sy && sy === sz;
 
-    if (rOut * D <= maxR + 0.5 && (rOut - rIn) * D >= 2.0 && distV(pOut0, pOut1) * D >= 2.0) {
+    if (isotropic && rOut * sx * D <= maxR + 0.5 && (rOut - rIn) * sx * D >= 2.0 && this.worldDist(pOut0, pOut1) * D >= 2.0) {
       const cxPx = win[0] + Math.floor(maxW * 0.5);
       const cyPx = win[1] + Math.floor(maxH * 0.5);
-      const rOutPx = Math.min(maxR, rOut * D);
-      const rInPx = Math.min(rOutPx - 1, Math.max(0.5, rIn * D));
+      const rOutPx = Math.min(maxR, rOut * sx * D);
+      const rInPx = Math.min(rOutPx - 1, Math.max(0.5, rIn * sx * D));
       const ptUv = (ang: number, rp: number): [number, number] =>
         pxToUv(
           clampInt(cxPx + Math.cos(ang) * rp, win[0], win[2]),
@@ -664,13 +692,12 @@ export class MeshBuilder {
     const maxW = Math.max(1, win[2] - win[0]);
     const maxH = Math.max(1, win[3] - win[1]);
 
-    const slantLen = Math.hypot(d1 - d0, r1 - r0);
-    const ny = Math.max(1, Math.ceil((slantLen * D - 0.5) / maxH));
-    const subSlant = slantLen / ny;
-    const hPx = clampInt(subSlant * D, 1, maxH);
-    const pyTop = win[1] + Math.floor((maxH - hPx) * 0.5);
-    const pyBot = pyTop + hPx;
-    const sinHalf = Math.sin(Math.PI / segs);
+    let maxSlant = 0;
+    for (let i = 0; i < segs; i++) {
+      const ang = phase + (i / segs) * Math.PI * 2;
+      maxSlant = Math.max(maxSlant, this.worldDist(ringPt(ang, r0, d0), ringPt(ang, r1, d1)));
+    }
+    const ny = Math.max(1, Math.ceil((maxSlant * D - 0.5) / maxH));
 
     for (let iy = 0; iy < ny; iy++) {
       const t0 = iy / ny, t1 = (iy + 1) / ny;
@@ -678,10 +705,6 @@ export class MeshBuilder {
       const rb = r0 + (r1 - r0) * t1;
       const za = d0 + (d1 - d0) * t0;
       const zb = d0 + (d1 - d0) * t1;
-      const chordA = 2 * ra * sinHalf;
-      const chordB = 2 * rb * sinHalf;
-      const segWAvgPx = clampInt(0.5 * (chordA + chordB) * D, 1, maxW);
-      const tapered = Math.max(chordA, chordB) > 1.75 * Math.max(1e-4, Math.min(chordA, chordB));
 
       let curX = win[0];
       for (let i = 0; i < segs; i++) {
@@ -689,10 +712,20 @@ export class MeshBuilder {
         const a1 = phase + ((i + 1) / segs) * Math.PI * 2;
         const p0 = ringPt(a0, ra, za), p1 = ringPt(a1, ra, za);
         const p2 = ringPt(a1, rb, zb), p3 = ringPt(a0, rb, zb);
+        const chordA = this.worldDist(p0, p1);
+        const chordB = this.worldDist(p3, p2);
+        const slantI = 0.5 * (this.worldDist(p0, p3) + this.worldDist(p1, p2));
+        const segWAvgPx = clampInt(0.5 * (chordA + chordB) * D, 1, maxW);
+        const hPx = clampInt(slantI * D, 1, maxH);
+        const pyTop = win[1] + Math.floor((maxH - hPx) * 0.5);
+        const pyBot = pyTop + hPx;
+        const tapered =
+          Math.max(chordA, chordB) > 1.75 * Math.max(1e-4, Math.min(chordA, chordB)) ||
+          Math.max(chordA, chordB) * D > maxW + 0.5;
 
         if (tapered) {
-          if (inward) this.emitSingleQuad(p1, p0, p3, p2, tile, win);
-          else this.emitSingleQuad(p0, p1, p2, p3, tile, win);
+          if (inward) this.quad(p1, p0, p3, p2, tile, undefined, false, win);
+          else this.quad(p0, p1, p2, p3, tile, undefined, false, win);
         } else {
           if (curX + segWAvgPx > win[2]) curX = win[0];
           const xL = curX;
@@ -736,7 +769,8 @@ export class MeshBuilder {
     };
 
     const sameCapTile = Boolean(capTile && tileKeyOf(capTile) === tileKeyOf(sideTile));
-    const splitSubIslands = sameCapTile && Math.max(r0, r1) * MECHWORKS_TEXEL_DENSITY <= 1.5;
+    const maxScale = Math.max(this.cellScale[0], this.cellScale[1], this.cellScale[2]);
+    const splitSubIslands = sameCapTile && Math.max(r0, r1) * maxScale * MECHWORKS_TEXEL_DENSITY <= 1.5;
     const sideWin = splitSubIslands
       ? safeTileWindow(sideTile, [sideTile[0] + 2, sideTile[1] + 2, sideTile[2] - 2, sideTile[1] + 15])
       : safeTileWindow(sideTile);
@@ -871,7 +905,7 @@ export class MeshBuilder {
     const smooth: Vec3[] = [rawSmooth[0]!];
     for (let i = 0; i < rawSmooth.length - 1; i++) {
       const a = rawSmooth[i]!, b = rawSmooth[i + 1]!;
-      const segLen = distV(a, b);
+      const segLen = this.worldDist(a, b);
       const nSub = Math.max(1, Math.ceil((segLen * D - 0.5) / maxH));
       for (let s = 1; s <= nSub; s++) {
         smooth.push(lerpV(a, b, s / nSub));
@@ -912,13 +946,11 @@ export class MeshBuilder {
       rings.push(ring);
     }
 
-    const chord = 2 * radius * Math.sin(Math.PI / segs);
-    const segWPx = clampInt(chord * D, 1, maxW);
     let curY = win[1];
 
     for (let i = 0; i < rings.length - 1; i++) {
       const rA = rings[i]!, rB = rings[i + 1]!;
-      const stepLen = distV(smooth[i]!, smooth[i + 1]!);
+      const stepLen = this.worldDist(smooth[i]!, smooth[i + 1]!);
       const stepHPx = clampInt(stepLen * D, 1, maxH);
       if (curY + stepHPx > win[3]) curY = win[1];
       const pyTop = curY;
@@ -928,6 +960,8 @@ export class MeshBuilder {
       let curX = win[0];
       for (let j = 0; j < segs; j++) {
         const jn = (j + 1) % segs;
+        const chordJ = 0.5 * (this.worldDist(rA[j]!, rA[jn]!) + this.worldDist(rB[j]!, rB[jn]!));
+        const segWPx = clampInt(chordJ * D, 1, maxW);
         if (curX + segWPx > win[2]) curX = win[0];
         const xL = curX;
         const xR = curX + segWPx;
